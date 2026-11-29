@@ -27,7 +27,7 @@ import {
   getRoomInitialState,
 } from '../controllers/meetingController.js';
 import { requireAuth } from '../middleware/auth.js';
-import { requireCapability } from '../integration/access.js';
+import { requireCapability, requireRoomReadAccess } from '../integration/access.js';
 
 const noCache = (req: any, res: any, next: any) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -54,22 +54,22 @@ router.put('/config/:roomName', noCache, requireCapability('settings'), updateMe
 router.post('/log/:roomName', noCache, addSessionLog);
 
 // In-Memory Notes & Whiteboard State Persistence
-router.get('/state/:roomName/whiteboard', noCache, getWhiteboardState);
+router.get('/state/:roomName/whiteboard', noCache, requireRoomReadAccess, getWhiteboardState);
 router.post('/state/:roomName/whiteboard/stroke', noCache, requireCapability('whiteboard'), addWhiteboardStroke);
 router.post('/state/:roomName/whiteboard/clear', noCache, requireCapability('moderate'), clearWhiteboardState);
-router.get('/state/:roomName/notes', noCache, getNotesState);
+router.get('/state/:roomName/notes', noCache, requireRoomReadAccess, getNotesState);
 router.post('/state/:roomName/notes', noCache, requireCapability('notes'), updateNotesState);
 
 // In-Memory Moderator/Access Settings & Poll State Persistence
-router.get('/state/:roomName/access', noCache, getAccessState);
+router.get('/state/:roomName/access', noCache, requireRoomReadAccess, getAccessState);
 router.post('/state/:roomName/access/defaults', noCache, requireCapability('settings'), updateAccessDefaults);
 router.post('/state/:roomName/access/grants', noCache, requireCapability('moderate'), updateAccessGrants);
-router.get('/state/:roomName/poll', noCache, getPollState);
+router.get('/state/:roomName/poll', noCache, requireRoomReadAccess, getPollState);
 router.post('/state/:roomName/poll', noCache, requireCapability('poll_manage'), updatePollState);
 router.delete('/state/:roomName/poll', noCache, requireCapability('poll_manage'), clearPollState);
 
 // In-Memory Background Persistence (Large base64 payload, stored in Redis to avoid DB bloat)
-router.get('/state/:roomName/background', noCache, getBackgroundState);
+router.get('/state/:roomName/background', noCache, requireRoomReadAccess, getBackgroundState);
 router.post('/state/:roomName/background', noCache, requireCapability('moderate'), updateBackgroundState);
 router.delete('/state/:roomName/background', noCache, requireCapability('moderate'), clearBackgroundState);
 
@@ -77,7 +77,7 @@ router.delete('/state/:roomName/background', noCache, requireCapability('moderat
 router.post('/state/:roomName/invite', noCache, requireCapability('moderate'), inviteMeetingAttendees);
 
 // Bundled Room Initial State (Ultra-fast single-roundtrip load)
-router.get('/state/:roomName/init', noCache, getRoomInitialState);
+router.get('/state/:roomName/init', noCache, requireRoomReadAccess, getRoomInitialState);
 
 export default router;
 

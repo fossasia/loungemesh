@@ -55,6 +55,32 @@ export function parseAccessSession(req: Request, _res: Response, next: NextFunct
  */
 import { redisClient } from '../config/redis.js';
 
+/**
+ * Guards room state READ endpoints (`/state/:roomName/*` GET routes and `/init`).
+ * Eventyay-linked meets are addressed by public event and room slugs, so their
+ * state (shared notes, whiteboard, polls with voters, access grants, host and
+ * invitee emails) must not be served without a valid access session for that
+ * room. Standalone meets keep link-based access so pre-join rendering (lobby,
+ * guest flow) continues to work.
+ */
+export async function requireRoomReadAccess(req: Request, res: Response, next: NextFunction) {
+  const roomName = (req.params.roomName as string) || '';
+  if (!roomName) return next();
+  try {
+    const meeting = await prisma.meeting.findUnique({
+      where: { roomName },
+      select: { eventyayEventSlug: true },
+    });
+    if (!meeting?.eventyayEventSlug) return next();
+    const a = req.access;
+    if (a && a.room === roomName) return next();
+    return res.status(403).json({ error: 'forbidden' });
+  } catch (err) {
+    console.error('requireRoomReadAccess error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
 export function requireCapability(cap: Capability, opts: { standaloneOpen?: boolean } = {}) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const roomName = (req.params.roomName as string) || '';
