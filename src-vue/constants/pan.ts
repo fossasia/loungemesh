@@ -1,5 +1,14 @@
+import { BACKGROUND_MIN_SHORT_EDGE, BACKGROUND_WORLD_SPAN } from './roomBackground';
+
 /** Pan/zoom position in screen pixels. */
 export type PanVec = { x: number; y: number };
+
+export type BackgroundBounds = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
 /** Minimum canvas size (starting area before anyone moves). */
 export const minRoomSize = { x: 6000, y: 6000 };
@@ -129,28 +138,105 @@ function finitePositions(positions: PanVec[]): PanVec[] {
 }
 
 /** Place a new sphere so its video circle does not overlap any existing sphere. */
-export function spreadInitialUserPosition(existing: PanVec[]): PanVec {
+export function spreadInitialUserPosition(
+  existing: PanVec[],
+  bounds: BackgroundBounds | null = null,
+): PanVec {
   const others = finitePositions(existing);
-  if (others.length === 0) return roomCenter();
+  const base = bounds
+    ? {
+      x: bounds.x + bounds.width / 2 - userSize.x / 2,
+      y: bounds.y + bounds.height / 2 - userSize.y / 2,
+    }
+    : roomCenter();
+  if (others.length === 0) return clampPositionToBounds(base, bounds);
 
-  const base = roomCenter();
   const step = userSize.x;
   for (let attempt = 0; attempt < 96; attempt++) {
     const angle = attempt * 2.399963;
     const radius = step * (1.05 + attempt * 0.5);
-    const candidate = {
-      x: base.x + Math.cos(angle) * radius,
-      y: base.y + Math.sin(angle) * radius,
-    };
+    const candidate = clampPositionToBounds(
+      {
+        x: base.x + Math.cos(angle) * radius,
+        y: base.y + Math.sin(angle) * radius,
+      },
+      bounds,
+    );
     if (!others.some((p) => spheresOverlap(candidate, p))) return candidate;
   }
 
   const n = others.length;
   const angle = n * 2.399963;
   const radius = step * (2 + Math.sqrt(n));
+  return clampPositionToBounds(
+    {
+      x: base.x + Math.cos(angle) * radius,
+      y: base.y + Math.sin(angle) * radius,
+    },
+    bounds,
+  );
+}
+
+/**
+ * Compute an invariant canonical world rectangle for a background image centered at room center.
+ * Preserves exact natural aspect ratio across every device and screen size.
+ */
+export function computeBackgroundBounds(
+  naturalWidth: number,
+  naturalHeight: number,
+): BackgroundBounds | null {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return null;
+  }
+  const aspect = naturalWidth / naturalHeight;
+  let width: number;
+  let height: number;
+  if (naturalWidth >= naturalHeight) {
+    width = BACKGROUND_WORLD_SPAN;
+    height = Math.round(BACKGROUND_WORLD_SPAN / aspect);
+    if (height < BACKGROUND_MIN_SHORT_EDGE) {
+      height = BACKGROUND_MIN_SHORT_EDGE;
+      width = Math.round(BACKGROUND_MIN_SHORT_EDGE * aspect);
+    }
+  } else {
+    height = BACKGROUND_WORLD_SPAN;
+    width = Math.round(BACKGROUND_WORLD_SPAN * aspect);
+    if (width < BACKGROUND_MIN_SHORT_EDGE) {
+      width = BACKGROUND_MIN_SHORT_EDGE;
+      height = Math.round(BACKGROUND_MIN_SHORT_EDGE / aspect);
+    }
+  }
   return {
-    x: base.x + Math.cos(angle) * radius,
-    y: base.y + Math.sin(angle) * radius,
+    x: Math.round(minRoomSize.x / 2 - width / 2),
+    y: Math.round(minRoomSize.y / 2 - height / 2),
+    width,
+    height,
+  };
+}
+
+/** Clamp an avatar top-left world position so the 200×200 sphere stays inside active background bounds. */
+export function clampPositionToBounds(pos: PanVec, bounds: BackgroundBounds | null): PanVec {
+  if (!bounds) return pos;
+  const minX = bounds.x;
+  const maxX = Math.max(bounds.x, bounds.x + bounds.width - userSize.x);
+  const minY = bounds.y;
+  const maxY = Math.max(bounds.y, bounds.y + bounds.height - userSize.y);
+  return {
+    x: Math.max(minX, Math.min(maxX, pos.x)),
+    y: Math.max(minY, Math.min(maxY, pos.y)),
+  };
+}
+
+/** Convert a background rectangle to RoomBounds for pan clamping. */
+export function backgroundToRoomBounds(bounds: BackgroundBounds): RoomBounds {
+  return {
+    origin: { x: bounds.x, y: bounds.y },
+    size: { x: bounds.width, y: bounds.height },
   };
 }
 
@@ -164,6 +250,29 @@ export function preferredRoomScale(width = window.innerWidth, height = window.in
   const shorter = Math.min(width, height);
   const target = shorter <= 480 ? 72 : shorter <= 900 ? 88 : 104;
   return Math.max(minScale, Math.min(maxScale, target / userSize.x));
+}
+
+/** Compute pan and scale to fit and center a background diagram inside the visible viewport. */
+export function computeFitViewport(
+  bounds: BackgroundBounds,
+  winW = window.innerWidth,
+  winH = window.innerHeight,
+): { pan: PanVec; scale: number } {
+  const pad = winW <= 480 ? 12 : 24;
+  const horizInset = winW <= 480 ? pad : viewportChrome.left + pad;
+  const availW = Math.max(160, winW - horizInset * 2);
+  const availH = Math.max(160, winH - viewportChrome.top - viewportChrome.bottom - pad * 2);
+  const rawScale = Math.min(availW / bounds.width, availH / bounds.height);
+  const scale = Math.max(0.01, Math.min(maxScale, rawScale));
+  const centerX = winW / 2;
+  const centerY = viewportChrome.top + (winH - viewportChrome.top - viewportChrome.bottom) / 2;
+  return {
+    scale,
+    pan: {
+      x: centerX - (bounds.x + bounds.width / 2) * scale,
+      y: centerY - (bounds.y + bounds.height / 2) * scale,
+    },
+  };
 }
 
 /** Visible area inside the session UI (below header, above footer). */

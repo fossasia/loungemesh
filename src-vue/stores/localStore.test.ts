@@ -793,4 +793,31 @@ describe('localStore', () => {
     expect(store.usersOnStage).toContain('admitted-sharer');
     expect(store.usersOnStage).not.toContain('lobby-sharer');
   });
+
+  it('clamps avatar position inside background bounds and fits viewport', () => {
+    const store = useLocalStore();
+    store.setMyID('me');
+    store.setLocalPosition({ x: 100, y: 100 });
+    const bounds = { x: 1400, y: 2100, width: 3200, height: 1800 };
+    store.setBackgroundBounds(bounds);
+
+    expect(store.pos).toEqual({ x: 1400, y: 2100 });
+    expect(store.isFittedToBackground).toBe(true);
+
+    // Manual pan/zoom clears fitted flag
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 1 });
+    expect(store.isFittedToBackground).toBe(false);
+
+    store.setBackgroundBounds(null);
+    store.fitViewportToBackground(); // no-op when null
+    expect(store.isFittedToBackground).toBe(false);
+
+    // resetViewportForRoom fits when backgroundBounds is set
+    vi.useFakeTimers();
+    store.setBackgroundBounds(bounds, { autoFit: false });
+    store.resetViewportForRoom();
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(store.isFittedToBackground).toBe(true);
+  });
 });

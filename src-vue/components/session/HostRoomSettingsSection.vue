@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
+import { GRID_BACKGROUND_REQUIREMENTS } from '@/constants/roomBackground';
 import {
   GridBackgroundError,
   gridBackgroundRequirementsHint,
@@ -33,6 +34,8 @@ const templateError = ref('');
 const backgroundBusy = ref(false);
 const templateBusy = ref(false);
 
+let uploadSeq = 0;
+
 function syncBackground() {
   broadcastHostRoomSettings(engine, features);
 }
@@ -42,17 +45,32 @@ async function onBackgroundSelected(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
+  const seq = ++uploadSeq;
+  const previousUrl = features.gridBackgroundUrl;
   backgroundError.value = '';
   backgroundBusy.value = true;
   try {
     const dataUrl = await processGridBackgroundFile(file);
+    if (seq !== uploadSeq) return;
     await features.setGridBackgroundUrl(dataUrl);
+    if (features.roomBgPersisted === false && dataUrl.length > GRID_BACKGROUND_REQUIREMENTS.maxSyncBytes) {
+      features.gridBackgroundUrl = await processGridBackgroundFile(
+        file,
+        GRID_BACKGROUND_REQUIREMENTS.maxSyncBytes,
+      );
+    }
+    if (seq !== uploadSeq) return;
     syncBackground();
   } catch (e) {
-    backgroundError.value =
-      e instanceof GridBackgroundError ? e.message : 'Could not use that image.';
+    if (seq === uploadSeq) {
+      features.gridBackgroundUrl = previousUrl;
+      backgroundError.value =
+        e instanceof GridBackgroundError ? e.message : 'Could not use that image.';
+    }
   } finally {
-    backgroundBusy.value = false;
+    if (seq === uploadSeq) {
+      backgroundBusy.value = false;
+    }
   }
 }
 
@@ -143,7 +161,7 @@ function applyConfirmedFeature() {
         <div class="mediaCopy">
           <h3 class="sectionTitle">Room appearance</h3>
           <p class="sectionHint" :title="gridBackgroundRequirementsHint()">
-            PNG, JPEG, or WebP (max 2 MB) · Fixed full-screen wallpaper synced to everyone.
+            PNG, JPEG, or WebP (max 2 MB) · Shared room floorplan synced identically to every device.
           </p>
         </div>
         <div class="uploadRow">
@@ -367,7 +385,7 @@ function applyConfirmedFeature() {
   display: block;
   width: 100%;
   height: 84px;
-  object-fit: cover;
+  object-fit: contain;
 }
 .templateStatus {
   font-size: 11px;

@@ -3,9 +3,6 @@ import { computed, onMounted, ref } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
 import { applyZoomStep, clampedPanZoom, wheelScaleDelta } from '@/constants/panZoom';
 import ZoomControls from '@/components/layout/ZoomControls.vue';
-import ViewportBackground from '@/components/layout/ViewportBackground.vue';
-
-const props = defineProps<{ eventIdentifier?: string }>();
 
 const localStore = useLocalStore();
 const isPanning = ref(false);
@@ -64,7 +61,7 @@ function onWheel(e: WheelEvent) {
   e.preventDefault();
   const step = wheelScaleDelta(e);
   const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY);
-  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.roomBounds));
+  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds()));
   localStore.calculateUsersOnScreen();
 }
 
@@ -84,7 +81,6 @@ onMounted(() => {
     @pointercancel="onPointerUp"
     @wheel="onWheel"
   >
-    <ViewportBackground :event-identifier="props.eventIdentifier" />
     <div class="panTranslate" :class="{ panning: isPanning }" :style="translateStyle">
       <div class="panScale" :class="{ panning: isPanning }" :style="scaleStyle">
         <slot />
