@@ -14,12 +14,12 @@ import {
   defaultScale,
   initialPanCenterOnUser,
   minScale,
+  preferredRoomScale,
   spreadInitialUserPosition,
   type BackgroundBounds,
   type PanVec,
   type RoomBounds,
 } from '@/constants/pan';
-import { isOnScreen } from '@/utils/vector';
 
 function initialLocalViewport(): { pos: PanVec; pan: PanVec; scale: number; roomBounds: RoomBounds } {
   const pos = spreadInitialUserPosition([]);
@@ -31,6 +31,7 @@ function initialLocalViewport(): { pos: PanVec; pan: PanVec; scale: number; room
     roomBounds,
   };
 }
+import { isOnScreen } from '@/utils/vector';
 import { conferenceOptions } from '@/config/jitsiOptions';
 import { buildReceiverConstraints } from '@/utils/receiverConstraints';
 import { disposeJitsiTrack, stopMediaStreamTracks } from '@/utils/disposeJitsiTrack';
@@ -108,42 +109,50 @@ export const useLocalStore = defineStore('local', {
   state: (): LocalState => {
     const { pos, pan, scale, roomBounds } = initialLocalViewport();
     return {
-    id: '',
-    userKey: getOrCreateSessionUserKey(),
-    mute: false,
-    cameraOff: false,
-    speaking: false,
-    pos,
-    pan,
-    scale,
-    roomBounds,
-    backgroundBounds: null,
-    isFittedToBackground: false,
-    audio: undefined,
-    video: undefined,
-    screenshare: undefined,
-    screenshareAudio: undefined,
-    screenshareAudioMuted: false,
-    mutedRemoteScreenshareAudios: {},
-    videoType: 'camera',
-    onStage: false,
-    stageVisible: true,
-    stageMute: false,
-    visibleUsers: [],
-    usersOnStage: [],
-    selectedUsersOnStage: [],
-    audioError: false,
-    videoError: false,
-    privateNotes: '',
-  };
+      id: '',
+      userKey: getOrCreateSessionUserKey(),
+      mute: false,
+      cameraOff: false,
+      speaking: false,
+      pos,
+      pan,
+      scale,
+      roomBounds,
+      backgroundBounds: null,
+      isFittedToBackground: false,
+      audio: undefined,
+      video: undefined,
+      screenshare: undefined,
+      screenshareAudio: undefined,
+      screenshareAudioMuted: false,
+      mutedRemoteScreenshareAudios: {},
+      videoType: 'camera',
+      onStage: false,
+      stageVisible: true,
+      stageMute: false,
+      visibleUsers: [],
+      usersOnStage: [],
+      selectedUsersOnStage: [],
+      audioError: false,
+      videoError: false,
+      privateNotes: '',
+    };
   },
   actions: {
     setMyID(id: string) {
       this.id = id;
     },
     setLocalPosition(pos: Vector2) {
-      this.pos = clampPositionToBounds(pos, this.backgroundBounds);
+      this.pos = pos;
       this.ensureRoomBounds();
+    },
+    ensureRoomBounds() {
+      const conference = useConferenceStore();
+      const positions = [
+        this.pos,
+        ...Object.values(conference.users).map((u) => u.pos),
+      ];
+      this.roomBounds = computeRoomBounds(positions, this.roomBounds);
     },
     activePanBounds(): RoomBounds {
       return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
@@ -152,23 +161,6 @@ export const useLocalStore = defineStore('local', {
       return this.backgroundBounds
         ? Math.min(minScale, computeFitViewport(this.backgroundBounds).scale)
         : minScale;
-    },
-    ensureRoomBounds() {
-      const conference = useConferenceStore();
-      const positions = [
-        this.pos,
-        ...Object.values(conference.users).map((u) => u.pos),
-      ];
-      if (this.backgroundBounds) {
-        positions.push(
-          { x: this.backgroundBounds.x, y: this.backgroundBounds.y },
-          {
-            x: this.backgroundBounds.x + this.backgroundBounds.width - 200,
-            y: this.backgroundBounds.y + this.backgroundBounds.height - 200,
-          },
-        );
-      }
-      this.roomBounds = computeRoomBounds(positions, this.roomBounds);
     },
     setPanZoom(payload: { pan: Vector2; scale: number }, options?: { fitted?: boolean }) {
       this.ensureRoomBounds();
@@ -182,11 +174,7 @@ export const useLocalStore = defineStore('local', {
       this.scale = scale;
       this.pan = clampPan(payload.pan, scale, this.activePanBounds());
     },
-    fitViewportToBackground() {
-      if (!this.backgroundBounds) return;
-      const next = computeFitViewport(this.backgroundBounds);
-      this.setPanZoom(next, { fitted: true });
-    },
+
     setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
       this.backgroundBounds = bounds;
       if (bounds) {
@@ -209,20 +197,45 @@ export const useLocalStore = defineStore('local', {
       }
       void nextTick(() => this.calculateUsersOnScreen());
     },
+    fitViewportToBackground() {
+      if (!this.backgroundBounds) return;
+      const next = computeFitViewport(this.backgroundBounds);
+      this.setPanZoom(next, { fitted: true });
+    },
+    fitOrCenterViewport() {
+      if (this.backgroundBounds) {
+        this.fitViewportToBackground();
+        return;
+      }
+      const scale = preferredRoomScale();
+      this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
+    },
+    handleViewportResize() {
+      if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
+      if (this.backgroundBounds && this.isFittedToBackground) {
+        this.fitViewportToBackground();
+        return;
+      }
+      this.setPanZoom({ pan: this.pan, scale: this.scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
+    },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();
       const existing = Object.values(conference.users).map((u) => u.pos);
-      this.setLocalPosition(spreadInitialUserPosition(existing, this.backgroundBounds));
+      this.setLocalPosition(spreadInitialUserPosition(existing));
       const scaleToUse = targetScale !== undefined ? clampScale(targetScale) : defaultScale;
       const centerNow = () => {
         if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
-        if (this.backgroundBounds) {
+        if (this.backgroundBounds && targetScale === undefined) {
           this.fitViewportToBackground();
         } else {
           const pan = initialPanCenterOnUser(this.pos, scaleToUse);
           this.setPanZoom({ pan, scale: scaleToUse });
         }
-        void nextTick(() => this.calculateUsersOnScreen());
+        this.calculateUsersOnScreen();
       };
       centerNow();
       requestAnimationFrame(centerNow);

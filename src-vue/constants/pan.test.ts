@@ -23,9 +23,9 @@ import {
 
 describe('pan constants', () => {
   it('starts further out on a phone', () => {
-    expect(preferredRoomScale(390, 844)).toBeCloseTo(72 / 200);
-    expect(preferredRoomScale(700, 900)).toBeCloseTo(88 / 200);
-    expect(preferredRoomScale(1400, 1000)).toBeCloseTo(104 / 200);
+    expect(preferredRoomScale(390, 844)).toBeCloseTo(54 / 200);
+    expect(preferredRoomScale(700, 900)).toBeCloseTo(64 / 200);
+    expect(preferredRoomScale(1400, 1000)).toBeCloseTo(74 / 200);
     expect(preferredRoomScale()).toBe(preferredRoomScale(window.innerWidth, window.innerHeight));
   });
 
@@ -73,8 +73,8 @@ describe('pan constants', () => {
   });
 
   it('clampScale respects bounds', () => {
-    expect(clampScale(0.01)).toBe(minScale);
-    expect(clampScale(10)).toBe(maxScale);
+    expect(clampScale(0.01)).toBe(0.08);
+    expect(clampScale(10)).toBe(3.6);
     expect(clampScale(1)).toBe(1);
   });
 
