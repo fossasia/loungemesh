@@ -805,6 +805,31 @@ describe('localStore', () => {
     expect(store.audioRadius).toBe(500);
   });
 
+  it('centers view and preserves position on viewport resize', () => {
+    vi.useFakeTimers();
+    const store = useLocalStore();
+    store.setLocalPosition({ x: 2500, y: 2600 });
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
+    const panBefore = { ...store.pan };
+    store.fitOrCenterViewport();
+    expect(store.scale).toBeLessThan(2);
+    expect(store.pan).not.toEqual(panBefore);
+
+    Object.defineProperty(window, 'innerWidth', { value: 480, configurable: true });
+    store.setPanZoom({ pan: { x: -5500, y: 0 }, scale: 1 });
+    const preResizePanX = store.pan.x;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    store.handleViewportResize();
+    vi.runAllTimers();
+    expect(store.pos).toEqual({ x: 2500, y: 2600 });
+    expect(store.pan.x).toBeGreaterThan(preResizePanX);
+
+    Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
+    store.handleViewportResize();
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    vi.useRealTimers();
+  });
+
   it('clamps avatar position inside background bounds and fits viewport', () => {
     const store = useLocalStore();
     store.setMyID('me');
@@ -816,11 +841,17 @@ describe('localStore', () => {
     expect(store.isFittedToBackground).toBe(true);
     expect(store.minAllowedScale()).toBeGreaterThan(0);
 
+    // fitOrCenterViewport & handleViewportResize when backgroundBounds is active
+    store.fitOrCenterViewport();
+    expect(store.isFittedToBackground).toBe(true);
+    store.handleViewportResize();
+    expect(store.isFittedToBackground).toBe(true);
+
     // Manual pan/zoom preserves fitted floorplan scale below minScale for extreme aspect ratios
     const extreme = { x: -1000, y: 2800, width: 8000, height: 400 };
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
     store.setBackgroundBounds(extreme);
-    expect(store.scale).toBeLessThan(0.28);
+    expect(store.scale).toBeLessThan(0.08);
     expect(store.minAllowedScale()).toBe(store.scale);
     store.setPanZoom({ pan: { x: store.pan.x, y: store.pan.y }, scale: store.scale });
     expect(store.scale).toBe(store.minAllowedScale());
