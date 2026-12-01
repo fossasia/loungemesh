@@ -794,6 +794,17 @@ describe('localStore', () => {
     expect(store.usersOnStage).not.toContain('lobby-sharer');
   });
 
+  it('clamps and resets per-user audioRadius', () => {
+    const store = useLocalStore();
+    expect(store.audioRadius).toBe(500);
+    store.setAudioRadius(900);
+    expect(store.audioRadius).toBe(900);
+    store.setAudioRadius(50);
+    expect(store.audioRadius).toBe(300);
+    store.resetAudioRadius();
+    expect(store.audioRadius).toBe(500);
+  });
+
   it('centers view and preserves position on viewport resize', () => {
     vi.useFakeTimers();
     const store = useLocalStore();

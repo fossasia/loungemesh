@@ -57,9 +57,10 @@ This guide documents the comprehensive user flows and feature architectures impl
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
 - **Canvas Panning, Zooming & Center View**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel, two-finger touch pinch-to-zoom, or the bottom-left zoom controls (`0.08×` to `3.6×`) and **Center view** button to adjust zoom scale or recenter on your avatar.
 
-### Proximity Audio Attenuation
+### Proximity Audio Attenuation & Adjustable Hearing Sphere
 - Avatars nearby hear each other at full volume (0 dB).
-- As avatars move further apart, volume attenuates exponentially according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
+- As avatars move further apart, volume attenuates according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
+- Each user can adjust their own hearing sphere radius (`300`–`1100`, default `500`) from the **Hearing sphere** control in the bottom-left stack to isolate small booth conversations or widen group listening.
 - Far-away clusters hear only ambient whispers or complete silence, allowing multiple conversations to occur simultaneously in a single virtual room.
 
 ---

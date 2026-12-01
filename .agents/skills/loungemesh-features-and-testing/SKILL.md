@@ -28,7 +28,7 @@ When developing or modifying features, verify that the following user flows func
 3. **2D Spatial Canvas & Proximity Audio**:
    - Avatar movement via mouse drag and keyboard arrow/WASD keys (clamped inside active floorplan bounds when a background diagram is set).
    - Canvas pan, wheel zoom, two-finger touch pinch-to-zoom (`0.08×`–`3.6×`), and Fit/Center view in `ZoomControls.vue`.
-   - Off-thread distance calculation (`proximityAudio.worker.ts`).
+   - Off-thread distance calculation (`proximityAudio.worker.ts`) with per-user adjustable `audioRadius` (`300`–`1100`, default `500`) via the Hearing sphere popover.
    - Exponential volume attenuation via Web Audio `GainNode`s.
 4. **Stage Presentation & Screensharing**:
    - Stage promotion, invitation, & demotion by host or moderator (`canPromoteToStage`). Invited presenters can also publish `promote` when going live from preview.

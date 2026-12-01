@@ -4,6 +4,7 @@ import { computeProximityVolumes } from '@/utils/proximityVolumes';
 export type ProximityWorkerIn = {
   myPos: Vector2;
   users: Array<{ id: string; pos: Vector2 }>;
+  audioRadius?: number;
 };
 
 export type ProximityWorkerOut = {
@@ -11,7 +12,7 @@ export type ProximityWorkerOut = {
 };
 
 export function handleProximityMessage(data: ProximityWorkerIn): ProximityWorkerOut {
-  return { volumes: computeProximityVolumes(data.myPos, data.users) };
+  return { volumes: computeProximityVolumes(data.myPos, data.users, data.audioRadius) };
 }
 
 export function onWorkerMessage(e: MessageEvent<ProximityWorkerIn>): ProximityWorkerOut {

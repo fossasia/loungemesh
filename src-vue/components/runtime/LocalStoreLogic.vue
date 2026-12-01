@@ -48,7 +48,7 @@ function bindSpeakingMonitor() {
 function applyVolumes(myPos: { x: number; y: number }) {
   for (const key of Object.keys(conferenceStore.users)) {
     const u = conferenceStore.users[key];
-    const proximity = getVolumeByDistance(myPos, u.pos);
+    const proximity = getVolumeByDistance(myPos, u.pos, localStore.audioRadius);
     const gain = playbackGainForUser(u, proximity, key === features.stageOccupantId);
     if (u.volume !== proximity) {
       conferenceStore.patchUser(key, { volume: proximity }, false);
@@ -63,7 +63,20 @@ function postWorkerUpdate(myPos: { x: number; y: number }) {
     id: u.id,
     pos: { x: u.pos.x, y: u.pos.y },
   }));
-  worker!.postMessage({ myPos: { x: myPos.x, y: myPos.y }, users });
+  worker!.postMessage({
+    myPos: { x: myPos.x, y: myPos.y },
+    users,
+    audioRadius: localStore.audioRadius,
+  });
+}
+
+function syncProximityVolumes(pos: { x: number; y: number }) {
+  if (worker && workerReady) {
+    postWorkerUpdate(pos);
+  } else {
+    applyVolumes(pos);
+    localStore.calculateUsersOnScreen();
+  }
 }
 
 function initProximityWorker() {
@@ -259,12 +272,7 @@ watch(
   () => {
     localStore.ensureRoomBounds();
     if (!localStore.id) return;
-    if (worker && workerReady) {
-      postWorkerUpdate(localStore.pos);
-    } else {
-      applyVolumes(localStore.pos);
-      localStore.calculateUsersOnScreen();
-    }
+    syncProximityVolumes(localStore.pos);
   },
 );
 
@@ -273,15 +281,17 @@ watch(
   ({ pos, id }) => {
     if (!id) return;
     throttledSendPos(JSON.stringify({ ...pos, id }));
-
-    if (worker && workerReady) {
-      postWorkerUpdate(pos);
-    } else {
-      applyVolumes(pos);
-      localStore.calculateUsersOnScreen();
-    }
+    syncProximityVolumes(pos);
   },
   { deep: true },
+);
+
+watch(
+  () => localStore.audioRadius,
+  () => {
+    if (!localStore.id) return;
+    syncProximityVolumes(localStore.pos);
+  },
 );
 </script>
 
