@@ -804,4 +804,43 @@ describe('localStore', () => {
     store.resetAudioRadius();
     expect(store.audioRadius).toBe(500);
   });
+
+  it('clamps avatar position inside background bounds and fits viewport', () => {
+    const store = useLocalStore();
+    store.setMyID('me');
+    store.setLocalPosition({ x: 100, y: 100 });
+    const bounds = { x: 1400, y: 2100, width: 3200, height: 1800 };
+    store.setBackgroundBounds(bounds);
+
+    expect(store.pos).toEqual({ x: 1400, y: 2100 });
+    expect(store.isFittedToBackground).toBe(true);
+    expect(store.minAllowedScale()).toBeGreaterThan(0);
+
+    // Manual pan/zoom preserves fitted floorplan scale below minScale for extreme aspect ratios
+    const extreme = { x: -1000, y: 2800, width: 8000, height: 400 };
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    store.setBackgroundBounds(extreme);
+    expect(store.scale).toBeLessThan(0.28);
+    expect(store.minAllowedScale()).toBe(store.scale);
+    store.setPanZoom({ pan: { x: store.pan.x, y: store.pan.y }, scale: store.scale });
+    expect(store.scale).toBe(store.minAllowedScale());
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    store.setBackgroundBounds(bounds);
+
+    // Manual pan/zoom clears fitted flag
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 1 });
+    expect(store.isFittedToBackground).toBe(false);
+
+    store.setBackgroundBounds(null);
+    store.fitViewportToBackground(); // no-op when null
+    expect(store.isFittedToBackground).toBe(false);
+
+    // resetViewportForRoom fits when backgroundBounds is set
+    vi.useFakeTimers();
+    store.setBackgroundBounds(bounds, { autoFit: false });
+    store.resetViewportForRoom();
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(store.isFittedToBackground).toBe(true);
+  });
 });

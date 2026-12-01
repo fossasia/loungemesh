@@ -26,7 +26,7 @@ When developing or modifying features, verify that the following user flows func
    - Device selector modal (audio input, video input, audio output).
    - Speaking level indicator (Web Audio analyser lighting up avatar ring).
 3. **2D Spatial Canvas & Proximity Audio**:
-   - Avatar movement via mouse drag and keyboard arrow/WASD keys.
+   - Avatar movement via mouse drag and keyboard arrow/WASD keys (clamped inside active floorplan bounds when a background diagram is set).
    - Canvas pan and zoom.
    - Off-thread distance calculation (`proximityAudio.worker.ts`) with per-user adjustable `audioRadius` (`300`–`1100`, default `500`) via the Hearing sphere popover.
    - Exponential volume attenuation via Web Audio `GainNode`s.
@@ -44,7 +44,7 @@ When developing or modifying features, verify that the following user flows func
    - Moderator resolution & assistance: Email-invited (`moderatorEmails`), bridge-property (`role: 'moderator'`), and runtime-granted (`userGrants[id].moderator`) moderators are consistently badged as `Moderator` and can manage polls, promote presenters to stage, and moderate attendees.
    - Live attendee invitation (`Add`) & meeting link sharing (`Share`): Hosts and moderators (never regular attendees) can invite attendee emails in-call (`POST /api/meetings/state/:roomName/invite` + XMPP `lobby` `action: 'invite'` + automatic lobby admission for matching emails) and copy/share `/session/:roomName` from the top-right quick bar or the `People` tab.
    - Soft mute (`mute`), soft disable camera (`camera_off`), per-attendee force-lock mic & camera (`lock_media` / `mediaLocks`), & kick attendee (`kick`, redirected to `/kicked`).
-   - Custom floorplan wallpaper update via upload (persisted via 2 MB Express JSON limit + `cache: 'no-store'` reload, with automatic chunked XMPP fallback when unpersisted).
+   - Custom floorplan background (`RoomBackground.vue`) via upload: preserves PNG/WebP transparency and HiDPI sharpness (`~1.2 MB` API persistence via 2 MB Express JSON limit + `cache: 'no-store'` reload, with automatic chunked XMPP fallback when unpersisted), renders at invariant canonical world coordinates across all devices, auto-fits on join/upload, and clamps avatars inside diagram edges.
 7. **Scheduling & Calendar Sync**:
    - Meeting schedule modal with recurrence rules and email invites.
    - Google Calendar two-way synchronization via AES-256 encrypted OAuth.

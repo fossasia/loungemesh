@@ -116,7 +116,7 @@ Hosts can open the **Room Settings Modal** to configure:
 - Lobby form: name only, or name and email.
 - Stage promotion permissions.
 - Notes template. The host or a moderator can save it, and that updates the shared document for everyone still in the room.
-- Custom floorplan background. The host or a moderator can save or clear it. Everyone reloads the image with `cache: 'no-store'` (or assembles chunked XMPP payloads when unpersisted), and that sync is repeated on the session heartbeat.
+- Custom floorplan background. The host or a moderator can save or clear it (preserving PNG/WebP transparency and HiDPI sharpness). It renders in canonical world coordinates (`RoomBackground.vue`) with exact natural aspect ratio across every device, auto-fits on join/upload, and clamps avatars within the active diagram bounds. Everyone reloads the image with `cache: 'no-store'` (or assembles chunked XMPP payloads when unpersisted), and that sync is repeated on the session heartbeat.
 
 ### Moderation Actions
 - **Invite Attendees (`Add`) & Share Link (`Share`)**: Hosts and moderators can invite one or more attendee emails live in-call (persisting to `guestEmails` via `POST /api/meetings/state/:roomName/invite`, sending email/Calendar invites, syncing over XMPP `lobby` `invite`, and auto-admitting matching lobby waiters) and copy or native-share the `/session/<roomName>` meeting link from either the top-right bar or the `People` tab.

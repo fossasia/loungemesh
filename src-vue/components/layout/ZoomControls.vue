@@ -28,15 +28,17 @@ function anchor() {
 
 function zoomIn() {
   const { x, y } = anchor();
-  const next = applyZoomStep(local.pan, local.scale, ZOOM_STEP, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.roomBounds));
+  const minAllowed = local.minAllowedScale();
+  const next = applyZoomStep(local.pan, local.scale, ZOOM_STEP, x, y, minAllowed);
+  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
   local.calculateUsersOnScreen();
 }
 
 function zoomOut() {
   const { x, y } = anchor();
-  const next = applyZoomStep(local.pan, local.scale, -ZOOM_STEP, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.roomBounds));
+  const minAllowed = local.minAllowedScale();
+  const next = applyZoomStep(local.pan, local.scale, -ZOOM_STEP, x, y, minAllowed);
+  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
   local.calculateUsersOnScreen();
 }
 
