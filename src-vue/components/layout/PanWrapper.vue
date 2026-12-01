@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
 import { applyZoomStep, clampedPanZoom, panForZoomAtPoint, wheelScaleDelta } from '@/constants/panZoom';
 import ZoomControls from '@/components/layout/ZoomControls.vue';
@@ -94,7 +94,7 @@ function onPointerMove(e: PointerEvent) {
     const zoomed = panForZoomAtPoint(translatedPan, localStore.scale, nextScale, mid.x, mid.y);
     localStore.setPanZoom(clampedPanZoom(zoomed.pan, zoomed.scale, localStore.roomBounds));
     pinchLastMid = mid;
-    localStore.calculateUsersOnScreen();
+    void nextTick(() => localStore.calculateUsersOnScreen());
     return;
   }
 

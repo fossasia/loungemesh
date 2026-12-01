@@ -155,11 +155,13 @@ export const useLocalStore = defineStore('local', {
       const scale = preferredRoomScale();
       this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
       void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
     },
     handleViewportResize() {
       if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
       this.setPanZoom({ pan: this.pan, scale: this.scale });
       void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
     },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();

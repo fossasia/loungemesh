@@ -795,17 +795,27 @@ describe('localStore', () => {
   });
 
   it('centers view and preserves position on viewport resize', () => {
+    vi.useFakeTimers();
     const store = useLocalStore();
     store.setLocalPosition({ x: 2500, y: 2600 });
     store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
+    const panBefore = { ...store.pan };
     store.fitOrCenterViewport();
     expect(store.scale).toBeLessThan(2);
+    expect(store.pan).not.toEqual(panBefore);
 
+    Object.defineProperty(window, 'innerWidth', { value: 480, configurable: true });
+    store.setPanZoom({ pan: { x: -5500, y: 0 }, scale: 1 });
+    const preResizePanX = store.pan.x;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
     store.handleViewportResize();
+    vi.runAllTimers();
     expect(store.pos).toEqual({ x: 2500, y: 2600 });
+    expect(store.pan.x).toBeGreaterThan(preResizePanX);
 
     Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
     store.handleViewportResize();
     Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    vi.useRealTimers();
   });
 });

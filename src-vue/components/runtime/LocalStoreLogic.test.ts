@@ -209,14 +209,20 @@ describe('LocalStoreLogic', () => {
     wrapper.unmount();
   });
 
-  it('preserves avatar position and re-clamps viewport on window resize', async () => {
+  it('recenters viewport on window resize', async () => {
     const local = useLocalStore();
     local.setLocalPosition({ x: 2500, y: 2600 });
+    Object.defineProperty(window, 'innerWidth', { value: 480, configurable: true });
+    local.setPanZoom({ pan: { x: -5500, y: 0 }, scale: 1 });
+    const panBefore = { ...local.pan };
     const resizeSpy = vi.spyOn(local, 'handleViewportResize');
     const { wrapper } = await mountWithApp(LocalStoreLogic);
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
     window.dispatchEvent(new Event('resize'));
     expect(resizeSpy).toHaveBeenCalled();
     expect(local.pos).toEqual({ x: 2500, y: 2600 });
+    expect(local.pan.x).toBeGreaterThan(panBefore.x);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
     resizeSpy.mockRestore();
     wrapper.unmount();
   });

@@ -55,7 +55,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
-- **Canvas Panning & Zooming**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel or pinch-to-zoom to adjust zoom scale.
+- **Canvas Panning, Zooming & Center View**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel, two-finger touch pinch-to-zoom, or the bottom-left zoom controls (`0.08×` to `3.6×`) and **Center view** button to adjust zoom scale or recenter on your avatar.
 
 ### Proximity Audio Attenuation
 - Avatars nearby hear each other at full volume (0 dB).
