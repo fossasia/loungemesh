@@ -8,8 +8,9 @@ export function panForZoomAtPoint(
   nextScale: number,
   clientX: number,
   clientY: number,
+  minAllowed?: number,
 ): { pan: PanVec; scale: number } {
-  const clamped = clampScale(nextScale);
+  const clamped = clampScale(nextScale, minAllowed);
   if (clamped === scale) return { pan, scale };
   const ratio = clamped / scale;
   return {
@@ -37,8 +38,9 @@ export function applyZoomStep(
   step: number,
   anchorX: number,
   anchorY: number,
+  minAllowed?: number,
 ): { pan: PanVec; scale: number } {
-  return panForZoomAtPoint(pan, scale, scale + step, anchorX, anchorY);
+  return panForZoomAtPoint(pan, scale, scale + step, anchorX, anchorY, minAllowed);
 }
 
 /** Multiplicative zoom step anchored at (anchorX, anchorY), for smooth feel across wide scale ranges. */
@@ -56,7 +58,8 @@ export function clampedPanZoom(
   pan: PanVec,
   scale: number,
   bounds: RoomBounds = defaultRoomBounds(),
+  minAllowed?: number,
 ): { pan: PanVec; scale: number } {
-  const s = clampScale(scale);
+  const s = clampScale(scale, minAllowed);
   return { pan: clampPan(pan, s, bounds), scale: s };
 }

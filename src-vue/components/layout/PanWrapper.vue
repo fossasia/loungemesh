@@ -3,9 +3,6 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
 import { applyZoomStep, clampedPanZoom, panForZoomAtPoint, wheelScaleDelta } from '@/constants/panZoom';
 import ZoomControls from '@/components/layout/ZoomControls.vue';
-import ViewportBackground from '@/components/layout/ViewportBackground.vue';
-
-const props = defineProps<{ eventIdentifier?: string }>();
 
 const localStore = useLocalStore();
 const isPanning = ref(false);
@@ -91,8 +88,9 @@ function onPointerMove(e: PointerEvent) {
       y: localStore.pan.y + (mid.y - pinchLastMid.y),
     };
     const nextScale = pinchStartScale * (dist / pinchStartDist);
-    const zoomed = panForZoomAtPoint(translatedPan, localStore.scale, nextScale, mid.x, mid.y);
-    localStore.setPanZoom(clampedPanZoom(zoomed.pan, zoomed.scale, localStore.roomBounds));
+    const minAllowed = localStore.minAllowedScale();
+    const zoomed = panForZoomAtPoint(translatedPan, localStore.scale, nextScale, mid.x, mid.y, minAllowed);
+    localStore.setPanZoom(clampedPanZoom(zoomed.pan, zoomed.scale, localStore.activePanBounds(), minAllowed));
     pinchLastMid = mid;
     void nextTick(() => localStore.calculateUsersOnScreen());
     return;
@@ -125,8 +123,9 @@ function onWheel(e: WheelEvent) {
   if (isInteractiveTarget(e.target)) return;
   e.preventDefault();
   const step = wheelScaleDelta(e);
-  const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY);
-  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.roomBounds));
+  const minAllowed = localStore.minAllowedScale();
+  const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY, minAllowed);
+  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds(), minAllowed));
   localStore.calculateUsersOnScreen();
 }
 
@@ -146,7 +145,6 @@ onMounted(() => {
     @pointercancel="onPointerUp"
     @wheel="onWheel"
   >
-    <ViewportBackground :event-identifier="props.eventIdentifier" />
     <div class="panTranslate" :class="{ panning: isPanning }" :style="translateStyle">
       <div class="panScale" :class="{ panning: isPanning }" :style="scaleStyle">
         <slot />

@@ -1,4 +1,3 @@
-import { visibleViewport } from '@/constants/pan';
 import { GRID_BACKGROUND_REQUIREMENTS } from '@/constants/roomBackground';
 
 export class GridBackgroundError extends Error {
@@ -28,7 +27,21 @@ function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   });
 }
 
-function drawToCanvas(img: HTMLImageElement, maxDimension: number): HTMLCanvasElement {
+function fileHasAlphaChannel(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    file.type === 'image/png' ||
+    file.type === 'image/webp' ||
+    lower.endsWith('.png') ||
+    lower.endsWith('.webp')
+  );
+}
+
+function drawToCanvas(
+  img: HTMLImageElement,
+  maxDimension: number,
+  preserveAlpha = false,
+): HTMLCanvasElement {
   const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight));
   const width = Math.max(1, Math.round(img.naturalWidth * scale));
   const height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -37,31 +50,48 @@ function drawToCanvas(img: HTMLImageElement, maxDimension: number): HTMLCanvasEl
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new GridBackgroundError('Could not process the image.');
-  ctx.fillStyle = '#f2f2f2';
-  ctx.fillRect(0, 0, width, height);
+  if (!preserveAlpha) {
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.drawImage(img, 0, 0, width, height);
   return canvas;
 }
 
-function encodeCanvas(canvas: HTMLCanvasElement, quality: number): string | null {
+function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  quality: number,
+  preserveAlpha = false,
+): string | null {
   try {
+    const webp = canvas.toDataURL('image/webp', quality);
+    if (webp && webp.startsWith('data:image/webp')) return webp;
+    if (preserveAlpha) {
+      return canvas.toDataURL('image/png');
+    }
     return canvas.toDataURL('image/jpeg', quality);
   } catch {
     return null;
   }
 }
 
-function fitsSyncBudget(dataUrl: string | null, maxSyncBytes: number): dataUrl is string {
-  return !!dataUrl && dataUrl.length <= maxSyncBytes;
+function fitsSyncBudget(dataUrl: string | null, maxBytes: number): dataUrl is string {
+  return !!dataUrl && dataUrl.length <= maxBytes;
 }
 
-/** Try progressively smaller sizes and lower JPEG quality until the payload fits. */
+export type GridBackgroundEncodeLimits = {
+  maxDimension: number;
+  minSyncDimension: number;
+  maxSyncBytes: number;
+  syncQualitySteps: readonly number[];
+  syncDimensionScale: number;
+};
+
+/** Try progressively smaller sizes and lower quality until the payload fits the byte budget. */
 export function encodeGridBackgroundForSync(
   img: HTMLImageElement,
-  limits: Pick<
-    typeof GRID_BACKGROUND_REQUIREMENTS,
-    'maxDimension' | 'minSyncDimension' | 'maxSyncBytes' | 'syncQualitySteps' | 'syncDimensionScale'
-  > = GRID_BACKGROUND_REQUIREMENTS,
+  limits: GridBackgroundEncodeLimits = GRID_BACKGROUND_REQUIREMENTS,
+  preserveAlpha = false,
 ): string | null {
   const { maxDimension, minSyncDimension, maxSyncBytes, syncQualitySteps, syncDimensionScale } =
     limits;
@@ -71,9 +101,9 @@ export function encodeGridBackgroundForSync(
     maxDim >= minSyncDimension;
     maxDim = Math.max(minSyncDimension, Math.round(maxDim * syncDimensionScale))
   ) {
-    const canvas = drawToCanvas(img, maxDim);
+    const canvas = drawToCanvas(img, maxDim, preserveAlpha);
     for (const quality of syncQualitySteps) {
-      const dataUrl = encodeCanvas(canvas, quality);
+      const dataUrl = encodeCanvas(canvas, quality, preserveAlpha);
       if (fitsSyncBudget(dataUrl, maxSyncBytes)) return dataUrl;
     }
     if (maxDim === minSyncDimension) break;
@@ -89,9 +119,20 @@ export function isAcceptedGridBackgroundFile(file: File): boolean {
   return extensions.some((ext) => lower.endsWith(ext));
 }
 
-/** Resize and compress an uploaded grid background for conference sync. */
-export async function processGridBackgroundFile(file: File): Promise<string> {
-  const { formatLabels, maxFileBytes } = GRID_BACKGROUND_REQUIREMENTS;
+/** Resize and encode an uploaded room floorplan while preserving aspect ratio, alpha, and HiDPI sharpness. */
+export async function processGridBackgroundFile(
+  file: File,
+  maxBytes: number = GRID_BACKGROUND_REQUIREMENTS.maxPersistBytes,
+): Promise<string> {
+  const {
+    formatLabels,
+    maxFileBytes,
+    maxDimension,
+    minSyncDimension,
+    persistQualitySteps,
+    syncQualitySteps,
+    syncDimensionScale,
+  } = GRID_BACKGROUND_REQUIREMENTS;
 
   if (!isAcceptedGridBackgroundFile(file)) {
     throw new GridBackgroundError(`Use ${formatLabels}.`);
@@ -100,8 +141,19 @@ export async function processGridBackgroundFile(file: File): Promise<string> {
     throw new GridBackgroundError(`Image must be under ${formatKb(maxFileBytes)}.`);
   }
 
+  const preserveAlpha = fileHasAlphaChannel(file);
   const img = await loadImageFromFile(file);
-  const dataUrl = encodeGridBackgroundForSync(img);
+  const dataUrl = encodeGridBackgroundForSync(
+    img,
+    {
+      maxDimension,
+      minSyncDimension,
+      maxSyncBytes: maxBytes,
+      syncQualitySteps: [...persistQualitySteps, ...syncQualitySteps],
+      syncDimensionScale,
+    },
+    preserveAlpha,
+  );
   if (dataUrl) return dataUrl;
 
   throw new GridBackgroundError(
@@ -109,18 +161,7 @@ export async function processGridBackgroundFile(file: File): Promise<string> {
   );
 }
 
-export function viewportBackgroundImageStyle(url: string): Record<string, string> {
-  return {
-    backgroundImage: `url("${url.replace(/"/g, '\\"')}")`,
-  };
-}
-
-/** Image style for the fixed full-screen viewport layer (positioning is in CSS). */
-export function viewportBackgroundStyle(url: string): Record<string, string> {
-  return viewportBackgroundImageStyle(url);
-}
-
 export function gridBackgroundRequirementsHint(): string {
   const { formatLabels, maxFileBytes } = GRID_BACKGROUND_REQUIREMENTS;
-  return `Any aspect ratio ${formatLabels} recommended (max ${formatKb(maxFileBytes)}). Images are optimized automatically for sharing. The wallpaper stays fixed, fills the screen, and is unaffected by pan or zoom.`;
+  return `Any aspect ratio ${formatLabels} (max ${formatKb(maxFileBytes)}). Rendered at exact aspect ratio on the shared room canvas across all devices.`;
 }

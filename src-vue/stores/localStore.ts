@@ -5,13 +5,18 @@ import { isDesktopShareTrack } from '@/utils/screenshareCapture';
 import { isAdmittedParticipant } from '@/utils/lobbyAdmission';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import {
+  backgroundToRoomBounds,
   clampPan,
+  clampPositionToBounds,
   clampScale,
+  computeFitViewport,
   computeRoomBounds,
   defaultScale,
   initialPanCenterOnUser,
+  minScale,
   preferredRoomScale,
   spreadInitialUserPosition,
+  type BackgroundBounds,
   type PanVec,
   type RoomBounds,
 } from '@/constants/pan';
@@ -79,6 +84,8 @@ export type LocalState = {
   pan: Vector2;
   scale: number;
   roomBounds: RoomBounds;
+  backgroundBounds: BackgroundBounds | null;
+  isFittedToBackground: boolean;
   audio?: JitsiTrack;
   video?: JitsiTrack;
   screenshare?: JitsiTrack;
@@ -102,32 +109,34 @@ export const useLocalStore = defineStore('local', {
   state: (): LocalState => {
     const { pos, pan, scale, roomBounds } = initialLocalViewport();
     return {
-    id: '',
-    userKey: getOrCreateSessionUserKey(),
-    mute: false,
-    cameraOff: false,
-    speaking: false,
-    pos,
-    pan,
-    scale,
-    roomBounds,
-    audio: undefined,
-    video: undefined,
-    screenshare: undefined,
-    screenshareAudio: undefined,
-    screenshareAudioMuted: false,
-    mutedRemoteScreenshareAudios: {},
-    videoType: 'camera',
-    onStage: false,
-    stageVisible: true,
-    stageMute: false,
-    visibleUsers: [],
-    usersOnStage: [],
-    selectedUsersOnStage: [],
-    audioError: false,
-    videoError: false,
-    privateNotes: '',
-  };
+      id: '',
+      userKey: getOrCreateSessionUserKey(),
+      mute: false,
+      cameraOff: false,
+      speaking: false,
+      pos,
+      pan,
+      scale,
+      roomBounds,
+      backgroundBounds: null,
+      isFittedToBackground: false,
+      audio: undefined,
+      video: undefined,
+      screenshare: undefined,
+      screenshareAudio: undefined,
+      screenshareAudioMuted: false,
+      mutedRemoteScreenshareAudios: {},
+      videoType: 'camera',
+      onStage: false,
+      stageVisible: true,
+      stageMute: false,
+      visibleUsers: [],
+      usersOnStage: [],
+      selectedUsersOnStage: [],
+      audioError: false,
+      videoError: false,
+      privateNotes: '',
+    };
   },
   actions: {
     setMyID(id: string) {
@@ -145,13 +154,59 @@ export const useLocalStore = defineStore('local', {
       ];
       this.roomBounds = computeRoomBounds(positions, this.roomBounds);
     },
-    setPanZoom(payload: { pan: Vector2; scale: number }) {
+    activePanBounds(): RoomBounds {
+      return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
+    },
+    minAllowedScale(): number {
+      return this.backgroundBounds
+        ? Math.min(minScale, computeFitViewport(this.backgroundBounds).scale)
+        : minScale;
+    },
+    setPanZoom(payload: { pan: Vector2; scale: number }, options?: { fitted?: boolean }) {
       this.ensureRoomBounds();
-      const scale = clampScale(payload.scale);
+      this.isFittedToBackground = !!options?.fitted;
+      if (options?.fitted) {
+        this.scale = payload.scale;
+        this.pan = payload.pan;
+        return;
+      }
+      const scale = clampScale(payload.scale, this.minAllowedScale());
       this.scale = scale;
-      this.pan = clampPan(payload.pan, scale, this.roomBounds);
+      this.pan = clampPan(payload.pan, scale, this.activePanBounds());
+    },
+
+    setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
+      this.backgroundBounds = bounds;
+      if (bounds) {
+        const clamped = clampPositionToBounds(this.pos, bounds);
+        const changed = clamped.x !== this.pos.x || clamped.y !== this.pos.y;
+        this.pos = clamped;
+        this.ensureRoomBounds();
+        if (changed && this.id) {
+          this.publishLocalPosition();
+        }
+        if (options?.autoFit !== false) {
+          this.fitViewportToBackground();
+        } else {
+          this.setPanZoom({ pan: this.pan, scale: this.scale }, { fitted: this.isFittedToBackground });
+        }
+      } else {
+        this.isFittedToBackground = false;
+        this.ensureRoomBounds();
+        this.setPanZoom({ pan: this.pan, scale: this.scale });
+      }
+      void nextTick(() => this.calculateUsersOnScreen());
+    },
+    fitViewportToBackground() {
+      if (!this.backgroundBounds) return;
+      const next = computeFitViewport(this.backgroundBounds);
+      this.setPanZoom(next, { fitted: true });
     },
     fitOrCenterViewport() {
+      if (this.backgroundBounds) {
+        this.fitViewportToBackground();
+        return;
+      }
       const scale = preferredRoomScale();
       this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
       void nextTick(() => this.calculateUsersOnScreen());
@@ -159,6 +214,10 @@ export const useLocalStore = defineStore('local', {
     },
     handleViewportResize() {
       if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
+      if (this.backgroundBounds && this.isFittedToBackground) {
+        this.fitViewportToBackground();
+        return;
+      }
       this.setPanZoom({ pan: this.pan, scale: this.scale });
       void nextTick(() => this.calculateUsersOnScreen());
       window.setTimeout(() => this.calculateUsersOnScreen(), 240);
@@ -170,8 +229,12 @@ export const useLocalStore = defineStore('local', {
       const scaleToUse = targetScale !== undefined ? clampScale(targetScale) : defaultScale;
       const centerNow = () => {
         if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
-        const pan = initialPanCenterOnUser(this.pos, scaleToUse);
-        this.setPanZoom({ pan, scale: scaleToUse });
+        if (this.backgroundBounds && targetScale === undefined) {
+          this.fitViewportToBackground();
+        } else {
+          const pan = initialPanCenterOnUser(this.pos, scaleToUse);
+          this.setPanZoom({ pan, scale: scaleToUse });
+        }
         this.calculateUsersOnScreen();
       };
       centerNow();
