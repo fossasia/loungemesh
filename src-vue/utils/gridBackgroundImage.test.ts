@@ -6,8 +6,6 @@ import {
   GridBackgroundError,
   isAcceptedGridBackgroundFile,
   processGridBackgroundFile,
-  viewportBackgroundImageStyle,
-  viewportBackgroundStyle,
 } from './gridBackgroundImage';
 
 class MockImage {
@@ -52,7 +50,11 @@ describe('gridBackgroundImage', () => {
       fillRect: vi.fn(),
       drawImage: vi.fn(),
     } as never);
-    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,abc');
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation((type?: string) => {
+      if (type === 'image/webp') return 'data:image/webp;base64,abc';
+      if (type === 'image/png') return 'data:image/png;base64,png';
+      return 'data:image/jpeg;base64,abc';
+    });
   });
 
   afterEach(() => {
@@ -62,21 +64,15 @@ describe('gridBackgroundImage', () => {
 
   it('describes upload requirements', () => {
     expect(gridBackgroundRequirementsHint()).toContain('aspect ratio');
-    expect(gridBackgroundRequirementsHint()).toContain('fills the screen');
+    expect(gridBackgroundRequirementsHint()).toContain('shared room canvas');
   });
 
-  it('builds viewport background image styles', () => {
-    const style = viewportBackgroundStyle('https://cdn.test/"bg".png');
-    expect(style.backgroundImage).toContain('\\"');
-    expect(viewportBackgroundImageStyle('https://cdn.test/bg.png').backgroundImage).toContain(
-      'bg.png',
-    );
-  });
-
-  it('accepts jpg files by mime type or extension', () => {
+  it('accepts jpg, png, and webp files by mime type or extension', () => {
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.jpg', { type: 'image/jpg' }))).toBe(true);
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.jpg', { type: '' }))).toBe(true);
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.jpeg', { type: 'image/jpeg' }))).toBe(true);
+    expect(isAcceptedGridBackgroundFile(new File([], 'bg.png', { type: 'image/png' }))).toBe(true);
+    expect(isAcceptedGridBackgroundFile(new File([], 'bg.webp', { type: 'image/webp' }))).toBe(true);
   });
 
   it('rejects unsupported file types and oversized uploads', async () => {
@@ -89,9 +85,32 @@ describe('gridBackgroundImage', () => {
     await expect(processGridBackgroundFile(huge)).rejects.toThrow('under');
   });
 
-  it('processes a valid image into a data url', async () => {
-    const file = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
-    await expect(processGridBackgroundFile(file)).resolves.toBe('data:image/jpeg;base64,abc');
+  it('processes valid images into WebP and preserves alpha for PNG/WebP', async () => {
+    const ctx = { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn() };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(ctx as never);
+
+    const jpg = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
+    await expect(processGridBackgroundFile(jpg)).resolves.toBe('data:image/webp;base64,abc');
+    expect(ctx.fillRect).toHaveBeenCalled();
+
+    ctx.fillRect.mockClear();
+    const png = new File(['img'], 'bg.png', { type: 'image/png' });
+    await expect(processGridBackgroundFile(png)).resolves.toBe('data:image/webp;base64,abc');
+    expect(ctx.fillRect).not.toHaveBeenCalled();
+  });
+
+  it('falls back to PNG for alpha images and JPEG for opaque images when WebP is unsupported', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation((type?: string) => {
+      if (type === 'image/webp') return 'data:image/png;base64,fallback';
+      if (type === 'image/png') return 'data:image/png;base64,alpha';
+      return 'data:image/jpeg;base64,opaque';
+    });
+
+    const png = new File(['img'], 'logo.png', { type: 'image/png' });
+    await expect(processGridBackgroundFile(png)).resolves.toBe('data:image/png;base64,alpha');
+
+    const jpg = new File(['img'], 'photo.jpg', { type: 'image/jpeg' });
+    await expect(processGridBackgroundFile(jpg)).resolves.toBe('data:image/jpeg;base64,opaque');
   });
 
   it('rejects unreadable images', async () => {
@@ -107,7 +126,7 @@ describe('gridBackgroundImage', () => {
   });
 
   it('rejects when encoded output stays too large', async () => {
-    const hugeData = `data:image/jpeg;base64,${'a'.repeat(GRID_BACKGROUND_REQUIREMENTS.maxSyncBytes + 1)}`;
+    const hugeData = `data:image/webp;base64,${'a'.repeat(GRID_BACKGROUND_REQUIREMENTS.maxPersistBytes + 1)}`;
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(hugeData);
     const file = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
     await expect(processGridBackgroundFile(file)).rejects.toThrow('too detailed');
@@ -119,15 +138,15 @@ describe('gridBackgroundImage', () => {
       .mockImplementationOnce(() => {
         throw new Error('encode failed');
       })
-      .mockReturnValueOnce('data:image/jpeg;base64,small');
+      .mockReturnValue('data:image/webp;base64,small');
     const file = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
-    await expect(processGridBackgroundFile(file)).resolves.toBe('data:image/jpeg;base64,small');
+    await expect(processGridBackgroundFile(file)).resolves.toBe('data:image/webp;base64,small');
     expect(toDataUrl).toHaveBeenCalledTimes(2);
   });
 
   it('downscales when early encodes exceed the sync budget', async () => {
-    const huge = `data:image/jpeg;base64,${'a'.repeat(GRID_BACKGROUND_REQUIREMENTS.maxSyncBytes + 1)}`;
-    const small = 'data:image/jpeg;base64,ok';
+    const huge = `data:image/webp;base64,${'a'.repeat(GRID_BACKGROUND_REQUIREMENTS.maxSyncBytes + 1)}`;
+    const small = 'data:image/webp;base64,ok';
     let calls = 0;
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => {
       calls += 1;

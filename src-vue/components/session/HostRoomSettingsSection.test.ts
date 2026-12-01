@@ -58,6 +58,94 @@ describe('HostRoomSettingsSection', () => {
     wrapper.unmount();
   });
 
+  it('downscales background to XMPP sync budget when persistence fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const huge = `data:image/webp;base64,${'a'.repeat(500_000)}`;
+    vi.mocked(processGridBackgroundFile)
+      .mockResolvedValueOnce(huge)
+      .mockResolvedValueOnce('data:image/webp;base64,compact');
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const { wrapper } = await mountWithApp(HostRoomSettingsSection);
+    const file = new File(['img'], 'bg.png', { type: 'image/png' });
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [file]);
+    await fileInput(wrapper).trigger('change');
+    await flushPromises();
+    expect(useSessionFeaturesStore().gridBackgroundUrl).toBe('data:image/webp;base64,compact');
+    expect(cmdSpy).toHaveBeenCalledWith('room', expect.stringContaining('begin'));
+    vi.unstubAllGlobals();
+    wrapper.unmount();
+  });
+
+  it('restores prior background when fallback compact encode fails and ignores stale overlapping uploads', async () => {
+    const features = useSessionFeaturesStore();
+    features.gridBackgroundUrl = 'data:image/png;base64,previous';
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const huge = `data:image/webp;base64,${'a'.repeat(500_000)}`;
+    vi.mocked(processGridBackgroundFile)
+      .mockResolvedValueOnce(huge)
+      .mockRejectedValueOnce(new GridBackgroundError('Still too large'));
+    const { wrapper } = await mountWithApp(HostRoomSettingsSection);
+    const file = new File(['img'], 'bg.png', { type: 'image/png' });
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [file]);
+    await fileInput(wrapper).trigger('change');
+    await flushPromises();
+    expect(features.gridBackgroundUrl).toBe('data:image/png;base64,previous');
+    expect(wrapper.find('.error').text()).toBe('Still too large');
+
+    // Overlapping upload: older upload finishes after newer upload and is ignored
+    let resolveFirst!: (val: string) => void;
+    vi.mocked(processGridBackgroundFile)
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockResolvedValueOnce('data:image/webp;base64,newer');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) }));
+
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['1'], 'first.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['2'], 'second.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(features.gridBackgroundUrl).toBe('data:image/webp;base64,newer');
+
+    resolveFirst('data:image/webp;base64,older');
+    await flushPromises();
+    expect(features.gridBackgroundUrl).toBe('data:image/webp;base64,newer');
+
+    // Overlapping upload that finishes setGridBackgroundUrl late or rejects late is also ignored
+    let resolveSettle!: () => void;
+    vi.mocked(processGridBackgroundFile)
+      .mockResolvedValueOnce('data:image/webp;base64,slow-save')
+      .mockResolvedValueOnce('data:image/webp;base64,latest');
+    vi.spyOn(features, 'setGridBackgroundUrl').mockImplementationOnce(
+      () => new Promise<void>((r) => { resolveSettle = r; }),
+    );
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['3'], 'third.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    await flushPromises();
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['4'], 'fourth.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    await flushPromises();
+    resolveSettle();
+    await flushPromises();
+    expect(features.gridBackgroundUrl).toBe('data:image/webp;base64,latest');
+
+    // Overlapping upload that rejects late is also ignored
+    let rejectSlow!: (err: Error) => void;
+    vi.mocked(processGridBackgroundFile)
+      .mockImplementationOnce(() => new Promise((_, rej) => { rejectSlow = rej; }))
+      .mockResolvedValueOnce('data:image/webp;base64,fresh');
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['5'], 'fifth.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    setInputFiles(fileInput(wrapper).element as HTMLInputElement, [new File(['6'], 'sixth.png', { type: 'image/png' })]);
+    fileInput(wrapper).element.dispatchEvent(new Event('change'));
+    await flushPromises();
+    rejectSlow(new GridBackgroundError('Late error'));
+    await flushPromises();
+    expect(features.gridBackgroundUrl).toBe('data:image/webp;base64,fresh');
+
+    vi.unstubAllGlobals();
+    wrapper.unmount();
+  });
+
   it('shows background errors and clears the wallpaper', async () => {
     vi.mocked(processGridBackgroundFile).mockRejectedValue(new GridBackgroundError('Too big'));
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');

@@ -50,6 +50,33 @@ describe('useLoungeBackgroundUrl', () => {
     wrapper.unmount();
   });
 
+  it('ignores stale event background responses when identifier changes mid-flight', async () => {
+    vi.stubEnv('VITE_EVENTYAY_API_BASE', 'https://eventyay.test');
+    let resolveJson!: (v: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => new Promise((r) => { resolveJson = r; }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ data: { attributes: { 'bg-img-url': 'https://cdn/new.png' } } }),
+        }),
+    );
+    const { wrapper } = await mountWithApp(Probe, { props: { eventIdentifier: 'evt-old' } });
+    await flushPromises();
+    await wrapper.setProps({ eventIdentifier: 'evt-new' });
+    await flushPromises();
+    expect(wrapper.text()).toBe('https://cdn/new.png');
+    resolveJson({ data: { attributes: { 'bg-img-url': 'https://cdn/old.png' } } });
+    await flushPromises();
+    expect(wrapper.text()).toBe('https://cdn/new.png');
+    wrapper.unmount();
+  });
+
   it('ignores network failures and empty event payloads', async () => {
     vi.stubEnv('VITE_EVENTYAY_API_BASE', 'https://eventyay.test');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
@@ -67,6 +94,33 @@ describe('useLoungeBackgroundUrl', () => {
     await wrapper.setProps({ eventIdentifier: 'evt-2' });
     await flushPromises();
     expect(wrapper.text()).toBe('');
+    wrapper.unmount();
+  });
+
+  it('ignores stale event background responses when identifier changes mid-flight', async () => {
+    vi.stubEnv('VITE_EVENTYAY_API_BASE', 'https://eventyay.test');
+    let resolveJson!: (v: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => new Promise((r) => { resolveJson = r; }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ data: { attributes: { 'bg-img-url': 'https://cdn/new.png' } } }),
+        }),
+    );
+    const { wrapper } = await mountWithApp(Probe, { props: { eventIdentifier: 'evt-old' } });
+    await flushPromises();
+    await wrapper.setProps({ eventIdentifier: 'evt-new' });
+    await flushPromises();
+    expect(wrapper.text()).toBe('https://cdn/new.png');
+    resolveJson({ data: { attributes: { 'bg-img-url': 'https://cdn/old.png' } } });
+    await flushPromises();
+    expect(wrapper.text()).toBe('https://cdn/new.png');
     wrapper.unmount();
   });
 

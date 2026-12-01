@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  backgroundToRoomBounds,
   clampPan,
+  clampPositionToBounds,
   clampScale,
+  computeBackgroundBounds,
+  computeFitViewport,
   computeRoomBounds,
   defaultScale,
+  maxScale,
+  minScale,
   preferredRoomScale,
   initialPanCenterOnUser,
   minRoomSize,
@@ -67,9 +73,75 @@ describe('pan constants', () => {
   });
 
   it('clampScale respects bounds', () => {
-    expect(clampScale(0.1)).toBe(0.28);
-    expect(clampScale(10)).toBe(2.4);
+    expect(clampScale(0.01)).toBe(minScale);
+    expect(clampScale(10)).toBe(maxScale);
     expect(clampScale(1)).toBe(1);
+  });
+
+  it('computeBackgroundBounds preserves natural aspect ratio and centers in room', () => {
+    expect(computeBackgroundBounds(0, 100)).toBeNull();
+    expect(computeBackgroundBounds(100, Number.NaN)).toBeNull();
+
+    const landscape = computeBackgroundBounds(1600, 900)!;
+    expect(landscape.width).toBe(3200);
+    expect(landscape.height).toBe(1800);
+    expect(landscape.x).toBe(3000 - 1600);
+    expect(landscape.y).toBe(3000 - 900);
+
+    const portrait = computeBackgroundBounds(900, 1600)!;
+    expect(portrait.height).toBe(3200);
+    expect(portrait.width).toBe(1800);
+
+    const ultraWide = computeBackgroundBounds(4000, 200)!;
+    expect(ultraWide.height).toBe(400);
+    expect(ultraWide.width).toBe(8000);
+
+    const ultraTall = computeBackgroundBounds(200, 4000)!;
+    expect(ultraTall.width).toBe(400);
+    expect(ultraTall.height).toBe(8000);
+  });
+
+  it('clampPositionToBounds keeps 200x200 spheres inside active diagram bounds', () => {
+    const bounds = { x: 1400, y: 2100, width: 3200, height: 1800 };
+    expect(clampPositionToBounds({ x: 0, y: 0 }, null)).toEqual({ x: 0, y: 0 });
+    expect(clampPositionToBounds({ x: 500, y: 500 }, bounds)).toEqual({ x: 1400, y: 2100 });
+    expect(clampPositionToBounds({ x: 9000, y: 9000 }, bounds)).toEqual({
+      x: 1400 + 3200 - 200,
+      y: 2100 + 1800 - 200,
+    });
+  });
+
+  it('spreadInitialUserPosition clamps to background bounds when provided', () => {
+    const bounds = { x: 2000, y: 2000, width: 800, height: 800 };
+    const first = spreadInitialUserPosition([], bounds);
+    expect(first.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(first.y).toBeGreaterThanOrEqual(bounds.y);
+    const second = spreadInitialUserPosition([first], bounds);
+    expect(second.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(second.x).toBeLessThanOrEqual(bounds.x + bounds.width - 200);
+  });
+
+  it('backgroundToRoomBounds and computeFitViewport frame diagrams symmetrically', () => {
+    const bounds = { x: 1400, y: 2100, width: 3200, height: 1800 };
+    expect(backgroundToRoomBounds(bounds)).toEqual({
+      origin: { x: 1400, y: 2100 },
+      size: { x: 3200, y: 1800 },
+    });
+
+    const mobileFit = computeFitViewport(bounds, 390, 844);
+    expect(mobileFit.pan.x + (bounds.x + bounds.width / 2) * mobileFit.scale).toBeCloseTo(195, 1);
+
+    // Extreme wide image on narrow phone scales below minScale so the full diagram fits
+    const extremeBounds = computeBackgroundBounds(4000, 200)!;
+    const extremeFit = computeFitViewport(extremeBounds, 390, 844);
+    expect(extremeFit.scale).toBeLessThan(minScale);
+    expect(extremeBounds.width * extremeFit.scale).toBeLessThanOrEqual(390);
+
+    const desktopFit = computeFitViewport(bounds, 1440, 900);
+    expect(desktopFit.scale).toBeGreaterThan(mobileFit.scale);
+    const leftEdge = desktopFit.pan.x + bounds.x * desktopFit.scale;
+    const rightEdge = desktopFit.pan.x + (bounds.x + bounds.width) * desktopFit.scale;
+    expect(leftEdge).toBeCloseTo(1440 - rightEdge, 1);
   });
 
   it('clampPan keeps pan inside allowed range', () => {
