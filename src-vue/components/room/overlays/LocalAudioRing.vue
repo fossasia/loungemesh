@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { audioRadius } from '@/utils/vector';
+import { useLocalStore } from '@/stores/localStore';
+
+const local = useLocalStore();
 </script>
 
 <template>
   <div
     class="ring"
-    :style="{ width: `${audioRadius * 2}px`, height: `${audioRadius * 2}px` }"
+    :style="{ width: `${local.audioRadius * 2}px`, height: `${local.audioRadius * 2}px` }"
     aria-hidden="true"
   />
 </template>
 
 <style scoped>
-/* Hearing range circle for proximity audio (dashed ring around local user) */
+/* Hearing range circle for proximity audio (ring around local user) */
 .ring {
   position: absolute;
   left: 50%;
@@ -23,5 +25,6 @@ import { audioRadius } from '@/utils/vector';
   opacity: 1;
   pointer-events: none;
   z-index: 0;
+  transition: width 120ms ease, height 120ms ease;
 }
 </style>

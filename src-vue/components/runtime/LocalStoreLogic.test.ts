@@ -219,6 +219,58 @@ describe('LocalStoreLogic', () => {
     wrapper.unmount();
   });
 
+  it('recomputes proximity volumes when local audioRadius changes', async () => {
+    let workerInstance: { postMessage: ReturnType<typeof vi.fn> } | undefined;
+    class MockWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      postMessage = vi.fn();
+      terminate() {}
+      constructor() {
+        workerInstance = this;
+      }
+    }
+    vi.stubGlobal('Worker', MockWorker);
+    const local = useLocalStore();
+    local.setMyID('me');
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+    workerInstance?.postMessage.mockClear();
+    local.setAudioRadius(900);
+    await nextTick();
+    expect(workerInstance?.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ audioRadius: 900 }),
+    );
+    wrapper.unmount();
+  });
+
+  it('recomputes proximity volumes without worker and ignores radius changes without local id', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('no worker');
+        }
+      },
+    );
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    conference.addUser('u1');
+    conference.patchUser('u1', { pos: { x: 400, y: 0 } });
+    local.pos = { x: 0, y: 0 };
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+
+    local.id = '';
+    local.setAudioRadius(1000);
+    await nextTick();
+
+    local.setMyID('me');
+    local.setAudioRadius(800);
+    await nextTick();
+    expect(conference.users.u1.volume).toBeCloseTo(0.5, 2);
+    wrapper.unmount();
+  });
+
   it('does not request media when connection store disconnects', async () => {
     const connection = useConnectionStore();
     connection.connected = true;

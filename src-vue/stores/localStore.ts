@@ -25,7 +25,7 @@ function initialLocalViewport(): { pos: PanVec; pan: PanVec; scale: number; room
     roomBounds,
   };
 }
-import { isOnScreen } from '@/utils/vector';
+import { clampAudioRadius, DEFAULT_AUDIO_RADIUS, isOnScreen } from '@/utils/vector';
 import { conferenceOptions } from '@/config/jitsiOptions';
 import { buildReceiverConstraints } from '@/utils/receiverConstraints';
 import { disposeJitsiTrack, stopMediaStreamTracks } from '@/utils/disposeJitsiTrack';
@@ -78,6 +78,7 @@ export type LocalState = {
   pan: Vector2;
   scale: number;
   roomBounds: RoomBounds;
+  audioRadius: number;
   audio?: JitsiTrack;
   video?: JitsiTrack;
   screenshare?: JitsiTrack;
@@ -110,6 +111,7 @@ export const useLocalStore = defineStore('local', {
     pan,
     scale,
     roomBounds,
+    audioRadius: DEFAULT_AUDIO_RADIUS,
     audio: undefined,
     video: undefined,
     screenshare: undefined,
@@ -131,6 +133,12 @@ export const useLocalStore = defineStore('local', {
   actions: {
     setMyID(id: string) {
       this.id = id;
+    },
+    setAudioRadius(radius: number) {
+      this.audioRadius = clampAudioRadius(radius);
+    },
+    resetAudioRadius() {
+      this.audioRadius = DEFAULT_AUDIO_RADIUS;
     },
     setLocalPosition(pos: Vector2) {
       this.pos = pos;

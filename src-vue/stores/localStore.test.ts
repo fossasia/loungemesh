@@ -793,4 +793,15 @@ describe('localStore', () => {
     expect(store.usersOnStage).toContain('admitted-sharer');
     expect(store.usersOnStage).not.toContain('lobby-sharer');
   });
+
+  it('clamps and resets per-user audioRadius', () => {
+    const store = useLocalStore();
+    expect(store.audioRadius).toBe(500);
+    store.setAudioRadius(900);
+    expect(store.audioRadius).toBe(900);
+    store.setAudioRadius(50);
+    expect(store.audioRadius).toBe(300);
+    store.resetAudioRadius();
+    expect(store.audioRadius).toBe(500);
+  });
 });

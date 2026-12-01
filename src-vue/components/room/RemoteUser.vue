@@ -59,7 +59,7 @@ const distance = computed(() => {
   if (!local.pos || !user.value?.pos) return 0;
   return getVectorDistance(local.pos, user.value.pos);
 });
-const isOutsideSphere = computed(() => distance.value > 650);
+const isOutsideSphere = computed(() => distance.value > local.audioRadius);
 const showAvatar = computed(() => {
   if (isStageOccupant.value) return true;
   if (!videoTrack.value) return true;
