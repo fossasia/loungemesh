@@ -1,3 +1,7 @@
+<script lang="ts">
+let uploadSeq = 0;
+</script>
+
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -33,8 +37,6 @@ const backgroundError = ref('');
 const templateError = ref('');
 const backgroundBusy = ref(false);
 const templateBusy = ref(false);
-
-let uploadSeq = 0;
 
 function syncBackground() {
   broadcastHostRoomSettings(engine, features);

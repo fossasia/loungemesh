@@ -13,6 +13,7 @@ import {
   computeRoomBounds,
   defaultScale,
   initialPanCenterOnUser,
+  minScale,
   spreadInitialUserPosition,
   type BackgroundBounds,
   type PanVec,
@@ -147,6 +148,11 @@ export const useLocalStore = defineStore('local', {
     activePanBounds(): RoomBounds {
       return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
     },
+    minAllowedScale(): number {
+      return this.backgroundBounds
+        ? Math.min(minScale, computeFitViewport(this.backgroundBounds).scale)
+        : minScale;
+    },
     ensureRoomBounds() {
       const conference = useConferenceStore();
       const positions = [
@@ -172,7 +178,7 @@ export const useLocalStore = defineStore('local', {
         this.pan = payload.pan;
         return;
       }
-      const scale = clampScale(payload.scale);
+      const scale = clampScale(payload.scale, this.minAllowedScale());
       this.scale = scale;
       this.pan = clampPan(payload.pan, scale, this.activePanBounds());
     },

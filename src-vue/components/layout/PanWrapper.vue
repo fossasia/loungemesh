@@ -60,8 +60,9 @@ function onWheel(e: WheelEvent) {
   if (isInteractiveTarget(e.target)) return;
   e.preventDefault();
   const step = wheelScaleDelta(e);
-  const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY);
-  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds()));
+  const minAllowed = localStore.minAllowedScale();
+  const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY, minAllowed);
+  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds(), minAllowed));
   localStore.calculateUsersOnScreen();
 }
 

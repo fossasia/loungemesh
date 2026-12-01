@@ -803,6 +803,18 @@ describe('localStore', () => {
 
     expect(store.pos).toEqual({ x: 1400, y: 2100 });
     expect(store.isFittedToBackground).toBe(true);
+    expect(store.minAllowedScale()).toBeGreaterThan(0);
+
+    // Manual pan/zoom preserves fitted floorplan scale below minScale for extreme aspect ratios
+    const extreme = { x: -1000, y: 2800, width: 8000, height: 400 };
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    store.setBackgroundBounds(extreme);
+    expect(store.scale).toBeLessThan(0.28);
+    expect(store.minAllowedScale()).toBe(store.scale);
+    store.setPanZoom({ pan: { x: store.pan.x, y: store.pan.y }, scale: store.scale });
+    expect(store.scale).toBe(store.minAllowedScale());
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    store.setBackgroundBounds(bounds);
 
     // Manual pan/zoom clears fitted flag
     store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 1 });

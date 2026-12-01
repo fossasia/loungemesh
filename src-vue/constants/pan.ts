@@ -283,8 +283,8 @@ export function visibleViewport(): { width: number; height: number } {
   };
 }
 
-export function clampScale(scale: number): number {
-  return Math.max(minScale, Math.min(maxScale, scale));
+export function clampScale(scale: number, minAllowed: number = minScale): number {
+  return Math.max(minAllowed, Math.min(maxScale, scale));
 }
 
 /** Clamp viewport pan so the scaled room stays reachable (supports dynamic bounds). */
