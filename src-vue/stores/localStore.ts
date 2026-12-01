@@ -14,6 +14,7 @@ import {
   defaultScale,
   initialPanCenterOnUser,
   minScale,
+  preferredRoomScale,
   spreadInitialUserPosition,
   type BackgroundBounds,
   type PanVec,
@@ -216,6 +217,26 @@ export const useLocalStore = defineStore('local', {
         this.setPanZoom({ pan: this.pan, scale: this.scale });
       }
       void nextTick(() => this.calculateUsersOnScreen());
+    },
+    fitOrCenterViewport() {
+      if (this.backgroundBounds) {
+        this.fitViewportToBackground();
+        return;
+      }
+      const scale = preferredRoomScale();
+      this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
+    },
+    handleViewportResize() {
+      if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
+      if (this.backgroundBounds && this.isFittedToBackground) {
+        this.fitViewportToBackground();
+        return;
+      }
+      this.setPanZoom({ pan: this.pan, scale: this.scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
     },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();
