@@ -30,7 +30,7 @@ describe('LocalStoreLogic', () => {
   it('uses proximity worker when available', async () => {
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
-      terminate() {}
+      terminate() { }
       postMessage() {
         this.onmessage?.({
           data: { volumes: [{ id: 'u1', volume: 0.3 }] },
@@ -84,7 +84,7 @@ describe('LocalStoreLogic', () => {
     const volSpy = vi.spyOn(getMediaEngineInstance(), 'setParticipantVolume');
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
-      terminate() {}
+      terminate() { }
       postMessage() {
         this.onmessage?.({
           data: { volumes: [{ id: 'unknown', volume: 0.4 }] },
@@ -193,7 +193,7 @@ describe('LocalStoreLogic', () => {
   it('publishes speaking state via participant property', async () => {
     vi.mocked(watchTrackSpeaking).mockImplementation((_track, onChange) => {
       onChange(true);
-      return () => {};
+      return () => { };
     });
     const conference = useConferenceStore();
     const local = useLocalStore();
@@ -209,13 +209,15 @@ describe('LocalStoreLogic', () => {
     wrapper.unmount();
   });
 
-  it('recenters viewport on window resize', async () => {
+  it('preserves avatar position and re-clamps viewport on window resize', async () => {
     const local = useLocalStore();
-    const resetSpy = vi.spyOn(local, 'resetViewportForRoom');
+    local.setLocalPosition({ x: 2500, y: 2600 });
+    const resizeSpy = vi.spyOn(local, 'handleViewportResize');
     const { wrapper } = await mountWithApp(LocalStoreLogic);
     window.dispatchEvent(new Event('resize'));
-    expect(resetSpy).toHaveBeenCalled();
-    resetSpy.mockRestore();
+    expect(resizeSpy).toHaveBeenCalled();
+    expect(local.pos).toEqual({ x: 2500, y: 2600 });
+    resizeSpy.mockRestore();
     wrapper.unmount();
   });
 
@@ -420,7 +422,7 @@ describe('LocalStoreLogic', () => {
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
       postMessage = vi.fn();
-      terminate() {}
+      terminate() { }
       constructor() {
         workerInstance = this;
       }

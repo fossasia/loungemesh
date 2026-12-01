@@ -189,7 +189,7 @@ async function addLocalTracksToConference() {
 }
 
 function onResize() {
-  localStore.resetViewportForRoom();
+  localStore.handleViewportResize();
 }
 
 onMounted(() => {

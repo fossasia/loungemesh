@@ -7,7 +7,7 @@ import ZoomControls from './ZoomControls.vue';
 describe('ZoomControls', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it('zooms in and out', async () => {
+  it('zooms in, zooms out, and centers view', async () => {
     const local = useLocalStore();
     const start = local.scale;
     const { wrapper } = await mountWithApp(ZoomControls);
@@ -17,13 +17,18 @@ describe('ZoomControls', () => {
     const mid = local.scale;
     await buttons[1].trigger('click');
     expect(local.scale).toBeLessThan(mid);
+
+    local.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
+    await buttons[2].trigger('click');
+    expect(local.scale).not.toBe(2);
     wrapper.unmount();
   });
 
-  it('stops pointer and click propagation on the control strip', async () => {
+  it('stops pointer, wheel, and click propagation on the control strip', async () => {
     const { wrapper } = await mountWithApp(ZoomControls);
     const strip = wrapper.find('.zoomCtl');
     await strip.trigger('pointerdown');
+    await strip.trigger('wheel');
     await strip.trigger('click');
     wrapper.unmount();
   });

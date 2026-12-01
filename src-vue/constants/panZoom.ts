@@ -41,6 +41,17 @@ export function applyZoomStep(
   return panForZoomAtPoint(pan, scale, scale + step, anchorX, anchorY);
 }
 
+/** Multiplicative zoom step anchored at (anchorX, anchorY), for smooth feel across wide scale ranges. */
+export function applyZoomFactor(
+  pan: PanVec,
+  scale: number,
+  factor: number,
+  anchorX: number,
+  anchorY: number,
+): { pan: PanVec; scale: number } {
+  return panForZoomAtPoint(pan, scale, scale * factor, anchorX, anchorY);
+}
+
 export function clampedPanZoom(
   pan: PanVec,
   scale: number,

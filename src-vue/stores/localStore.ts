@@ -10,6 +10,7 @@ import {
   computeRoomBounds,
   defaultScale,
   initialPanCenterOnUser,
+  preferredRoomScale,
   spreadInitialUserPosition,
   type PanVec,
   type RoomBounds,
@@ -149,6 +150,16 @@ export const useLocalStore = defineStore('local', {
       const scale = clampScale(payload.scale);
       this.scale = scale;
       this.pan = clampPan(payload.pan, scale, this.roomBounds);
+    },
+    fitOrCenterViewport() {
+      const scale = preferredRoomScale();
+      this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+    },
+    handleViewportResize() {
+      if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
+      this.setPanZoom({ pan: this.pan, scale: this.scale });
+      void nextTick(() => this.calculateUsersOnScreen());
     },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();

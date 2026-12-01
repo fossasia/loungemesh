@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
-import { applyZoomStep, clampedPanZoom, wheelScaleDelta } from '@/constants/panZoom';
+import { applyZoomStep, clampedPanZoom, panForZoomAtPoint, wheelScaleDelta } from '@/constants/panZoom';
 import ZoomControls from '@/components/layout/ZoomControls.vue';
 import ViewportBackground from '@/components/layout/ViewportBackground.vue';
 
@@ -27,10 +27,38 @@ const scaleStyle = computed(() => {
   };
 });
 
+type PointerPoint = { x: number; y: number };
+const activePointers = new Map<number, PointerPoint>();
 let startX = 0;
 let startY = 0;
 let startPanX = 0;
 let startPanY = 0;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+let pinchLastMid: PointerPoint | null = null;
+
+function distanceBetween(a: PointerPoint, b: PointerPoint): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+function midpointBetween(a: PointerPoint, b: PointerPoint): PointerPoint {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function beginSinglePointerPan(pt: PointerPoint) {
+  startX = pt.x;
+  startY = pt.y;
+  startPanX = localStore.pan.x;
+  startPanY = localStore.pan.y;
+  pinchStartDist = 0;
+  pinchLastMid = null;
+}
+
+function beginPinch(a: PointerPoint, b: PointerPoint) {
+  pinchStartDist = Math.max(1, distanceBetween(a, b));
+  pinchStartScale = localStore.scale;
+  pinchLastMid = midpointBetween(a, b);
+}
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -39,24 +67,58 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0 || isInteractiveTarget(e.target)) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   isPanning.value = true;
-  startX = e.clientX;
-  startY = e.clientY;
-  startPanX = localStore.pan.x;
-  startPanY = localStore.pan.y;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  if (activePointers.size === 1) {
+    beginSinglePointerPan({ x: e.clientX, y: e.clientY });
+  } else if (activePointers.size === 2) {
+    const [a, b] = Array.from(activePointers.values());
+    beginPinch(a, b);
+  }
 }
 
 function onPointerMove(e: PointerEvent) {
-  if (!isPanning.value) return;
+  if (!isPanning.value || !activePointers.has(e.pointerId)) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePointers.size >= 2 && pinchLastMid) {
+    const [a, b] = Array.from(activePointers.values());
+    const dist = Math.max(1, distanceBetween(a, b));
+    const mid = midpointBetween(a, b);
+    const translatedPan = {
+      x: localStore.pan.x + (mid.x - pinchLastMid.x),
+      y: localStore.pan.y + (mid.y - pinchLastMid.y),
+    };
+    const nextScale = pinchStartScale * (dist / pinchStartDist);
+    const zoomed = panForZoomAtPoint(translatedPan, localStore.scale, nextScale, mid.x, mid.y);
+    localStore.setPanZoom(clampedPanZoom(zoomed.pan, zoomed.scale, localStore.roomBounds));
+    pinchLastMid = mid;
+    localStore.calculateUsersOnScreen();
+    return;
+  }
+
   const dx = e.clientX - startX;
   const dy = e.clientY - startY;
   localStore.setPanZoom({ pan: { x: startPanX + dx, y: startPanY + dy }, scale: localStore.scale });
   localStore.calculateUsersOnScreen();
 }
 
-function onPointerUp() {
+function onPointerUp(e: PointerEvent) {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size >= 2) {
+    const [a, b] = Array.from(activePointers.values());
+    beginPinch(a, b);
+    return;
+  }
+  if (activePointers.size === 1) {
+    const remaining = Array.from(activePointers.values())[0];
+    beginSinglePointerPan(remaining);
+    return;
+  }
   isPanning.value = false;
+  pinchStartDist = 0;
+  pinchLastMid = null;
 }
 
 function onWheel(e: WheelEvent) {

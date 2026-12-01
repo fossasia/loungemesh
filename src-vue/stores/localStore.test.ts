@@ -793,4 +793,19 @@ describe('localStore', () => {
     expect(store.usersOnStage).toContain('admitted-sharer');
     expect(store.usersOnStage).not.toContain('lobby-sharer');
   });
+
+  it('centers view and preserves position on viewport resize', () => {
+    const store = useLocalStore();
+    store.setLocalPosition({ x: 2500, y: 2600 });
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
+    store.fitOrCenterViewport();
+    expect(store.scale).toBeLessThan(2);
+
+    store.handleViewportResize();
+    expect(store.pos).toEqual({ x: 2500, y: 2600 });
+
+    Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
+    store.handleViewportResize();
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+  });
 });

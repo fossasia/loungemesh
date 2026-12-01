@@ -44,6 +44,42 @@ describe('PanWrapper', () => {
     el.remove();
   });
 
+  it('supports two-finger pinch-to-zoom and transitions back to single-finger pan', async () => {
+    const local = useLocalStore();
+    const startScale = local.scale;
+    const { wrapper } = await mountWithApp(PanWrapper, { slots: { default: '<div />' } });
+    const root = wrapper.find('.panRoot').element;
+
+    root.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, button: 0, pointerId: 10 }),
+    );
+    root.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 100, button: 0, pointerId: 11 }),
+    );
+    root.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 50, clientY: 100, pointerId: 10 }),
+    );
+    root.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 250, clientY: 100, pointerId: 11 }),
+    );
+    expect(local.scale).toBeGreaterThan(startScale);
+
+    // Third pointer lifts cleanly back to 2-finger pinch; lifting second leaves single-finger pan
+    root.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 150, button: 0, pointerId: 12 }),
+    );
+    root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 12 }));
+    root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 11 }));
+    const panAfterLift = { ...local.pan };
+    root.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 60, pointerId: 10 }),
+    );
+    expect(local.pan).not.toEqual(panAfterLift);
+
+    root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 10 }));
+    wrapper.unmount();
+  });
+
   it('does not pan when pointer starts on zoom controls', async () => {
     const local = useLocalStore();
     const startPan = { ...local.pan };

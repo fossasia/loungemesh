@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { maxScale } from '@/constants/pan';
-import { applyZoomStep, panForZoomAtPoint, wheelScaleDelta } from './panZoom';
+import { applyZoomFactor, applyZoomStep, panForZoomAtPoint, wheelScaleDelta } from './panZoom';
 
 describe('panZoom', () => {
   it('zooms toward a screen anchor', () => {
@@ -16,9 +16,11 @@ describe('panZoom', () => {
     expect(result).toEqual({ pan, scale: maxScale });
   });
 
-  it('applies zoom steps at anchor', () => {
+  it('applies zoom steps and multiplicative factors at anchor', () => {
     const result = applyZoomStep({ x: 10, y: 20 }, 0.65, 0.1, 500, 400);
     expect(result.scale).toBeCloseTo(0.75, 2);
+    const factored = applyZoomFactor({ x: 0, y: 0 }, 1, 1.25, 200, 100);
+    expect(factored.scale).toBeCloseTo(1.25, 2);
   });
 
   it('clamps wheel delta per gesture', () => {
