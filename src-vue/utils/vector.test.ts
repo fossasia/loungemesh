@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AUDIO_RADIUS_PERCENT_STEP,
+  audioRadiusToPercent,
   clampAudioRadius,
   DEFAULT_AUDIO_RADIUS,
   getVectorDistance,
@@ -7,7 +9,10 @@ import {
   isOnScreen,
   mapVolumeToDist,
   MAX_AUDIO_RADIUS,
+  MAX_AUDIO_RADIUS_PERCENT,
   MIN_AUDIO_RADIUS,
+  MIN_AUDIO_RADIUS_PERCENT,
+  percentToAudioRadius,
 } from './vector';
 
 describe('vector', () => {
@@ -27,6 +32,19 @@ describe('vector', () => {
     expect(clampAudioRadius(50)).toBe(MIN_AUDIO_RADIUS);
     expect(clampAudioRadius(5000)).toBe(MAX_AUDIO_RADIUS);
     expect(clampAudioRadius(725.4)).toBe(725);
+  });
+
+  it('converts hearing radius to a percent of the default range', () => {
+    expect(MIN_AUDIO_RADIUS_PERCENT).toBe(60);
+    expect(MAX_AUDIO_RADIUS_PERCENT).toBe(220);
+    expect(AUDIO_RADIUS_PERCENT_STEP).toBe(10);
+    expect(audioRadiusToPercent(DEFAULT_AUDIO_RADIUS)).toBe(100);
+    expect(audioRadiusToPercent(550)).toBe(110);
+    expect(audioRadiusToPercent(Number.NaN)).toBe(100);
+    expect(percentToAudioRadius(110)).toBe(550);
+    expect(percentToAudioRadius(Number.NaN)).toBe(DEFAULT_AUDIO_RADIUS);
+    expect(percentToAudioRadius(1)).toBe(MIN_AUDIO_RADIUS);
+    expect(percentToAudioRadius(999)).toBe(MAX_AUDIO_RADIUS);
   });
 
   it('mapVolumeToDist clamps negative volume to zero', () => {

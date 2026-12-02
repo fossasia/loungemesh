@@ -27,8 +27,8 @@ When developing or modifying features, verify that the following user flows func
    - Speaking level indicator (Web Audio analyser lighting up avatar ring).
 3. **2D Spatial Canvas & Proximity Audio**:
    - Avatar movement via mouse drag and keyboard arrow/WASD keys (clamped inside active floorplan bounds when a background diagram is set).
-   - Canvas pan, wheel zoom, two-finger touch pinch-to-zoom (`0.08×`–`3.6×`), and Fit/Center view in `ZoomControls.vue`.
-   - Off-thread distance calculation (`proximityAudio.worker.ts`) with per-user adjustable `audioRadius` (`300`–`1100`, default `500`) via the Hearing sphere popover.
+   - Canvas pan, wheel zoom, and two-finger touch pinch-to-zoom (`0.08×`–`3.6×`) from the **+** / **−** controls in `ZoomControls.vue`. There is no separate center/fit button; a floorplan still auto-fits on join or upload.
+   - Off-thread distance calculation (`proximityAudio.worker.ts`) with per-user adjustable `audioRadius` (`300`–`1100` world units, default `500`) via the Hearing sphere popover. The control displays and edits that radius as a percentage of the default (`100%`, range `60%`–`220%`, step `10%`).
    - Exponential volume attenuation via Web Audio `GainNode`s.
 4. **Stage Presentation & Screensharing**:
    - Stage promotion, invitation, & demotion by host or moderator (`canPromoteToStage`). Invited presenters can also publish `promote` when going live from preview.
