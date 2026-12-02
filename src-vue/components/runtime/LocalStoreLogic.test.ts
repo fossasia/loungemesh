@@ -239,7 +239,10 @@ describe('LocalStoreLogic', () => {
     }
     vi.stubGlobal('Worker', MockWorker);
     const local = useLocalStore();
+    const conference = useConferenceStore();
     local.setMyID('me');
+    conference.addUser('far');
+    conference.users.far.avatarSize = undefined;
     const { wrapper } = await mountWithApp(LocalStoreLogic);
     await flushPromises();
     workerInstance?.postMessage.mockClear();
@@ -263,7 +266,7 @@ describe('LocalStoreLogic', () => {
     const conference = useConferenceStore();
     const local = useLocalStore();
     conference.addUser('u1');
-    conference.patchUser('u1', { pos: { x: 400, y: 0 } });
+    conference.patchUser('u1', { pos: { x: 400, y: 0 }, avatarSize: undefined });
     local.pos = { x: 0, y: 0 };
     const { wrapper } = await mountWithApp(LocalStoreLogic);
     await flushPromises();

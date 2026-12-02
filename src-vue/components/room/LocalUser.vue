@@ -37,11 +37,13 @@ let attachedVideoTrack: typeof local.video;
 
 const style = computed(() => {
   const display = worldToRoom(local.pos, local.roomBounds);
+  const size = local.avatarSize;
   return {
     position: 'absolute' as const,
-    width: '200px',
+    width: `${size}px`,
     left: `${display.x}px`,
     top: `${display.y}px`,
+    '--avatar-size': `${size}px`,
   };
 });
 
@@ -222,20 +224,20 @@ defineExpose({ attach, videoEl });
   position: relative;
   z-index: 4;
   width: 100%;
-  max-width: 200px;
+  max-width: 100%;
   pointer-events: auto;
 }
 .stageTileHost {
   position: relative;
-  width: 200px;
+  width: var(--avatar-size, 200px);
   z-index: 1;
   overflow: visible;
 }
 
 .videoContainer {
-  width: 200px;
-  height: 200px;
-  border-radius: 100px;
+  width: var(--avatar-size, 200px);
+  height: var(--avatar-size, 200px);
+  border-radius: 50%;
   position: relative;
   z-index: 1;
   overflow: visible;
@@ -243,8 +245,8 @@ defineExpose({ attach, videoEl });
 .vid {
   position: relative;
   z-index: 1;
-  width: 200px;
-  height: 200px;
+  width: 100%;
+  height: 100%;
   border-radius: 999px;
   object-fit: cover;
   background: #0f172a;

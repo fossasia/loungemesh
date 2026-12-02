@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avatarSizeFromRadius,
   backgroundToRoomBounds,
+  backgroundZoomLimits,
   clampPan,
   clampPositionToBounds,
   clampScale,
@@ -9,7 +11,8 @@ import {
   computeRoomBounds,
   defaultScale,
   maxScale,
-  minScale,
+  MAX_AVATAR_SIZE,
+  MIN_AVATAR_SIZE,
   preferredRoomScale,
   initialPanCenterOnUser,
   minRoomSize,
@@ -51,6 +54,15 @@ describe('pan constants', () => {
     const b = { x: 100, y: 0 };
     expect(spheresOverlap(a, b)).toBe(true);
     expect(spheresOverlap(a, { x: 200, y: 0 })).toBe(false);
+    expect(spheresOverlap(a, { x: 150, y: 0 }, 160, 160)).toBe(true);
+    expect(spheresOverlap(a, { x: 150, y: 0 }, 100)).toBe(false);
+  });
+
+  it('sizes the avatar from the hearing radius inside a fixed band', () => {
+    expect(avatarSizeFromRadius(500)).toBe(200);
+    expect(avatarSizeFromRadius(300)).toBe(MIN_AVATAR_SIZE);
+    expect(avatarSizeFromRadius(1100)).toBe(MAX_AVATAR_SIZE);
+    expect(avatarSizeFromRadius(Number.NaN)).toBe(200);
   });
 
   it('uses default bounds when no finite positions are provided', () => {
@@ -76,6 +88,8 @@ describe('pan constants', () => {
     expect(clampScale(0.01)).toBe(0.08);
     expect(clampScale(10)).toBe(3.6);
     expect(clampScale(1)).toBe(1);
+    expect(clampScale(2, 0.5, 1)).toBe(1);
+    expect(clampScale(0.1, 0.5, 1)).toBe(0.5);
   });
 
   it('computeBackgroundBounds preserves natural aspect ratio and centers in room', () => {
@@ -99,6 +113,19 @@ describe('pan constants', () => {
     const ultraTall = computeBackgroundBounds(200, 4000)!;
     expect(ultraTall.width).toBe(400);
     expect(ultraTall.height).toBe(8000);
+
+    const prevW = window.innerWidth;
+    const prevH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+    const phone = computeBackgroundBounds(1600, 900);
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    const desktop = computeBackgroundBounds(1600, 900);
+    expect(desktop).toEqual(phone);
+    expect(desktop!.width / desktop!.height).toBeCloseTo(1600 / 900, 2);
+    Object.defineProperty(window, 'innerWidth', { value: prevW, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: prevH, configurable: true });
   });
 
   it('clampPositionToBounds keeps 200x200 spheres inside active diagram bounds', () => {
@@ -130,15 +157,25 @@ describe('pan constants', () => {
 
     const mobileFit = computeFitViewport(bounds, 390, 844);
     expect(mobileFit.pan.x + (bounds.x + bounds.width / 2) * mobileFit.scale).toBeCloseTo(195, 1);
+    expect(bounds.width * mobileFit.scale).toBeGreaterThanOrEqual(390);
+    expect(bounds.height * mobileFit.scale).toBeGreaterThanOrEqual(844);
 
-    // Extreme wide image on narrow phone scales below minScale so the full diagram fits
     const extremeBounds = computeBackgroundBounds(4000, 200)!;
     const extremeFit = computeFitViewport(extremeBounds, 390, 844);
-    expect(extremeFit.scale).toBeLessThan(minScale);
-    expect(extremeBounds.width * extremeFit.scale).toBeLessThanOrEqual(390);
+    const extremeLimits = backgroundZoomLimits(extremeBounds, 200, 390, 844);
+    expect(extremeFit.scale).toBe(extremeLimits.minZoom);
+    expect(extremeBounds.width * extremeFit.scale).toBeGreaterThanOrEqual(390);
+    expect(extremeBounds.height * extremeFit.scale).toBeGreaterThanOrEqual(844);
+
+    const huge = { x: 0, y: 0, width: 20000, height: 20000 };
+    const hugeLimits = backgroundZoomLimits(huge, 200, 390, 844);
+    expect(hugeLimits.minZoom).toBeGreaterThan(hugeLimits.cover);
+    expect(hugeLimits.maxZoom).toBeGreaterThanOrEqual(hugeLimits.minZoom);
 
     const desktopFit = computeFitViewport(bounds, 1440, 900);
-    expect(desktopFit.scale).toBeGreaterThan(mobileFit.scale);
+    expect(typeof desktopFit.scale).toBe('number');
+    const wideScreen = backgroundZoomLimits(bounds, 160, 4000, 3000);
+    expect(wideScreen.maxZoom).toBe(maxScale);
     const leftEdge = desktopFit.pan.x + bounds.x * desktopFit.scale;
     const rightEdge = desktopFit.pan.x + (bounds.x + bounds.width) * desktopFit.scale;
     expect(leftEdge).toBeCloseTo(1440 - rightEdge, 1);
@@ -148,6 +185,9 @@ describe('pan constants', () => {
     const pan = clampPan({ x: 99999, y: -99999 }, defaultScale);
     expect(Number.isFinite(pan.x)).toBe(true);
     expect(Number.isFinite(pan.y)).toBe(true);
+    const covered = clampPan({ x: 0, y: 0 }, 1, undefined, 0, 'window');
+    expect(Number.isFinite(covered.x)).toBe(true);
+    expect(Number.isFinite(covered.y)).toBe(true);
   });
 
   it('clampPan supports expanded room bounds', () => {

@@ -55,12 +55,13 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
-- **Canvas Panning & Zooming**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel, two-finger touch pinch-to-zoom, or the bottom-left **+** / **−** controls (`0.08×` to `3.6×`) to adjust zoom scale. A floorplan still auto-fits when you join or upload one.
+- **Canvas Panning & Zooming**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel, two-finger touch pinch-to-zoom, or the bottom-left **+** / **−** controls (`0.08×` to `3.6×`) to adjust zoom scale. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. When a floorplan is set, the view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
 
 ### Proximity Audio Attenuation & Adjustable Hearing Sphere
 - Avatars nearby hear each other at full volume (0 dB).
 - As avatars move further apart, volume attenuates according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
-- Each user can adjust their own hearing sphere from the **Hearing sphere** control in the bottom-left stack. The popover shows the range as a percentage of the default (`100%` = radius `500`; `60%`–`220%`). Smaller percentages isolate booth conversations; larger ones widen group listening.
+- Each user can adjust their own hearing sphere from the **Hearing sphere** control in the bottom-left stack. The popover shows the range as a percentage of the default (`100%` = radius `500`; `60%`–`220%`). Smaller percentages isolate booth conversations; larger ones widen group listening. The avatar disc follows that radius and stays between `160` and `280` world units (`100%` stays `200`). The standing point does not move, and the same size is sent to everyone else.
+- Upload a floorplan only when the short side is at least `1080px` and the long side is at most twice the short side. The encoded image is not saved below a `720px` short side.
 - Far-away clusters hear only ambient whispers or complete silence, allowing multiple conversations to occur simultaneously in a single virtual room.
 
 ---

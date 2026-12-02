@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { worldToRoom } from '@/constants/pan';
+import { sphereCenter, userSize, worldToRoom } from '@/constants/pan';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
@@ -26,16 +26,19 @@ const user = computed(() => {
   conference.usersEpoch;
   return conference.users[props.id];
 });
+const avatarSize = computed(() => user.value?.avatarSize || userSize.x);
 const style = computed(() => {
   const x = props.x ?? user.value?.pos?.x ?? 0;
   const y = props.y ?? user.value?.pos?.y ?? 0;
   const display = worldToRoom({ x, y }, local.roomBounds);
+  const size = avatarSize.value;
   return {
     position: 'absolute' as const,
-    width: '200px',
-    height: '200px',
+    width: `${size}px`,
+    height: `${size}px`,
     left: `${display.x}px`,
     top: `${display.y}px`,
+    '--avatar-size': `${size}px`,
   };
 });
 const nameLabel = computed(
@@ -57,7 +60,10 @@ const role = computed(() => {
 });
 const distance = computed(() => {
   if (!local.pos || !user.value?.pos) return 0;
-  return getVectorDistance(local.pos, user.value.pos);
+  return getVectorDistance(
+    sphereCenter(local.pos, local.avatarSize),
+    sphereCenter(user.value.pos, user.value.avatarSize ?? userSize.x),
+  );
 });
 const isOutsideSphere = computed(() => distance.value > local.audioRadius);
 const showAvatar = computed(() => {
@@ -116,9 +122,9 @@ const isStageOccupant = computed(() => {
 
 <style scoped>
 .videoContainer {
-  width: auto;
-  height: 200px;
-  border-radius: 100px;
+  width: var(--avatar-size, 200px);
+  height: var(--avatar-size, 200px);
+  border-radius: 50%;
   position: relative;
   z-index: 1;
   box-sizing: border-box;
@@ -128,7 +134,7 @@ const isStageOccupant = computed(() => {
 }
 /* Backdrop is position:absolute, so keep tile width without video (for overlay anchoring). */
 .videoContainer:not(.desktop) {
-  width: 200px;
+  width: var(--avatar-size, 200px);
 }
 .videoContainer.desktop {
   border-radius: var(--radius-sm);

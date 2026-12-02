@@ -73,10 +73,7 @@ const boardStyle = computed(() => {
   position: absolute;
   display: block;
   box-sizing: border-box;
-  object-fit: fill;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.1);
+  object-fit: contain;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;

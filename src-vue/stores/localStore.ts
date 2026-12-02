@@ -5,7 +5,9 @@ import { isDesktopShareTrack } from '@/utils/screenshareCapture';
 import { isAdmittedParticipant } from '@/utils/lobbyAdmission';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import {
+  avatarSizeFromRadius,
   backgroundToRoomBounds,
+  backgroundZoomLimits,
   clampPan,
   clampPositionToBounds,
   clampScale,
@@ -14,8 +16,10 @@ import {
   defaultScale,
   initialPanCenterOnUser,
   minScale,
+  maxScale,
   preferredRoomScale,
   spreadInitialUserPosition,
+  userSize,
   type BackgroundBounds,
   type PanVec,
   type RoomBounds,
@@ -85,6 +89,7 @@ export type LocalState = {
   scale: number;
   roomBounds: RoomBounds;
   audioRadius: number;
+  avatarSize: number;
   backgroundBounds: BackgroundBounds | null;
   isFittedToBackground: boolean;
   audio?: JitsiTrack;
@@ -120,6 +125,7 @@ export const useLocalStore = defineStore('local', {
       scale,
       roomBounds,
       audioRadius: DEFAULT_AUDIO_RADIUS,
+      avatarSize: userSize.x,
       backgroundBounds: null,
       isFittedToBackground: false,
       audio: undefined,
@@ -145,22 +151,41 @@ export const useLocalStore = defineStore('local', {
       this.id = id;
     },
     setAudioRadius(radius: number) {
-      this.audioRadius = clampAudioRadius(radius);
+      const nextRadius = clampAudioRadius(radius);
+      const nextSize = avatarSizeFromRadius(nextRadius);
+      const prevSize = this.avatarSize;
+      this.audioRadius = nextRadius;
+      if (nextSize === prevSize) return;
+      const shift = (prevSize - nextSize) / 2;
+      this.avatarSize = nextSize;
+      this.pos = clampPositionToBounds(
+        { x: this.pos.x + shift, y: this.pos.y + shift },
+        this.backgroundBounds,
+        nextSize,
+      );
+      if (this.backgroundBounds) {
+        if (this.isFittedToBackground) this.fitViewportToBackground();
+        else this.setPanZoom({ pan: this.pan, scale: this.scale });
+      }
+      if (this.id) this.publishLocalPosition();
     },
     resetAudioRadius() {
-      this.audioRadius = DEFAULT_AUDIO_RADIUS;
+      this.setAudioRadius(DEFAULT_AUDIO_RADIUS);
     },
     setLocalPosition(pos: Vector2) {
-      this.pos = clampPositionToBounds(pos, this.backgroundBounds);
+      this.pos = clampPositionToBounds(pos, this.backgroundBounds, this.avatarSize);
       this.ensureRoomBounds();
     },
     activePanBounds(): RoomBounds {
       return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
     },
     minAllowedScale(): number {
-      return this.backgroundBounds
-        ? Math.min(minScale, computeFitViewport(this.backgroundBounds).scale)
-        : minScale;
+      if (!this.backgroundBounds) return minScale;
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
+    },
+    maxAllowedScale(): number {
+      if (!this.backgroundBounds) return maxScale;
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
     },
     ensureRoomBounds() {
       const conference = useConferenceStore();
@@ -172,8 +197,8 @@ export const useLocalStore = defineStore('local', {
         positions.push(
           { x: this.backgroundBounds.x, y: this.backgroundBounds.y },
           {
-            x: this.backgroundBounds.x + this.backgroundBounds.width - 200,
-            y: this.backgroundBounds.y + this.backgroundBounds.height - 200,
+            x: this.backgroundBounds.x + this.backgroundBounds.width - this.avatarSize,
+            y: this.backgroundBounds.y + this.backgroundBounds.height - this.avatarSize,
           },
         );
       }
@@ -182,24 +207,30 @@ export const useLocalStore = defineStore('local', {
     setPanZoom(payload: { pan: Vector2; scale: number }, options?: { fitted?: boolean }) {
       this.ensureRoomBounds();
       this.isFittedToBackground = !!options?.fitted;
-      if (options?.fitted) {
-        this.scale = payload.scale;
-        this.pan = payload.pan;
-        return;
-      }
-      const scale = clampScale(payload.scale, this.minAllowedScale());
+      const scale = clampScale(payload.scale, this.minAllowedScale(), this.maxAllowedScale());
       this.scale = scale;
-      this.pan = clampPan(payload.pan, scale, this.activePanBounds());
+      this.pan = clampPan(
+        payload.pan,
+        scale,
+        this.activePanBounds(),
+        this.backgroundBounds ? 0 : undefined,
+        this.backgroundBounds ? 'window' : 'visible',
+      );
     },
     fitViewportToBackground() {
       if (!this.backgroundBounds) return;
-      const next = computeFitViewport(this.backgroundBounds);
+      const next = computeFitViewport(
+        this.backgroundBounds,
+        window.innerWidth,
+        window.innerHeight,
+        this.avatarSize,
+      );
       this.setPanZoom(next, { fitted: true });
     },
     setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
       this.backgroundBounds = bounds;
       if (bounds) {
-        const clamped = clampPositionToBounds(this.pos, bounds);
+        const clamped = clampPositionToBounds(this.pos, bounds, this.avatarSize);
         const changed = clamped.x !== this.pos.x || clamped.y !== this.pos.y;
         this.pos = clamped;
         this.ensureRoomBounds();
@@ -240,8 +271,13 @@ export const useLocalStore = defineStore('local', {
     },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();
-      const existing = Object.values(conference.users).map((u) => u.pos);
-      this.setLocalPosition(spreadInitialUserPosition(existing, this.backgroundBounds));
+      const existing = Object.values(conference.users).map((u) => ({
+        ...u.pos,
+        size: u.avatarSize,
+      }));
+      this.setLocalPosition(
+        spreadInitialUserPosition(existing, this.backgroundBounds, this.avatarSize),
+      );
       const scaleToUse = targetScale !== undefined ? clampScale(targetScale) : defaultScale;
       const centerNow = () => {
         if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
@@ -261,7 +297,10 @@ export const useLocalStore = defineStore('local', {
     publishLocalPosition() {
       const id = this.id;
       if (!id) return;
-      getMediaEngineInstance().sendCommand('pos', JSON.stringify({ ...this.pos, id }));
+      getMediaEngineInstance().sendCommand(
+        'pos',
+        JSON.stringify({ ...this.pos, id, s: this.avatarSize }),
+      );
     },
     setLocalTracks(tracks: JitsiTrack[]) {
       const audioTrack = tracks.find((t) => t.getType?.() === 'audio');
