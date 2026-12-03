@@ -840,6 +840,15 @@ describe('localStore', () => {
     vi.useRealTimers();
   });
 
+  it('limits max zoom in empty rooms to keep the avatar on-screen', () => {
+    const store = useLocalStore();
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 200, 5);
+    store.setAudioRadius(1100);
+    expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 280, 5);
+  });
+
   it('clamps avatar position inside background bounds and fits viewport', () => {
     const store = useLocalStore();
     store.setMyID('me');

@@ -41,6 +41,7 @@ const style = computed(() => {
   return {
     position: 'absolute' as const,
     width: `${size}px`,
+    height: `${size}px`,
     left: `${display.x}px`,
     top: `${display.y}px`,
     '--avatar-size': `${size}px`,
@@ -214,6 +215,8 @@ defineExpose({ attach, videoEl });
 <style scoped>
 .dragSurface {
   position: relative;
+  width: 100%;
+  height: 100%;
   cursor: grab;
   touch-action: none;
 }
@@ -221,10 +224,13 @@ defineExpose({ attach, videoEl });
   cursor: grabbing;
 }
 .nameEditArea {
-  position: relative;
+  position: absolute;
+  left: 50%;
+  top: 100%;
   z-index: 4;
-  width: 100%;
-  max-width: 100%;
+  width: max-content;
+  max-width: var(--avatar-size, 200px);
+  transform: translateX(-50%);
   pointer-events: auto;
 }
 .stageTileHost {
@@ -235,8 +241,8 @@ defineExpose({ attach, videoEl });
 }
 
 .videoContainer {
-  width: 100%;
-  aspect-ratio: 1;
+  width: var(--avatar-size, 200px);
+  height: var(--avatar-size, 200px);
   border-radius: 50%;
   position: relative;
   z-index: 1;
@@ -263,9 +269,7 @@ defineExpose({ attach, videoEl });
   50%       { box-shadow: 0 0 0 14px rgba(79, 110, 247, 0.28); }
 }
 .local {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: block;
   box-sizing: border-box;
   transition:
     left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),

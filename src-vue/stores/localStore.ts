@@ -5,6 +5,7 @@ import { isDesktopShareTrack } from '@/utils/screenshareCapture';
 import { isAdmittedParticipant } from '@/utils/lobbyAdmission';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import {
+  avatarScreenZoomCap,
   avatarSizeFromRadius,
   backgroundToRoomBounds,
   backgroundZoomLimits,
@@ -184,7 +185,9 @@ export const useLocalStore = defineStore('local', {
       return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
     },
     maxAllowedScale(): number {
-      if (!this.backgroundBounds) return maxScale;
+      if (!this.backgroundBounds) {
+        return Math.max(minScale, avatarScreenZoomCap(this.avatarSize));
+      }
       return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
     },
     ensureRoomBounds() {

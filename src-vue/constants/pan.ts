@@ -328,6 +328,17 @@ export function clampScale(
 }
 
 /** Cover scale plus the avatar screen-size floor and ceiling for one floorplan. */
+/** Largest uniform scale before an avatar would exceed the on-screen size budget. */
+export function avatarScreenZoomCap(
+  avatarSize = userSize.x,
+  winW = window.innerWidth,
+  winH = window.innerHeight,
+): number {
+  const shorter = Math.min(winW, winH);
+  const maxFromAvatar = (MAX_AVATAR_SCREEN_FRACTION * shorter) / avatarSize;
+  return Math.min(maxScale, maxFromAvatar);
+}
+
 export function backgroundZoomLimits(
   bounds: BackgroundBounds,
   avatarSize = userSize.x,
@@ -336,9 +347,8 @@ export function backgroundZoomLimits(
 ): { cover: number; minZoom: number; maxZoom: number } {
   const cover = Math.max(winW / bounds.width, winH / bounds.height);
   const minZoom = Math.max(cover, MIN_AVATAR_SCREEN_PX / avatarSize);
-  const shorter = Math.min(winW, winH);
-  const maxFromAvatar = (MAX_AVATAR_SCREEN_FRACTION * shorter) / avatarSize;
-  const maxZoom = Math.max(minZoom, Math.min(maxScale, maxFromAvatar));
+  const maxFromAvatar = avatarScreenZoomCap(avatarSize, winW, winH);
+  const maxZoom = Math.max(minZoom, maxFromAvatar);
   return { cover, minZoom, maxZoom };
 }
 

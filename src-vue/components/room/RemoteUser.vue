@@ -122,8 +122,8 @@ const isStageOccupant = computed(() => {
 
 <style scoped>
 .videoContainer {
-  width: 100%;
-  height: 100%;
+  width: var(--avatar-size, 200px);
+  height: var(--avatar-size, 200px);
   border-radius: 50%;
   position: relative;
   z-index: 1;
@@ -134,7 +134,8 @@ const isStageOccupant = computed(() => {
 }
 /* Backdrop is position:absolute, so keep tile width without video (for overlay anchoring). */
 .videoContainer:not(.desktop) {
-  width: 100%;
+  width: var(--avatar-size, 200px);
+  height: var(--avatar-size, 200px);
 }
 .videoContainer.desktop {
   border-radius: var(--radius-sm);

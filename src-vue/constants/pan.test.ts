@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avatarScreenZoomCap,
   avatarSizeFromRadius,
   backgroundToRoomBounds,
   backgroundZoomLimits,
@@ -25,6 +26,12 @@ import {
 } from './pan';
 
 describe('pan constants', () => {
+  it('caps empty-room zoom so the avatar does not exceed the screen budget', () => {
+    expect(avatarScreenZoomCap(200, 1106, 2105)).toBeCloseTo(1.5484, 3);
+    expect(avatarScreenZoomCap(280, 390, 844)).toBeCloseTo(0.39, 3);
+    expect(avatarScreenZoomCap(200, 4000, 3000)).toBe(maxScale);
+  });
+
   it('starts further out on a phone', () => {
     expect(preferredRoomScale(390, 844)).toBeCloseTo(54 / 200);
     expect(preferredRoomScale(700, 900)).toBeCloseTo(64 / 200);
