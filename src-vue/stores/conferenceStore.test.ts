@@ -19,14 +19,22 @@ describe('conferenceStore', () => {
 
   it('addUser creates a user with defaults', () => {
     const store = useConferenceStore();
+    store.setUserAvatarSize('missing', 200);
     store.addUser('u1');
     expect(store.users['u1']).toMatchObject({
       id: 'u1',
       mute: false,
       volume: 1,
+      avatarSize: 200,
       pos: { x: 2900, y: 2900 },
       properties: {},
     });
+    store.setUserAvatarSize('u1', Number.NaN);
+    expect(store.users.u1.avatarSize).toBe(200);
+    store.setUserAvatarSize('u1', 240.4);
+    expect(store.users.u1.avatarSize).toBe(240);
+    store.setUserAvatarSize('u1', 10);
+    expect(store.users.u1.avatarSize).toBe(160);
   });
 
   it('addUser merges extra user data', () => {
