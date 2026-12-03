@@ -34,14 +34,14 @@ async function mockInit(
   });
 }
 
-async function openSession(page: import('@playwright/playwright').Page, room = 'platform-spatial-e2e') {
+async function openSession(page: Page, room = 'platform-spatial-e2e') {
   await setupE2EMocks(page);
   await mockInit(page, 'attendee');
   await page.goto(`/session/${room}`);
   await expect(page.locator('.footer').first()).toBeVisible({ timeout: 15000 });
 }
 
-async function panScale(page: import('@playwright/playwright').Page) {
+async function panScale(page: Page) {
   return page.evaluate(() => {
     const t = getComputedStyle(document.querySelector('.panScale')!).transform;
     const m = t.match(/matrix\(([^,]+)/);
@@ -49,7 +49,7 @@ async function panScale(page: import('@playwright/playwright').Page) {
   });
 }
 
-async function discScreenSize(page: import('@playwright/playwright').Page) {
+async function discScreenSize(page: Page) {
   return page.evaluate(() => {
     const el = document.querySelector('.local .videoContainer');
     if (!el) return { w: 0, h: 0 };
@@ -58,7 +58,7 @@ async function discScreenSize(page: import('@playwright/playwright').Page) {
   });
 }
 
-async function avatarWorldSize(page: import('@playwright/playwright').Page) {
+async function avatarWorldSize(page: Page) {
   return page.evaluate(() => {
     const el = document.querySelector('.local') as HTMLElement | null;
     return el ? Number.parseFloat(el.style.width) : 0;
@@ -196,13 +196,17 @@ test.describe('Platform spatial — host floorplan', () => {
 
   test('2.2–2.3 reject undersized and too-wide floorplans', async ({ page }) => {
     const input = page.locator('input[type="file"]').first();
+    const error = page.locator('p.error').first();
     const small = await canvasPngBuffer(page, 800, 600);
     await input.setInputFiles({ name: 'small.png', mimeType: 'image/png', buffer: small });
-    await expect(page.getByText(/1080px/i).first()).toBeVisible();
+    await expect(error).toBeVisible({ timeout: 10000 });
+    await expect(error).toContainText(/1080px/i);
+    await expect(page.locator('.previewWrap img')).toHaveCount(0);
 
     const wide = await canvasPngBuffer(page, 3000, 1080);
     await input.setInputFiles({ name: 'wide.png', mimeType: 'image/png', buffer: wide });
-    await expect(page.getByText(/2:1/i).first()).toBeVisible();
+    await expect(error).toContainText(/2:1/i);
+    await expect(page.locator('.previewWrap img')).toHaveCount(0);
   });
 
   test('2.4–2.5 valid floorplan fits and covers viewport', async ({ page }) => {

@@ -845,8 +845,10 @@ describe('localStore', () => {
     Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 200, 5);
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: store.maxAllowedScale() });
     store.setAudioRadius(1100);
     expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 280, 5);
+    expect(store.scale).toBeLessThanOrEqual(store.maxAllowedScale() + 1e-6);
   });
 
   it('clamps avatar position inside background bounds and fits viewport', () => {

@@ -166,7 +166,17 @@ export const useLocalStore = defineStore('local', {
       );
       if (this.backgroundBounds) {
         if (this.isFittedToBackground) this.fitViewportToBackground();
-        else this.setPanZoom({ pan: this.pan, scale: this.scale });
+        else {
+          const scale = clampScale(
+            this.scale,
+            this.minAllowedScale(),
+            this.maxAllowedScale(),
+          );
+          this.setPanZoom({ pan: this.pan, scale });
+        }
+      } else {
+        const scale = clampScale(this.scale, this.minAllowedScale(), this.maxAllowedScale());
+        this.setPanZoom({ pan: this.pan, scale });
       }
       if (this.id) this.publishLocalPosition();
     },
