@@ -16,6 +16,26 @@ describe('panZoom', () => {
     expect(result).toEqual({ pan, scale: maxScale });
   });
 
+  it('clamps to a caller maximum before moving the anchor', () => {
+    const pan = { x: 0, y: 0 };
+    const anchorX = 400;
+    const anchorY = 300;
+    const result = panForZoomAtPoint(pan, 1, 1.5, anchorX, anchorY, undefined, 1.2);
+    expect(result.scale).toBeCloseTo(1.2, 5);
+    const worldX = (anchorX - result.pan.x) / result.scale;
+    const worldY = (anchorY - result.pan.y) / result.scale;
+    expect(worldX).toBeCloseTo(anchorX, 5);
+    expect(worldY).toBeCloseTo(anchorY, 5);
+    const stepped = applyZoomStep(pan, 1, 0.5, anchorX, anchorY, undefined, 1.2);
+    expect(stepped.scale).toBeCloseTo(1.2, 5);
+    const factored = applyZoomFactor(pan, 1, 1.5, anchorX, anchorY, 0.5, 1.2);
+    expect(factored.scale).toBeCloseTo(1.2, 5);
+    const floored = applyZoomFactor(pan, 1, 0.4, anchorX, anchorY, 0.8, 1.2);
+    expect(floored.scale).toBeCloseTo(0.8, 5);
+    expect((anchorX - floored.pan.x) / floored.scale).toBeCloseTo(anchorX, 5);
+    expect((anchorY - floored.pan.y) / floored.scale).toBeCloseTo(anchorY, 5);
+  });
+
   it('applies zoom steps and multiplicative factors at anchor', () => {
     const result = applyZoomStep({ x: 10, y: 20 }, 0.65, 0.1, 500, 400);
     expect(result.scale).toBeCloseTo(0.75, 2);

@@ -122,8 +122,8 @@ const isStageOccupant = computed(() => {
 
 <style scoped>
 .videoContainer {
-  width: var(--avatar-size, 200px);
-  height: var(--avatar-size, 200px);
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   position: relative;
   z-index: 1;
@@ -134,7 +134,7 @@ const isStageOccupant = computed(() => {
 }
 /* Backdrop is position:absolute, so keep tile width without video (for overlay anchoring). */
 .videoContainer:not(.desktop) {
-  width: var(--avatar-size, 200px);
+  width: 100%;
 }
 .videoContainer.desktop {
   border-radius: var(--radius-sm);
@@ -142,7 +142,11 @@ const isStageOccupant = computed(() => {
 /* Tile entrance: scale up from a small dot with a spring overshoot */
 .userContainer {
   animation: tileEnter 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  transition: left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition:
+    left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    width 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    height 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   will-change: left, top;
 }
 

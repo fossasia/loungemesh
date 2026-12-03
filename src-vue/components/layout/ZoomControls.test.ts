@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
+import { viewportChrome, visibleViewport } from '@/constants/pan';
 import { useLocalStore } from '@/stores/localStore';
 import { DEFAULT_AUDIO_RADIUS } from '@/utils/vector';
 import ZoomControls from './ZoomControls.vue';
@@ -19,6 +20,28 @@ describe('ZoomControls', () => {
     const mid = local.scale;
     await buttons[1].trigger('click');
     expect(local.scale).toBeLessThan(mid);
+    wrapper.unmount();
+  });
+
+  it('keeps the zoom anchor when a floorplan caps the scale', async () => {
+    const local = useLocalStore();
+    local.setBackgroundBounds({ x: 0, y: 0, width: 8000, height: 8000 }, { autoFit: false });
+    const max = local.maxAllowedScale();
+    local.setPanZoom({ pan: { x: 40, y: 20 }, scale: max * 0.9 });
+    const { width, height } = visibleViewport();
+    const ax = viewportChrome.left + width / 2;
+    const ay = viewportChrome.top + height / 2;
+    const worldAt = () => ({
+      x: (ax - local.pan.x) / local.scale,
+      y: (ay - local.pan.y) / local.scale,
+    });
+    const before = worldAt();
+    const { wrapper } = await mountWithApp(ZoomControls);
+    await wrapper.find('[aria-label="Zoom in"]').trigger('click');
+    expect(local.scale).toBeCloseTo(max, 5);
+    const after = worldAt();
+    expect(after.x).toBeCloseTo(before.x, 4);
+    expect(after.y).toBeCloseTo(before.y, 4);
     wrapper.unmount();
   });
 

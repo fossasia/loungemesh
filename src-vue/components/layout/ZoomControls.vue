@@ -28,20 +28,21 @@ function anchor() {
   };
 }
 
-function zoomIn() {
+function zoomBy(factor: number) {
   const { x, y } = anchor();
   const minAllowed = local.minAllowedScale();
-  const next = applyZoomFactor(local.pan, local.scale, ZOOM_FACTOR, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
+  const maxAllowed = local.maxAllowedScale();
+  const next = applyZoomFactor(local.pan, local.scale, factor, x, y, minAllowed, maxAllowed);
+  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed, maxAllowed));
   local.calculateUsersOnScreen();
 }
 
+function zoomIn() {
+  zoomBy(ZOOM_FACTOR);
+}
+
 function zoomOut() {
-  const { x, y } = anchor();
-  const minAllowed = local.minAllowedScale();
-  const next = applyZoomFactor(local.pan, local.scale, 1 / ZOOM_FACTOR, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
-  local.calculateUsersOnScreen();
+  zoomBy(1 / ZOOM_FACTOR);
 }
 
 const radiusPercent = computed(() => audioRadiusToPercent(local.audioRadius));

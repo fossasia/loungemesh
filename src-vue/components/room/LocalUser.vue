@@ -229,14 +229,14 @@ defineExpose({ attach, videoEl });
 }
 .stageTileHost {
   position: relative;
-  width: var(--avatar-size, 200px);
+  width: 100%;
   z-index: 1;
   overflow: visible;
 }
 
 .videoContainer {
-  width: var(--avatar-size, 200px);
-  height: var(--avatar-size, 200px);
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 50%;
   position: relative;
   z-index: 1;
@@ -267,7 +267,10 @@ defineExpose({ attach, videoEl });
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
-  transition: left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition:
+    left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    width 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   will-change: left, top;
 }
 .local.is-dragging {
