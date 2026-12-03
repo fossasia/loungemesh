@@ -282,6 +282,30 @@ describe('LocalStoreLogic', () => {
     wrapper.unmount();
   });
 
+  it('4.x proximity applies full volume when sphere centers overlap (no worker)', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('no worker');
+        }
+      },
+    );
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('me');
+    local.pos = { x: 0, y: 0 };
+    local.avatarSize = 200;
+    conference.addUser('buddy');
+    conference.patchUser('buddy', { pos: { x: 0, y: 0 }, avatarSize: 200 });
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+    local.setLocalPosition({ x: 0, y: 0 });
+    await nextTick();
+    expect(conference.users.buddy.volume).toBeCloseTo(1, 2);
+    wrapper.unmount();
+  });
+
   it('does not request media when connection store disconnects', async () => {
     const connection = useConnectionStore();
     connection.connected = true;
