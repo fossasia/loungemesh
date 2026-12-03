@@ -44,7 +44,7 @@
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "@lucide/vue": "^1.73.0",
-    "@tiptap/extension-collaboration": "^3.25.0",
+    "@tiptap/extension-collaboration": "^3.35.1",
     "@tiptap/extension-placeholder": "^3.25.0",
     "@tiptap/pm": "^3.25.0",
     "@tiptap/starter-kit": "^3.25.0",
