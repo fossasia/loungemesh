@@ -12,11 +12,13 @@ export const redisClient = createClient({
 redisClient.on('error', (err) => console.error('Redis Client Error', err));
 
 // Self-executing connection helper
-(async () => {
-  try {
-    await redisClient.connect();
-    console.log('Redis connected successfully to:', redisUrl);
-  } catch (err) {
-    console.error('Failed to connect to Redis:', err);
-  }
-})();
+if (process.env.NODE_ENV !== 'test') {
+  (async () => {
+    try {
+      await redisClient.connect();
+      console.log('Redis connected successfully to:', redisUrl);
+    } catch (err) {
+      console.error('Failed to connect to Redis:', err);
+    }
+  })();
+}

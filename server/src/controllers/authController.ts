@@ -44,15 +44,31 @@ function getGoogleClient(req: Request): OAuth2Client {
   );
 }
 
+function normalizeEmail(email: unknown): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+async function findUserByEmail(rawEmail: string) {
+  const trimmed = rawEmail.trim();
+  const normalized = trimmed.toLowerCase();
+  return (
+    (await prisma.user.findUnique({ where: { email: trimmed } })) ??
+    (await prisma.user.findFirst({
+      where: { email: { equals: normalized, mode: 'insensitive' } },
+    }))
+  );
+}
+
 export async function signup(req: Request, res: Response) {
   const { email, password, displayName } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
-  if (!email || !password || !displayName) {
+  if (!normalizedEmail || !password || !displayName) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
   try {
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await findUserByEmail(normalizedEmail);
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }
@@ -60,7 +76,7 @@ export async function signup(req: Request, res: Response) {
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await prisma.user.create({
       data: {
-        email,
+        email: normalizedEmail,
         passwordHash,
         displayName,
       },
@@ -86,13 +102,14 @@ export async function signup(req: Request, res: Response) {
 
 export async function login(req: Request, res: Response) {
   const { email, password } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
-  if (!email || !password) {
+  if (!normalizedEmail || !password) {
     return res.status(400).json({ error: 'Missing email or password' });
   }
 
   try {
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await findUserByEmail(email);
     if (!user || !user.passwordHash) {
       return res.status(400).json({ error: 'Invalid credentials' });
     }
@@ -217,11 +234,11 @@ export async function googleCallback(req: Request, res: Response) {
       picture?: string;
     };
 
-    if (!googleUser.email) {
+    const email = normalizeEmail(googleUser.email);
+    if (!email) {
       return res.redirect(`${baseUri}/?error=no_email`);
     }
 
-    const email = googleUser.email;
     const name = googleUser.name || 'Google User';
     const avatarUrl = googleUser.picture || null;
 
@@ -229,7 +246,7 @@ export async function googleCallback(req: Request, res: Response) {
     const encryptedToken = encryptToken(JSON.stringify(tokens));
 
     // Upsert the user record
-    let user = await prisma.user.findUnique({ where: { email } });
+    let user = await findUserByEmail(email);
 
     if (user) {
       user = await prisma.user.update({
