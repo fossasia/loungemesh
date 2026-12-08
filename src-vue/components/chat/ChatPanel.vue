@@ -148,6 +148,10 @@ function deleteMessage(messageId?: string, nr?: number) {
   if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate)) {
     return;
   }
+  if (!chatReady()) {
+    chatError.value = 'Waiting to connect to the room…';
+    return;
+  }
   const targetId = message.messageId || '';
   const targetNr = !targetId && message.nr >= 0 ? message.nr : undefined;
   conference.removeChatMessage(targetId, targetNr);
@@ -158,9 +162,9 @@ function deleteMessage(messageId?: string, nr?: number) {
       messageId: targetId || undefined,
       nr: targetNr,
       senderId: localUserId.value,
-      email: features.controlEmail(),
     }),
   );
+  chatError.value = '';
 }
 
 function onEditKeydown(e: KeyboardEvent, messageId: string) {
@@ -322,7 +326,7 @@ defineExpose({ open, deleteMessage });
                 </template>
               </span>
               <div
-                v-if="features.isHost && message.history?.length"
+                v-if="features.canModerate && message.history?.length"
                 class="historyBlock"
               >
                 <button

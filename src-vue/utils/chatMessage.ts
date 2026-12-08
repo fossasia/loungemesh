@@ -58,7 +58,7 @@ export function canApplyChatEdit(
   nr?: number,
   senderId?: string,
 ): boolean {
-  if (!editorId || (senderId !== undefined && senderId !== editorId)) return false;
+  if (!editorId || !senderId || senderId !== editorId) return false;
   const message = findChatMessage(messages, { messageId, nr, authorId: editorId });
   return !!message && message.id === editorId;
 }
@@ -82,6 +82,21 @@ export function applyChatEdit(
 
 let fallbackMessageSeq = 0;
 
+function hashMessageText(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+export function createChatMessageId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `m-${Date.now()}`;
+}
+
 export function createChatMessage(
   senderId: string,
   text: string,
@@ -93,7 +108,10 @@ export function createChatMessage(
     text,
     nr,
     messageId:
-      messageId ?? (nr >= 0 ? `m-${nr}-${senderId}` : `m-live-${++fallbackMessageSeq}-${senderId}`),
+      messageId ??
+      (nr >= 0
+        ? `m-${nr}-${senderId}-${hashMessageText(text)}`
+        : `m-live-${++fallbackMessageSeq}-${senderId}`),
     history: [],
   };
 }

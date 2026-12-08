@@ -432,10 +432,19 @@ describe('ChatPanel', () => {
     expect(wrapper.find('.editTa').exists()).toBe(true);
     await wrapper.find('.editTa').trigger('keydown', { key: 'Enter', isComposing: true });
     expect(wrapper.find('.editTa').exists()).toBe(true);
+    const editCmdsBeforeIme = cmdSpy.mock.calls.filter(
+      ([name, val]) => name === 'chat' && typeof val === 'string' && val.includes('"action":"edit"'),
+    ).length;
     const ime229 = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     Object.defineProperty(ime229, 'keyCode', { value: 229 });
     wrapper.find('.editTa').element.dispatchEvent(ime229);
+    await nextTick();
     expect(wrapper.find('.editTa').exists()).toBe(true);
+    expect(conference.messages[0].text).toBe('keyboard save');
+    const editCmdsAfterIme = cmdSpy.mock.calls.filter(
+      ([name, val]) => name === 'chat' && typeof val === 'string' && val.includes('"action":"edit"'),
+    ).length;
+    expect(editCmdsAfterIme).toBe(editCmdsBeforeIme);
     await editBtn!.trigger('click');
     await wrapper.find('.editTa').setValue('nope');
     await wrapper.find('.editActions .subtle').trigger('click');
@@ -815,7 +824,10 @@ describe('ChatPanel', () => {
       { id: 'attendee1', text: 'neg', nr: -1, messageId: 'm-neg' },
     );
     (wrapper.vm as any).deleteMessage('m-neg', -1);
-    expect(conference.messages.map((m) => m.messageId)).toEqual(['m-neg-keep', 'm-2-attendee2']);
+    expect(conference.messages.map((m) => m.messageId)).toEqual([
+      'm-neg-keep',
+      chatMsg('attendee2', 'their message', 2).messageId,
+    ]);
     (wrapper.vm as any).deleteMessage('m-neg-keep', -1);
     expect(conference.messages).toHaveLength(1);
     (wrapper.vm as any).deleteMessage('missing', -1);
@@ -878,6 +890,24 @@ describe('ChatPanel', () => {
     await nextTick();
     await modWrapper.findAll('.msgActions .delBtn')[2]!.trigger('click');
     expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
+
+    // Offline delete does not remove local message when conference is not ready
+    conference.conferenceObject = undefined;
+    conference.isJoined = false;
+    await nextTick();
+    await modWrapper.findAll('.msgActions .delBtn')[0]!.trigger('click');
+    expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
+    expect(modWrapper.find('.chatErr').text()).toContain('Waiting to connect');
+
+    // Non-host moderator can also open previous versions on another user's edited message
+    conference.messages = [
+      { ...chatMsg('attendee2', 'edited by attendee', 5), editedAt: 2000, history: ['original'] },
+    ];
+    await nextTick();
+    const modHistoryBtn = modWrapper.find('.historyBlock .linkBtn');
+    expect(modHistoryBtn.exists()).toBe(true);
+    await modHistoryBtn.trigger('click');
+    expect(modWrapper.find('.historyList').text()).toContain('original');
 
     modWrapper.unmount();
   });

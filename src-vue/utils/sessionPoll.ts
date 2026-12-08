@@ -1,5 +1,6 @@
 import type { ActivePoll } from '@/stores/sessionFeaturesStore';
-import { createChatMessage } from '@/utils/chatMessage';
+import { createChatMessage, createChatMessageId } from '@/utils/chatMessage';
+import { encodeChatWireText } from '@/utils/chatWireFormat';
 
 export function pollResultsSenderId(localId: string, engineUserId?: string): string {
   return localId || engineUserId || '';
@@ -28,9 +29,10 @@ export function publishPollResultsToChat(
   senderId: string,
 ): boolean {
   const text = formatPollResultsMessage(poll);
-  const delivered = conference.sendTextMessage(text);
+  const messageId = createChatMessageId();
+  const delivered = conference.sendTextMessage(encodeChatWireText(messageId, text));
   if (delivered) {
-    conference.appendChatMessage(createChatMessage(senderId, text, -Date.now()));
+    conference.appendChatMessage(createChatMessage(senderId, text, -Date.now(), messageId));
   }
   return delivered;
 }

@@ -258,6 +258,34 @@ describe('conferenceStore', () => {
     store.ingestChatMessage('me', encodeChatWireText('local-wire', 'queued'), 11);
     expect(store.messages).toHaveLength(2);
     expect(store.messages[1]).toMatchObject({ nr: 11, text: 'queued' });
+
+    // Distinct wire IDs with same author/text and nr = -1 are not collapsed
+    store.ingestChatMessage('peer', encodeChatWireText('hist-1', 'same'), -1);
+    store.ingestChatMessage('peer', encodeChatWireText('hist-2', 'same'), -1);
+    expect(store.messages.filter((m) => m.text === 'same')).toHaveLength(2);
+
+    // Deleted legacy or wire-ID messages cannot be re-ingested
+    const legacy = store.messages[0];
+    store.removeChatMessage('hist-1');
+    store.ingestChatMessage('peer', encodeChatWireText('hist-1', 'same'), -1);
+    expect(store.messages.some((m) => m.messageId === 'hist-1')).toBe(false);
+
+    store.ingestChatMessage('legacy-peer', 'legacy-text', 20);
+    const legacyId = store.messages.find((m) => m.text === 'legacy-text')!.messageId!;
+    store.removeChatMessage(legacyId);
+    store.ingestChatMessage('legacy-peer', 'legacy-text', 20);
+    expect(store.messages.some((m) => m.text === 'legacy-text')).toBe(false);
+
+    // Unencoded live message with nr = -1 is appended
+    store.ingestChatMessage('peer', 'plain-live', -1);
+    expect(store.messages.some((m) => m.text === 'plain-live')).toBe(true);
+
+    // Pending owner delete is cleared on explicit removeChatMessage and ignored when empty
+    store.recordPendingOwnerDelete('', 'peer');
+    store.recordPendingOwnerDelete('pend-1', 'peer');
+    store.removeChatMessage('pend-1');
+    expect(store.pendingOwnerDeletes['pend-1']).toBeUndefined();
+    expect(legacy.messageId).toBe('shared-id');
   });
 
   it('leaveConference resets state', () => {
@@ -265,10 +293,14 @@ describe('conferenceStore', () => {
     store.addUser('u5');
     store.isJoined = true;
     store.messages = [{ id: 'u5', text: 'hi', nr: 1 }];
+    store.deletedMessageIds = ['d1'];
+    store.pendingOwnerDeletes = { p1: 'u5' };
     store.leaveConference();
     expect(store.isJoined).toBe(false);
     expect(store.users).toEqual({});
     expect(store.messages).toEqual([]);
+    expect(store.deletedMessageIds).toEqual([]);
+    expect(store.pendingOwnerDeletes).toEqual({});
   });
 
   it('handles screenshareAudio track actions', () => {

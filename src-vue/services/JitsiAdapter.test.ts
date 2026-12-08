@@ -193,6 +193,7 @@ describe('JitsiAdapter', () => {
     expect(events.joined).toHaveBeenCalled();
     expect(events.userJoined).toHaveBeenCalled();
     expect(events.message).toHaveBeenCalled();
+    expect(events.message).toHaveBeenCalledWith('u2', 'hi-null-nr', -1);
     expect(events.track).toHaveBeenCalled();
     expect(events.props).toHaveBeenCalled();
     expect(events.command).toHaveBeenCalled();

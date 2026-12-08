@@ -37,15 +37,15 @@ describe('chatMessage', () => {
     expect(canEditChatMessage(createChatMessage('u1', 'x', 1), '')).toBe(false);
 
     const messages = [createChatMessage('u1', 'x', 1)];
-    expect(canApplyChatEdit(messages, messages[0].messageId, 'u1')).toBe(true);
+    expect(canApplyChatEdit(messages, messages[0].messageId, 'u1')).toBe(false);
     expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, 'u1')).toBe(true);
     expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, 'u2')).toBe(false);
     expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, '')).toBe(false);
-    expect(canApplyChatEdit(messages, messages[0].messageId, '')).toBe(false);
-    expect(canApplyChatEdit(messages, messages[0].messageId, 'u2')).toBe(false);
-    expect(canApplyChatEdit(messages, 'missing', 'u1')).toBe(false);
-    expect(canApplyChatEdit(messages, 'sender-uuid', 'u1', 1)).toBe(true);
-    expect(canApplyChatEdit(messages, 'sender-uuid', 'u2', 1)).toBe(false);
+    expect(canApplyChatEdit(messages, messages[0].messageId, '', undefined, 'u1')).toBe(false);
+    expect(canApplyChatEdit(messages, messages[0].messageId, 'u2', undefined, 'u2')).toBe(false);
+    expect(canApplyChatEdit(messages, 'missing', 'u1', undefined, 'u1')).toBe(false);
+    expect(canApplyChatEdit(messages, 'sender-uuid', 'u1', 1, 'u1')).toBe(true);
+    expect(canApplyChatEdit(messages, 'sender-uuid', 'u2', 1, 'u2')).toBe(false);
 
     expect(canDeleteChatMessage(createChatMessage('u1', 'x', 1), 'u1', false)).toBe(true);
     expect(canDeleteChatMessage(createChatMessage('u1', 'x', 1), 'u2', false)).toBe(false);
@@ -60,6 +60,10 @@ describe('chatMessage', () => {
     const liveA = createChatMessage('u1', 'a', -1);
     const liveB = createChatMessage('u1', 'b', -1);
     expect(liveA.messageId).not.toBe(liveB.messageId);
+    // Repeated nonnegative sequence numbers with distinct text do not collide
+    const nrZeroA = createChatMessage('u1', 'first', 0);
+    const nrZeroB = createChatMessage('u1', 'second', 0);
+    expect(nrZeroA.messageId).not.toBe(nrZeroB.messageId);
     expect(findChatMessage([liveA, liveB], { messageId: '', nr: -1, authorId: 'u1' })).toBeUndefined();
     expect(findChatMessage([createChatMessage('u1', 'x', 2)], { messageId: '', nr: 2, authorId: 'u1' })?.text).toBe('x');
 

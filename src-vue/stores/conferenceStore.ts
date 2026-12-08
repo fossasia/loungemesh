@@ -53,6 +53,8 @@ export type ConferenceState = {
   displayName: string;
   error?: string;
   messages: ChatMessage[];
+  deletedMessageIds: string[];
+  pendingOwnerDeletes: Record<string, string>;
 };
 
 /** Conference UI state — media events sync via useMediaEngine. */
@@ -67,6 +69,8 @@ export const useConferenceStore = defineStore('conference', {
     displayName: 'Friendly Sphere',
     error: undefined,
     messages: [],
+    deletedMessageIds: [],
+    pendingOwnerDeletes: {},
   }),
   actions: {
     setConferenceName(name: string) {
@@ -243,6 +247,14 @@ export const useConferenceStore = defineStore('conference', {
     ingestChatMessage(id: string, text: string, nr: number) {
       const { messageId: wireId, text: displayText } = decodeChatWireText(text);
       if (wireId) {
+        if (this.deletedMessageIds.includes(wireId)) return;
+        if (this.pendingOwnerDeletes[wireId] === id) {
+          const nextPending = { ...this.pendingOwnerDeletes };
+          delete nextPending[wireId];
+          this.pendingOwnerDeletes = nextPending;
+          this.deletedMessageIds = [...this.deletedMessageIds, wireId];
+          return;
+        }
         const existing = this.messages.findIndex((m) => m.messageId === wireId);
         if (existing >= 0) {
           if (this.messages[existing].nr < 0 && nr >= 0) {
@@ -252,12 +264,19 @@ export const useConferenceStore = defineStore('conference', {
           }
           return;
         }
+      } else if (nr >= 0) {
+        const legacyId = createChatMessage(id, displayText, nr).messageId;
+        if (this.deletedMessageIds.includes(legacyId)) return;
       }
-      if (this.messages.some((m) => m.nr === nr && m.id === id && m.text === displayText)) {
+      if (!wireId && nr >= 0 && this.messages.some((m) => m.nr === nr && m.id === id && m.text === displayText)) {
         return;
       }
       const pending = this.messages.findIndex(
-        (m) => m.id === id && m.text === displayText && m.nr < 0,
+        (m) =>
+          m.id === id &&
+          m.text === displayText &&
+          m.nr < 0 &&
+          (!wireId || m.messageId.startsWith('m-live-')),
       );
       if (pending >= 0) {
         const next = [...this.messages];
@@ -288,8 +307,20 @@ export const useConferenceStore = defineStore('conference', {
         editedAt,
       );
     },
+    recordPendingOwnerDelete(messageId: string, authorId: string) {
+      if (!messageId || !authorId) return;
+      this.pendingOwnerDeletes = { ...this.pendingOwnerDeletes, [messageId]: authorId };
+    },
     removeChatMessage(messageId: string, nr?: number) {
       if (messageId) {
+        if (!this.deletedMessageIds.includes(messageId)) {
+          this.deletedMessageIds = [...this.deletedMessageIds, messageId];
+        }
+        if (this.pendingOwnerDeletes[messageId]) {
+          const nextPending = { ...this.pendingOwnerDeletes };
+          delete nextPending[messageId];
+          this.pendingOwnerDeletes = nextPending;
+        }
         this.messages = this.messages.filter((m) => m.messageId !== messageId);
         return;
       }
@@ -308,6 +339,8 @@ export const useConferenceStore = defineStore('conference', {
     leaveConference() {
       this.clearJoinState();
       this.messages = [];
+      this.deletedMessageIds = [];
+      this.pendingOwnerDeletes = {};
       this.error = undefined;
       useSessionFeaturesStore().resetForLeave();
     },

@@ -1,3 +1,4 @@
+import { createChatMessageId } from '@/utils/chatMessage';
 import { encodeChatWireText } from '@/utils/chatWireFormat';
 import { insertEmojiAtCaret } from './insertEmoji';
 
@@ -67,10 +68,7 @@ export function commitChatSend(
 ): ChatSendResult {
   const prepared = prepareChatSend(raw, hasConference);
   if (!prepared.ok) return prepared;
-  const messageId =
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `m-${Date.now()}`;
+  const messageId = createChatMessageId();
   const delivered = send(encodeChatWireText(messageId, prepared.text));
   if (!delivered) return { ok: false, reason: 'send_failed' };
   onSent(prepared.text, messageId);
