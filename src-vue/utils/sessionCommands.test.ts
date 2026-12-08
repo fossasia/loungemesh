@@ -405,6 +405,35 @@ describe('handleSessionCommand', () => {
       'attacker',
     );
     expect(conference.messages[0].text).toBe('old');
+
+    // Empty senderId or blank/non-string text is rejected
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm1',
+          text: 'spoofed',
+          editedAt: 500,
+          editorId: 'u1',
+        }),
+      },
+      '',
+    );
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm1',
+          text: '   ',
+          editedAt: 500,
+          editorId: 'u1',
+        }),
+      },
+      'u1',
+    );
+    expect(conference.messages[0].text).toBe('old');
   });
 
   it('handles chat delete command for moderators and authors, rejects for unauthorized users', () => {

@@ -56,7 +56,9 @@ export function canApplyChatEdit(
   messageId: string,
   editorId: string,
   nr?: number,
+  senderId?: string,
 ): boolean {
+  if (!editorId || (senderId !== undefined && senderId !== editorId)) return false;
   const message = findChatMessage(messages, { messageId, nr, authorId: editorId });
   return !!message && message.id === editorId;
 }

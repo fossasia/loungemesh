@@ -420,11 +420,11 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       if (
         data?.action === 'edit' &&
         data.messageId &&
-        data.text != null &&
+        typeof data.text === 'string' &&
+        data.text.trim().length > 0 &&
         data.editedAt != null &&
         data.editorId &&
-        (!senderId || senderId === data.editorId) &&
-        canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr)
+        canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr, senderId)
       ) {
         conference.editChatMessage(
           data.messageId,
@@ -436,7 +436,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       }
       if (data?.action === 'delete') {
         const caller = senderId || data.senderId;
-        const isMod = isSenderModeratorOrHost(caller, features);
+        const isMod = isSenderModeratorOrHost(caller, features, conference);
         const msg = findChatMessage(conference.messages, {
           messageId: data.messageId || '',
           nr: data.nr,

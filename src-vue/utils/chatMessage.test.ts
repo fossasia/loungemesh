@@ -37,6 +37,10 @@ describe('chatMessage', () => {
 
     const messages = [createChatMessage('u1', 'x', 1)];
     expect(canApplyChatEdit(messages, messages[0].messageId, 'u1')).toBe(true);
+    expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, 'u1')).toBe(true);
+    expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, 'u2')).toBe(false);
+    expect(canApplyChatEdit(messages, messages[0].messageId, 'u1', undefined, '')).toBe(false);
+    expect(canApplyChatEdit(messages, messages[0].messageId, '')).toBe(false);
     expect(canApplyChatEdit(messages, messages[0].messageId, 'u2')).toBe(false);
     expect(canApplyChatEdit(messages, 'missing', 'u1')).toBe(false);
     expect(canApplyChatEdit(messages, 'sender-uuid', 'u1', 1)).toBe(true);
