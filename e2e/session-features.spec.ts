@@ -60,6 +60,7 @@ test.describe('Session feature controls', () => {
   test('can open and close side panels (Chat, Notes, Whiteboard, Poll)', async ({ page }) => {
     const footer = page.locator('.footer');
 
+    await expect(page.getByText('Connecting…')).not.toBeVisible({ timeout: 10000 });
     await footer.getByRole('button', { name: 'Chat' }).click();
     await expect(page.getByText('No messages yet.')).toBeVisible();
     await page.locator('#chatInput').fill('Hello world');

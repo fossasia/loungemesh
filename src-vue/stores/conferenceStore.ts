@@ -289,11 +289,13 @@ export const useConferenceStore = defineStore('conference', {
       );
     },
     removeChatMessage(messageId: string, nr?: number) {
-      this.messages = this.messages.filter((m) => {
-        if (messageId && m.messageId === messageId) return false;
-        if (nr !== undefined && m.nr === nr) return false;
-        return true;
-      });
+      if (messageId && this.messages.some((m) => m.messageId === messageId)) {
+        this.messages = this.messages.filter((m) => m.messageId !== messageId);
+        return;
+      }
+      if (nr !== undefined && nr >= 0) {
+        this.messages = this.messages.filter((m) => m.nr !== nr);
+      }
     },
     /** Drop Jitsi join state without clearing session features (transient reconnect). */
     clearJoinState() {

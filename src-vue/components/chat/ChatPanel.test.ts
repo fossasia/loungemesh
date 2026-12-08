@@ -803,9 +803,16 @@ describe('ChatPanel', () => {
     (wrapper.vm as any).deleteMessage('attendee2', 2);
     expect(conference.messages).toHaveLength(1);
 
-    // Deleting message with negative nr
-    conference.messages.unshift({ id: 'attendee1', text: 'neg', nr: -1, messageId: 'm-neg' });
+    // Deleting message with negative nr only removes that message, not other nr: -1 messages
+    conference.messages.unshift(
+      { id: 'attendee1', text: 'neg-keep', nr: -1, messageId: 'm-neg-keep' },
+      { id: 'attendee1', text: 'neg', nr: -1, messageId: 'm-neg' },
+    );
     (wrapper.vm as any).deleteMessage('m-neg', -1);
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['m-neg-keep', 'm-2-attendee2']);
+    (wrapper.vm as any).deleteMessage('m-neg-keep', -1);
+    expect(conference.messages).toHaveLength(1);
+    (wrapper.vm as any).deleteMessage('missing', -1);
     expect(conference.messages).toHaveLength(1);
 
     wrapper.unmount();

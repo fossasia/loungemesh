@@ -299,6 +299,16 @@ describe('conferenceStore', () => {
 
     store.removeChatMessage('non-existent');
     expect(store.messages).toHaveLength(1);
+
+    store.messages = [
+      { id: 'u1', text: 'first', nr: -1, messageId: 'live-1' },
+      { id: 'u2', text: 'second', nr: -1, messageId: 'live-2' },
+    ];
+    store.removeChatMessage('non-existent', -1);
+    expect(store.messages).toHaveLength(2);
+    store.removeChatMessage('live-1', -1);
+    expect(store.messages).toHaveLength(1);
+    expect(store.messages[0].messageId).toBe('live-2');
   });
 
   it('deduplicates users by session userKey', () => {

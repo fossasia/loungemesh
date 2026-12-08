@@ -141,12 +141,12 @@ function saveEdit(messageId: string) {
 
 function deleteMessage(messageId: string, nr?: number) {
   const message = conference.messages.find(
-    (m) => m.messageId === messageId || (nr !== undefined && m.nr === nr),
+    (m) => m.messageId === messageId || (nr !== undefined && nr >= 0 && m.nr === nr),
   );
   if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate)) {
     return;
   }
-  conference.removeChatMessage(messageId, nr);
+  conference.removeChatMessage(message.messageId, message.nr >= 0 ? message.nr : undefined);
   engine.sendCommand(
     'chat',
     JSON.stringify({
