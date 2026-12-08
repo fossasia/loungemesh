@@ -51,10 +51,15 @@ function normalizeEmail(email: unknown): string {
 async function findUserByEmail(rawEmail: string) {
   const trimmed = rawEmail.trim();
   const normalized = trimmed.toLowerCase();
+  const escaped = normalized.replace(/[\\%_]/g, '\\$&');
   return (
-    (await prisma.user.findUnique({ where: { email: trimmed } })) ??
+    (await prisma.user.findUnique({ where: { email: rawEmail } })) ??
+    (trimmed !== rawEmail
+      ? await prisma.user.findUnique({ where: { email: trimmed } })
+      : null) ??
     (await prisma.user.findFirst({
-      where: { email: { equals: normalized, mode: 'insensitive' } },
+      where: { email: { equals: escaped, mode: 'insensitive' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }))
   );
 }
@@ -234,7 +239,8 @@ export async function googleCallback(req: Request, res: Response) {
       picture?: string;
     };
 
-    const email = normalizeEmail(googleUser.email);
+    const rawEmail = googleUser.email ?? '';
+    const email = normalizeEmail(rawEmail);
     if (!email) {
       return res.redirect(`${baseUri}/?error=no_email`);
     }
@@ -245,8 +251,11 @@ export async function googleCallback(req: Request, res: Response) {
     // Encrypt the OAuth token payload using AES-256-GCM
     const encryptedToken = encryptToken(JSON.stringify(tokens));
 
-    // Upsert the user record
-    let user = await findUserByEmail(email);
+    // Resolve by googleId first so an already-linked identity never binds to a duplicate email row
+    let user =
+      (googleUser.id
+        ? await prisma.user.findUnique({ where: { googleId: googleUser.id } })
+        : null) ?? (await findUserByEmail(rawEmail));
 
     if (user) {
       user = await prisma.user.update({

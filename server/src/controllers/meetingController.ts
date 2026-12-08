@@ -214,10 +214,10 @@ export async function createMeeting(req: Request, res: Response) {
     return res.status(401).json({ error: 'Unauthorized: Account required to create meeting' });
   }
 
-  const guests = mergeEmailLists(attendeeEmails ?? guestEmails);
-  const moderators = mergeEmailLists(moderatorEmails);
-
   try {
+    const guests = mergeEmailLists(attendeeEmails ?? guestEmails);
+    const moderators = mergeEmailLists(moderatorEmails);
+
     const existing = await prisma.meeting.findUnique({ where: { roomName } });
     if (existing) {
       return res.status(400).json({ error: 'Room name already in use' });
@@ -320,8 +320,8 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
           OR (
             ${normalizedEmail} <> ''
             AND (
-              EXISTS (SELECT 1 FROM unnest("guestEmails") AS g WHERE LOWER(BTRIM(g)) = ${normalizedEmail})
-              OR EXISTS (SELECT 1 FROM unnest("moderatorEmails") AS m WHERE LOWER(BTRIM(m)) = ${normalizedEmail})
+              EXISTS (SELECT 1 FROM unnest("guestEmails") AS g(email) WHERE LOWER(BTRIM(g.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+              OR EXISTS (SELECT 1 FROM unnest("moderatorEmails") AS m(email) WHERE LOWER(BTRIM(m.email, E' \t\r\n\v\f')) = ${normalizedEmail})
             )
           )
         )
@@ -613,7 +613,8 @@ function mergeEmailLists(...lists: Array<string[] | null | undefined>): string[]
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      const normalized = (item || '').trim().toLowerCase();
+      if (typeof item !== 'string') continue;
+      const normalized = item.trim().toLowerCase();
       if (!normalized || seen.has(normalized)) continue;
       seen.add(normalized);
       out.push(normalized);
