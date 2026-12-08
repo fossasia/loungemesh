@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcrypt';
+import { Prisma } from '@prisma/client';
 import { OAuth2Client } from 'google-auth-library';
 
 process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
-process.env.DATABASE_URL ||=
+process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ||
+  process.env.DATABASE_URL ||
   'postgresql://loungemesh:loungemesh@127.0.0.1:5432/loungemesh?schema=public';
 
 const { prisma } = await import('../src/config/db.js');
@@ -23,14 +25,24 @@ try {
 
 test.after(async () => {
   await prisma.$disconnect();
+  if (redisClient.isOpen) {
+    await redisClient.disconnect().catch(() => {});
+  }
 });
 
 function stubProp(t: test.TestContext, obj: object, key: string, value: unknown) {
   const prev = Object.getOwnPropertyDescriptor(obj, key);
+  const prevVal = (obj as any)[key];
   Object.defineProperty(obj, key, { value, configurable: true, writable: true });
   t.after(() => {
-    if (prev) Object.defineProperty(obj, key, prev);
-    else delete (obj as any)[key];
+    if (prev && (prev.value !== undefined || prev.get || prev.set)) {
+      Object.defineProperty(obj, key, prev);
+    } else if (prevVal !== undefined) {
+      const restored = typeof prevVal === 'function' ? prevVal.bind(obj) : prevVal;
+      Object.defineProperty(obj, key, { value: restored, configurable: true, writable: true });
+    } else {
+      delete (obj as any)[key];
+    }
   });
 }
 
@@ -70,16 +82,22 @@ test('getUpcomingMeetings returns scheduled meeting when invitee email differs o
     configs: null,
   };
 
-  stubProp(t, prisma, '$queryRaw', async (strings: TemplateStringsArray, ...values: unknown[]) => {
-    sqlStrings = strings.join('?');
-    sqlValues = values;
-    return [{ id: 'm-1' }];
-  });
-  stubProp(t, prisma, 'meeting', {
-    findMany: async (args: any) => {
-      assert.deepEqual(args.where, { id: { in: ['m-1'] } });
-      return [meeting];
+  const tx = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      sqlStrings = strings.join('?');
+      sqlValues = values;
+      return [{ id: 'm-1' }];
     },
+    meeting: {
+      findMany: async (args: any) => {
+        assert.deepEqual(args.where, { id: { in: ['m-1'] } });
+        return [meeting];
+      },
+    },
+  };
+  stubProp(t, prisma, '$transaction', async (fn: (client: typeof tx) => Promise<unknown>, opts?: any) => {
+    assert.equal(opts?.isolationLevel, Prisma.TransactionIsolationLevel.RepeatableRead);
+    return fn(tx);
   });
 
   const res = makeRes();
@@ -87,19 +105,26 @@ test('getUpcomingMeetings returns scheduled meeting when invitee email differs o
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, [meeting]);
-  assert.match(sqlStrings, /LOWER\(BTRIM\(g\.email/i);
+  assert.match(sqlStrings, /LOWER\(BTRIM\(g\.email[^)]*\)\)\s*=\s*\?/i);
+  assert.match(sqlStrings, /LOWER\(BTRIM\(m\.email[^)]*\)\)\s*=\s*\?/i);
   assert.ok(sqlValues.includes('invitee-1'));
   assert.ok(sqlValues.includes('alice@example.com'));
 });
 
 test('getUpcomingMeetings returns [] without calling findMany when no rows match', async (t) => {
   let findManyCalled = false;
-  stubProp(t, prisma, '$queryRaw', async () => []);
-  stubProp(t, prisma, 'meeting', {
-    findMany: async () => {
-      findManyCalled = true;
-      return [];
+  const tx = {
+    $queryRaw: async () => [],
+    meeting: {
+      findMany: async () => {
+        findManyCalled = true;
+        return [];
+      },
     },
+  };
+  stubProp(t, prisma, '$transaction', async (fn: (client: typeof tx) => Promise<unknown>, opts?: any) => {
+    assert.equal(opts?.isolationLevel, Prisma.TransactionIsolationLevel.RepeatableRead);
+    return fn(tx);
   });
 
   const res = makeRes();

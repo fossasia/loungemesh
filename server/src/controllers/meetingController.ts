@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/db.js';
 import { redisClient } from '../config/redis.js';
@@ -311,35 +312,40 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
   const now = new Date();
 
   try {
-    const matched = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Meeting"
-      WHERE "isScheduled" = true
-        AND ("startTime" >= ${now} OR ("recurrence" IS NOT NULL AND "recurrence" <> 'NONE'))
-        AND (
-          "hostId" = ${hostId}
-          OR (
-            ${normalizedEmail} <> ''
+    const meetings = await prisma.$transaction(
+      async (tx) => {
+        const matched = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Meeting"
+          WHERE "isScheduled" = true
+            AND ("startTime" >= ${now} OR ("recurrence" IS NOT NULL AND "recurrence" <> 'NONE'))
             AND (
-              EXISTS (SELECT 1 FROM unnest("guestEmails") AS g(email) WHERE LOWER(BTRIM(g.email, E' \t\r\n\v\f')) = ${normalizedEmail})
-              OR EXISTS (SELECT 1 FROM unnest("moderatorEmails") AS m(email) WHERE LOWER(BTRIM(m.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+              "hostId" = ${hostId}
+              OR (
+                ${normalizedEmail} <> ''
+                AND (
+                  EXISTS (SELECT 1 FROM unnest("guestEmails") AS g(email) WHERE LOWER(BTRIM(g.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+                  OR EXISTS (SELECT 1 FROM unnest("moderatorEmails") AS m(email) WHERE LOWER(BTRIM(m.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+                )
+              )
             )
-          )
-        )
-    `;
+        `;
 
-    if (matched.length === 0) {
-      return res.json([]);
-    }
+        if (matched.length === 0) {
+          return [];
+        }
 
-    const meetings = await prisma.meeting.findMany({
-      where: { id: { in: matched.map((row) => row.id) } },
-      include: {
-        configs: true,
+        return tx.meeting.findMany({
+          where: { id: { in: matched.map((row) => row.id) } },
+          include: {
+            configs: true,
+          },
+          orderBy: {
+            startTime: 'asc',
+          },
+        });
       },
-      orderBy: {
-        startTime: 'asc',
-      },
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     return res.json(meetings);
   } catch (err) {
