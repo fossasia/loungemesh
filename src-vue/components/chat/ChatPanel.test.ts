@@ -801,6 +801,12 @@ describe('ChatPanel', () => {
     // Calling deleteMessage on non-existent or unauthorized message is no-op
     (wrapper.vm as any).deleteMessage('non-existent');
     (wrapper.vm as any).deleteMessage('attendee2', 2);
+    (wrapper.vm as any).deleteMessage('', -1);
+    expect(conference.messages).toHaveLength(1);
+
+    // Legacy message without messageId falls back cleanly to nr >= 0
+    conference.messages.push({ id: 'attendee1', text: 'no-id', nr: 9 });
+    (wrapper.vm as any).deleteMessage(undefined, 9);
     expect(conference.messages).toHaveLength(1);
 
     // Deleting message with negative nr only removes that message, not other nr: -1 messages
@@ -814,6 +820,17 @@ describe('ChatPanel', () => {
     expect(conference.messages).toHaveLength(1);
     (wrapper.vm as any).deleteMessage('missing', -1);
     expect(conference.messages).toHaveLength(1);
+
+    // Deleting a message when multiple messages share nr === 0 deletes only the clicked messageId
+    conference.messages = [
+      { id: 'attendee1', text: 'first', nr: 0, messageId: 'm-first' },
+      { id: 'attendee1', text: 'second', nr: 0, messageId: 'm-second' },
+      { id: 'attendee1', text: 'third', nr: 0, messageId: 'm-third' },
+    ];
+    await nextTick();
+    const zeroBtns = wrapper.findAll('.msgActions .delBtn');
+    await zeroBtns[2]!.trigger('click');
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['m-first', 'm-second']);
 
     wrapper.unmount();
 
@@ -844,6 +861,23 @@ describe('ChatPanel', () => {
     // Moderator deletes attendee2's message
     await modDeleteBtns[0]!.trigger('click');
     expect(conference.messages).toHaveLength(0);
+
+    // Granted moderator (non-host) sends 3 messages, edits #1, deletes #3 -> only #3 removed
+    vi.spyOn(getMediaEngineInstance(), 'sendTextMessage').mockReturnValue(true);
+    features.hostId = 'other-host';
+    features.userGrants = { ...features.userGrants, mod1: { moderator: true } };
+    local.setMyID('mod1');
+    const modTa = modWrapper.find('#chatInput');
+    for (const msg of ['mod-one', 'mod-two', 'mod-three']) {
+      await modTa.setValue(msg);
+      await modWrapper.find('button.send').trigger('click');
+    }
+    await modWrapper.findAll('.msgActions .linkBtn')[0]!.trigger('click');
+    await modWrapper.find('.editTa').setValue('mod-one-edited');
+    await modWrapper.find('.editActions .linkBtn').trigger('click');
+    await nextTick();
+    await modWrapper.findAll('.msgActions .delBtn')[2]!.trigger('click');
+    expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
 
     modWrapper.unmount();
   });

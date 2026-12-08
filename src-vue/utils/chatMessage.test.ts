@@ -7,6 +7,7 @@ import {
   chatAuthorHue,
   chatAuthorStyle,
   createChatMessage,
+  findChatMessage,
   formatEditedAt,
 } from './chatMessage';
 
@@ -55,6 +56,13 @@ describe('chatMessage', () => {
   it('handles idx < 0 branch in applyChatEdit', () => {
     const msg = createChatMessage('u1', 'hello', 1, 'm1');
     const messages = [msg];
+    // Live messages without explicit messageId get unique ids instead of colliding on m--1-*
+    const liveA = createChatMessage('u1', 'a', -1);
+    const liveB = createChatMessage('u1', 'b', -1);
+    expect(liveA.messageId).not.toBe(liveB.messageId);
+    expect(findChatMessage([liveA, liveB], { messageId: '', nr: -1, authorId: 'u1' })).toBeUndefined();
+    expect(findChatMessage([createChatMessage('u1', 'x', 2)], { messageId: '', nr: 2, authorId: 'u1' })?.text).toBe('x');
+
     // Mock messages.indexOf to return -1 to simulate defensive fallback
     Object.defineProperty(messages, 'indexOf', { value: () => -1 });
     expect(applyChatEdit(messages, { messageId: 'm1' }, 'new text', 1000)).toBe(messages);

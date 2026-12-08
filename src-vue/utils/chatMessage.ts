@@ -45,9 +45,9 @@ export function findChatMessage(
   messages: ChatMessage[],
   ref: ChatMessageRef,
 ): ChatMessage | undefined {
-  const byId = messages.find((m) => m.messageId === ref.messageId);
+  const byId = ref.messageId ? messages.find((m) => m.messageId === ref.messageId) : undefined;
   if (byId) return byId;
-  if (ref.nr == null || !ref.authorId) return undefined;
+  if (ref.nr == null || ref.nr < 0 || !ref.authorId) return undefined;
   return messages.find((m) => m.nr === ref.nr && m.id === ref.authorId);
 }
 
@@ -80,6 +80,8 @@ export function applyChatEdit(
   return next;
 }
 
+let fallbackMessageSeq = 0;
+
 export function createChatMessage(
   senderId: string,
   text: string,
@@ -90,7 +92,8 @@ export function createChatMessage(
     id: senderId,
     text,
     nr,
-    messageId: messageId ?? `m-${nr}-${senderId}`,
+    messageId:
+      messageId ?? (nr >= 0 ? `m-${nr}-${senderId}` : `m-live-${++fallbackMessageSeq}-${senderId}`),
     history: [],
   };
 }

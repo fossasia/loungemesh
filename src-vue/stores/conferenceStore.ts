@@ -289,7 +289,7 @@ export const useConferenceStore = defineStore('conference', {
       );
     },
     removeChatMessage(messageId: string, nr?: number) {
-      if (messageId && this.messages.some((m) => m.messageId === messageId)) {
+      if (messageId) {
         this.messages = this.messages.filter((m) => m.messageId !== messageId);
         return;
       }

@@ -139,21 +139,26 @@ function saveEdit(messageId: string) {
   cancelEdit();
 }
 
-function deleteMessage(messageId: string, nr?: number) {
-  const message = conference.messages.find(
-    (m) => m.messageId === messageId || (nr !== undefined && nr >= 0 && m.nr === nr),
-  );
+function deleteMessage(messageId?: string, nr?: number) {
+  const message = messageId
+    ? conference.messages.find((m) => m.messageId === messageId)
+    : nr !== undefined && nr >= 0
+      ? conference.messages.find((m) => m.nr === nr)
+      : undefined;
   if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate)) {
     return;
   }
-  conference.removeChatMessage(message.messageId, message.nr >= 0 ? message.nr : undefined);
+  const targetId = message.messageId || '';
+  const targetNr = !targetId && message.nr >= 0 ? message.nr : undefined;
+  conference.removeChatMessage(targetId, targetNr);
   engine.sendCommand(
     'chat',
     JSON.stringify({
       action: 'delete',
-      messageId,
-      nr: message.nr >= 0 ? message.nr : undefined,
+      messageId: targetId || undefined,
+      nr: targetNr,
       senderId: localUserId.value,
+      email: features.controlEmail(),
     }),
   );
 }
@@ -254,12 +259,13 @@ defineExpose({ open, deleteMessage });
 
 <template>
   <div v-if="features.canUseChat" class="wrap">
-    <MenuCard
-      v-if="open"
-      title="Chat"
-      class="chatCard"
-      :onClose="() => (open = false)"
-    >
+    <Teleport to="body">
+      <MenuCard
+        v-if="open"
+        title="Chat"
+        class="chatCard"
+        :onClose="() => (open = false)"
+      >
       <template #afterTitle>
         <button
           type="button"
@@ -409,7 +415,8 @@ defineExpose({ open, deleteMessage });
           <AppIcon name="send" :size="16" />
         </button>
       </div>
-    </MenuCard>
+      </MenuCard>
+    </Teleport>
 
     <IconButton
       label="Chat"

@@ -242,7 +242,8 @@ export class JitsiAdapter implements MediaService {
         return;
       }
       /* v8 ignore stop */
-      this.emit('messageReceived', String(id), String(text), Number(nr));
+      const parsedNr = typeof nr === 'number' && Number.isFinite(nr) ? nr : -1;
+      this.emit('messageReceived', String(id), String(text), parsedNr);
     });
     conference.on(ev.CONFERENCE_ERROR, () => {
       if (this.joined) return;
@@ -638,7 +639,11 @@ export class JitsiAdapter implements MediaService {
     /* v8 ignore stop */
     if (typeof conference.sendMessage === 'function') {
       try {
-        conference.sendMessage(payload);
+        if (name === 'chat' && !value.startsWith('{"action":"post"')) {
+          conference.sendTextMessage(JSON.stringify(payload));
+        } else {
+          conference.sendMessage(payload);
+        }
         return;
       } catch {
         /* fall back to a one-shot presence command */

@@ -406,6 +406,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         editedAt?: number;
         editorId?: string;
         senderId?: string;
+        email?: string;
       }>(payload);
       if (data?.action === 'post') {
         if (typeof data.text === 'string' && senderId) {
@@ -436,7 +437,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       }
       if (data?.action === 'delete') {
         const caller = senderId || data.senderId;
-        const isMod = isSenderModeratorOrHost(caller, features, conference);
+        const isMod = isSenderModeratorOrHost(caller, features, conference, data.email);
         const msg = findChatMessage(conference.messages, {
           messageId: data.messageId || '',
           nr: data.nr,
@@ -444,7 +445,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         });
         const isOwner = Boolean(caller && msg && msg.id === caller);
         if (isMod || isOwner) {
-          conference.removeChatMessage(data.messageId || '', data.nr);
+          conference.removeChatMessage(msg?.messageId || data.messageId || '', data.nr);
         }
       }
       break;

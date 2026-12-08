@@ -60,17 +60,28 @@ test.describe('Session feature controls', () => {
   test('can open and close side panels (Chat, Notes, Whiteboard, Poll)', async ({ page }) => {
     const footer = page.locator('.footer');
 
-    await expect(page.getByText('Connecting…')).not.toBeVisible({ timeout: 10000 });
     await footer.getByRole('button', { name: 'Chat' }).click();
     await expect(page.getByText('No messages yet.')).toBeVisible();
     await page.locator('#chatInput').fill('Hello world');
-    await page.getByRole('button', { name: 'Send message' }).click();
-    await expect(page.getByText('Hello world')).toBeVisible();
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Send message' }).click();
+      await expect(page.getByText('Hello world')).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
     await page.getByRole('button', { name: 'Edit message' }).click();
     await page.getByRole('textbox', { name: 'Edit message' }).fill('Edited world');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Edited world')).toBeVisible();
-    await expect(page.getByText(/Edited /)).toBeVisible();
+    await expect(page.locator('.chatCard .edited')).toBeVisible();
+    await page.locator('#chatInput').fill('Second msg');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.getByText('Second msg')).toBeVisible();
+    await page.locator('#chatInput').fill('Third msg');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.getByText('Third msg')).toBeVisible();
+    await page.locator('.chatEl', { hasText: 'Third msg' }).getByRole('button', { name: 'Delete message' }).click();
+    await expect(page.getByText('Third msg')).not.toBeVisible();
+    await expect(page.getByText('Edited world')).toBeVisible();
+    await expect(page.getByText('Second msg')).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
     const box = await page.locator('.chatCard').boundingBox();
     expect(box).not.toBeNull();

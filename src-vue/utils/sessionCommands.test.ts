@@ -485,6 +485,42 @@ describe('handleSessionCommand', () => {
       'user3',
     );
     expect(conference.messages).toHaveLength(1);
+
+    // Duplicate or nr-sharing delete removes only the targeted messageId across roles
+    conference.messages = [
+      { id: 'host', text: 'first', nr: 0, messageId: 'uuid-1' },
+      { id: 'user1', text: 'second', nr: 0, messageId: 'uuid-2' },
+      { id: 'user2', text: 'third', nr: 0, messageId: 'uuid-3' },
+    ];
+    features.userGrants = { ...features.userGrants, mod1: { moderator: true } };
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'uuid-3', nr: 0, senderId: 'mod1' }) },
+      'mod1',
+    );
+    // Duplicate delivery with nr: 0 does not wipe first/second
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'uuid-3', nr: 0, senderId: 'mod1' }) },
+      'mod1',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1', 'uuid-2']);
+
+    // Replayed history delete from offline moderator/host JID succeeds via verified email
+    features.moderatorEmails = ['mod-history@example.com'];
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'uuid-2',
+          senderId: 'mod-old-jid',
+          email: 'mod-history@example.com',
+        }),
+      },
+      'mod-old-jid',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1']);
   });
 
   it('handles mod_change command for proposing, approving, and rejecting changes', () => {
