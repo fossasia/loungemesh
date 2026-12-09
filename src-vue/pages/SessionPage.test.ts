@@ -1047,6 +1047,106 @@ describe('SessionPage', () => {
     wrapper.unmount();
     vi.useRealTimers();
   });
+
+  it('shows 15-minute warning banner with remaining time and closes room at 8h / scheduled limit', async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+
+    const local = useLocalStore();
+    const conf = useConferenceStore();
+    const features = useSessionFeaturesStore();
+
+    const stopMediaSpy = vi.spyOn(local, 'stopAllLocalMedia').mockResolvedValue();
+    const leaveConfSpy = vi.spyOn(conf, 'leaveConference');
+
+    const { wrapper, router } = await mountWithApp(SessionPage, {
+      route: '/session/loungemesh',
+      props: { id: 'loungemesh' },
+      global: { stubs: sessionStubs },
+    });
+    const pushSpy = vi.spyOn(router, 'push').mockResolvedValue();
+
+    // More than 15m remaining -> no warning banner
+    features.meetingEnforceLimit = false;
+    features.meetingDeadlineMs = now + 16 * 60 * 1000;
+    await flushPromises();
+    expect(wrapper.find('[data-testid="meeting-limit-banner"]').exists()).toBe(false);
+
+    // Advance 1 minute -> enters 15-minute warning window
+    await vi.advanceTimersByTimeAsync(60 * 1000);
+    await flushPromises();
+    const banner = wrapper.find('[data-testid="meeting-limit-banner"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain('15m 00s');
+
+    // Advance 14m 59s -> 1s left
+    await vi.advanceTimersByTimeAsync(14 * 60 * 1000 + 59 * 1000);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="meeting-limit-banner"]').text()).toContain('1s');
+
+    // Advance final 1s -> closes room for everyone and shows 8-hour limit notice
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(stopMediaSpy).toHaveBeenCalled();
+    expect(leaveConfSpy).toHaveBeenCalled();
+    const endedScreen = wrapper.find('[data-testid="meeting-ended-screen"]');
+    expect(endedScreen.exists()).toBe(true);
+    expect(endedScreen.text()).toContain('8-hour time limit');
+
+    // Return Home routes to /
+    await wrapper.find('[data-testid="btn-limit-home"]').trigger('click');
+    expect(pushSpy).toHaveBeenCalledWith('/');
+
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
+
+  it('closes immediately for enforced scheduled limit when past deadline or on visibility wake', async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    vi.spyOn(local, 'stopAllLocalMedia').mockResolvedValue();
+
+    const { wrapper } = await mountWithApp(SessionPage, {
+      route: '/session/loungemesh',
+      props: { id: 'loungemesh' },
+      global: { stubs: sessionStubs },
+    });
+
+    // Scheduled enforced limit 30s away
+    features.meetingEnforceLimit = true;
+    features.meetingDeadlineMs = now + 30_000;
+    await flushPromises();
+    expect(wrapper.find('[data-testid="meeting-limit-banner"]').exists()).toBe(true);
+
+    // Dismissing the warning hides the banner without stopping auto-close
+    await wrapper.find('[data-testid="meeting-limit-dismiss"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="meeting-limit-banner"]').exists()).toBe(false);
+
+    // Simulate laptop sleep past deadline, then visibilitychange -> visible
+    vi.setSystemTime(now + 60_000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+
+    const endedScreen = wrapper.find('[data-testid="meeting-ended-screen"]');
+    expect(endedScreen.exists()).toBe(true);
+    expect(endedScreen.text()).toContain('scheduled time limit');
+
+    // Double close guard & visibilitychange while ended is a no-op
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
 });
 
 

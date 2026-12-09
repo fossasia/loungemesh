@@ -168,6 +168,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     currentRoomName: '' as string,
     roomBgPersisted: true,
     mediaLocks: {} as Record<string, { mic?: boolean; camera?: boolean }>,
+    meetingEnforceLimit: false,
+    meetingDeadlineMs: null as number | null,
   }),
   getters: {
     canModerate(): boolean {
@@ -847,6 +849,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.meetingExists = false;
       this.configLoaded = false;
       this.lobbyRejected = false;
+      this.meetingEnforceLimit = false;
+      this.meetingDeadlineMs = null;
     },
     setStageMessage(message: string) {
       this.stageMessage = message;
@@ -903,6 +907,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.eventyayFeatures = null;
       this.capabilities = [];
       this.isInvited = false;
+      this.meetingEnforceLimit = false;
+      this.meetingDeadlineMs = null;
       this.clearAllModerationTimers();
     },
     addModerationChange(change: Omit<ModerationChange, 'autoApproveTimer'>, engine?: any) {
@@ -1118,6 +1124,12 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
                 this.stagePromotionEnabled = !!data.config.stagePromotionEnabled;
                 this.notesTemplate = data.config.notesTemplate || '';
                 this.lobbyForm = data.config.lobbyForm === 'details' ? 'details' : 'name';
+                this.meetingEnforceLimit = !!data.config.enforceLimit;
+              }
+              if (data.timing && typeof data.timing.endsAtMs === 'number') {
+                const serverNow = typeof data.timing.serverNowMs === 'number' ? data.timing.serverNowMs : Date.now();
+                this.meetingDeadlineMs = Date.now() + (data.timing.endsAtMs - serverNow);
+                this.meetingEnforceLimit = !!data.timing.enforceLimit;
               }
               if (data.whiteboard) {
                 this.whiteboardStrokes = data.whiteboard.strokes || [];
@@ -1183,6 +1195,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             this.stagePromotionEnabled = !!config.stagePromotionEnabled;
             this.notesTemplate = config.notesTemplate || '';
             this.lobbyForm = config.lobbyForm === 'details' ? 'details' : 'name';
+            this.meetingEnforceLimit = !!config.enforceLimit;
           } else {
             this.meetingExists = false;
           }

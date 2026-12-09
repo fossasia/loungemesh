@@ -1382,4 +1382,61 @@ describe('sessionFeaturesStore', () => {
     features.resetForLeave();
     expect(features.eventyayFeatures).toBeNull();
   });
+
+  it('loads and resets meeting limit timing from /init and fallback /config', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000);
+    setActivePinia(createPinia());
+    const features = useSessionFeaturesStore();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'h1', isInvited: true },
+          config: { lobbyEnabled: false, enforceLimit: true },
+          timing: { serverNowMs: 1_000, endsAtMs: 5_000, enforceLimit: true },
+        }),
+      }),
+    );
+
+    await features.fetchRoomConfigAndRole('room-a');
+    expect(features.meetingEnforceLimit).toBe(true);
+    expect(features.meetingDeadlineMs).toBe(6_000);
+
+    // Omitting serverNowMs anchors to current Date.now()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'h1', isInvited: true },
+          timing: { endsAtMs: 8_000, enforceLimit: false },
+        }),
+      }),
+    );
+    await features.fetchRoomConfigAndRole('room-a');
+    expect(features.meetingDeadlineMs).toBe(8_000);
+    expect(features.meetingEnforceLimit).toBe(false);
+
+    // Fallback /config path populates enforceLimit
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/init')) return { ok: false };
+        if (url.includes('/config/')) return { ok: true, json: async () => ({ enforceLimit: true }) };
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+    features.resetHostForJoin();
+    expect(features.meetingDeadlineMs).toBeNull();
+    await features.fetchRoomConfigAndRole('room-a');
+    expect(features.meetingEnforceLimit).toBe(true);
+
+    features.resetForLeave();
+    expect(features.meetingEnforceLimit).toBe(false);
+    expect(features.meetingDeadlineMs).toBeNull();
+    vi.useRealTimers();
+  });
 });

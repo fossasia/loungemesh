@@ -1,0 +1,93 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mount, flushPromises } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import ScheduleModal, { type ScheduledMeeting } from './ScheduleModal.vue';
+import { useAuthStore } from '@/stores/authStore';
+
+vi.mock('@/components/session/NotesEditor.vue', () => ({
+  default: {
+    name: 'NotesEditor',
+    props: ['modelValue', 'placeholder'],
+    template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
+}));
+
+describe('ScheduleModal', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+  });
+
+  it('offers durations up to 8 hours with Enforce limit off by default', () => {
+    const wrapper = mount(ScheduleModal);
+    const options = wrapper.findAll('#meetDuration option').map((o) => Number(o.element.getAttribute('value') ?? (o.element as HTMLOptionElement).value));
+    expect(options).toContain(15);
+    expect(options).toContain(480);
+    expect(Math.max(...options)).toBe(480);
+
+    const enforceCheckbox = wrapper.find('#meetEnforceLimit').element as HTMLInputElement;
+    expect(enforceCheckbox.checked).toBe(false);
+  });
+
+  it('submits enforceLimit and duration up to 8 hours on create', async () => {
+    const auth = useAuthStore();
+    auth.user = null;
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const wrapper = mount(ScheduleModal);
+    await wrapper.find('#meetTitle').setValue('All-day Workshop');
+    await wrapper.find('#meetDate').setValue('2026-12-10');
+    await wrapper.find('#meetTime').setValue('09:00');
+    await wrapper.find('#meetDuration').setValue('480');
+    await wrapper.find('#meetEnforceLimit').setValue(true);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/meetings',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    );
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(body.enforceLimit).toBe(true);
+    const diffMs = new Date(body.endTime).getTime() - new Date(body.startTime).getTime();
+    expect(diffMs).toBe(8 * 60 * 60 * 1000);
+  });
+
+  it('preserves enforceLimit when editing an existing meeting and rejects > 8h', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const meeting: ScheduledMeeting = {
+      id: 'm-1',
+      title: 'Sync',
+      roomName: 'sync-room',
+      startTime: '2026-12-10T10:00:00.000Z',
+      endTime: '2026-12-10T11:00:00.000Z',
+      enforceLimit: true,
+      recurrence: 'NONE',
+      hostId: 'h-1',
+    };
+
+    const wrapper = mount(ScheduleModal, { props: { meeting } });
+    await flushPromises();
+    expect((wrapper.find('#meetEnforceLimit').element as HTMLInputElement).checked).toBe(true);
+
+    // Force invalid >8h duration via component vm and verify submission is blocked
+    (wrapper.vm as unknown as { duration: number }).duration = 600;
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('cannot exceed 8 hours');
+
+    // Valid edit preserves enforceLimit via PUT
+    (wrapper.vm as unknown as { duration: number }).duration = 60;
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(fetchSpy).toHaveBeenCalledWith('/api/meetings/m-1', expect.objectContaining({ method: 'PUT' }));
+    const putBody = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(putBody.enforceLimit).toBe(true);
+  });
+});
