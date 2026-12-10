@@ -78,7 +78,7 @@ export async function signup(req: Request, res: Response) {
   }
 
   try {
-    const existingUser = await findUserByEmail(normalizedEmail);
+    const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }

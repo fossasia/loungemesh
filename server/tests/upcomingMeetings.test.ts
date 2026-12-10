@@ -13,7 +13,7 @@ process.env.DATABASE_URL =
 const { prisma } = await import('../src/config/db.js');
 const { redisClient } = await import('../src/config/redis.js');
 const { createMeeting, getUpcomingMeetings } = await import('../src/controllers/meetingController.js');
-const { googleCallback, login } = await import('../src/controllers/authController.js');
+const { googleCallback, login, signup } = await import('../src/controllers/authController.js');
 
 let pgAvailable = false;
 try {
@@ -91,6 +91,10 @@ test('getUpcomingMeetings returns scheduled meeting when invitee email differs o
     meeting: {
       findMany: async (args: any) => {
         assert.deepEqual(args.where, { id: { in: ['m-1'] } });
+        assert.equal(args.select.joinPin, undefined);
+        assert.equal(args.select.configs.select.joinPin, undefined);
+        assert.equal(args.select.configs.select.sharedNotes, undefined);
+        assert.equal(args.select.configs.select.userGrants, true);
         return [meeting];
       },
     },
@@ -278,4 +282,32 @@ test('googleCallback resolves by googleId first and preserves exact legacy email
   await googleCallback({ query: { code: 'abc' }, headers: {}, protocol: 'http' } as any, res2 as any);
   assert.match(res2.redirectUrl, /success=google_linked/);
   assert.deepEqual(updatedIds, ['u-upper']);
+});
+
+test('signup preserves raw email during lookup so padded legacy accounts are rejected', async (t) => {
+  const queriedUnique: string[] = [];
+  let createCalled = false;
+
+  stubProp(t, prisma, 'user', {
+    findUnique: async ({ where }: any) => {
+      queriedUnique.push(where.email);
+      if (where.email === ' Alice@Example.com ') {
+        return { id: 'u-padded', email: ' Alice@Example.com ' };
+      }
+      return null;
+    },
+    findFirst: async () => null,
+    create: async () => {
+      createCalled = true;
+      return {};
+    },
+  });
+
+  const res = makeRes();
+  await signup({ body: { email: ' Alice@Example.com ', password: 'secret', displayName: 'Alice' } } as any, res as any);
+
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, { error: 'Email already registered' });
+  assert.deepEqual(queriedUnique, [' Alice@Example.com ']);
+  assert.equal(createCalled, false);
 });

@@ -336,8 +336,29 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
 
         return tx.meeting.findMany({
           where: { id: { in: matched.map((row) => row.id) } },
-          include: {
-            configs: true,
+          select: {
+            id: true,
+            title: true,
+            roomName: true,
+            hostId: true,
+            isScheduled: true,
+            startTime: true,
+            endTime: true,
+            recurrence: true,
+            description: true,
+            guestEmails: true,
+            moderatorEmails: true,
+            googleEventId: true,
+            configs: {
+              select: {
+                lobbyEnabled: true,
+                lobbyForm: true,
+                stagePromotionEnabled: true,
+                allowParticipantRecording: true,
+                notesTemplate: true,
+                userGrants: true,
+              },
+            },
           },
           orderBy: {
             startTime: 'asc',
