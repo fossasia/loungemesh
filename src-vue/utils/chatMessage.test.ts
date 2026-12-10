@@ -12,16 +12,16 @@ import {
 } from './chatMessage';
 
 describe('chatMessage', () => {
-  it('creates and edits messages with history', () => {
+  it('creates and edits messages', () => {
     const msg = createChatMessage('u1', 'hello', 1, 'm1');
     expect(msg.messageId).toBe('m1');
     expect(applyChatEdit([msg], { messageId: 'missing' }, 'x', 1)).toEqual([msg]);
     const bare = { id: 'u1', text: 'hi', nr: 2, messageId: 'm2' };
     const editedBare = applyChatEdit([bare], { messageId: 'm2' }, 'hi2', 2000);
-    expect(editedBare[0].history).toEqual(['hi']);
+    expect(editedBare[0].text).toBe('hi2');
     const edited = applyChatEdit([msg], { messageId: 'm1' }, 'hello again', 1000);
     expect(edited[0].text).toBe('hello again');
-    expect(edited[0].history).toEqual(['hello']);
+    expect(edited[0].editedAt).toBe(1000);
     expect(applyChatEdit(edited, { messageId: 'm1' }, 'hello again', 1000)).toBe(edited);
   });
 

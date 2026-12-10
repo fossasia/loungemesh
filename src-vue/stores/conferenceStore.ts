@@ -39,7 +39,6 @@ export type ChatMessage = {
   nr: number;
   messageId: string;
   editedAt?: number;
-  history?: string[];
 };
 
 export type ConferenceState = {
@@ -54,7 +53,7 @@ export type ConferenceState = {
   error?: string;
   messages: ChatMessage[];
   deletedMessageIds: string[];
-  pendingOwnerDeletes: Record<string, string>;
+  pendingOwnerDeletes: Record<string, string[]>;
 };
 
 /** Conference UI state — media events sync via useMediaEngine. */
@@ -248,10 +247,8 @@ export const useConferenceStore = defineStore('conference', {
       const { messageId: wireId, text: displayText } = decodeChatWireText(text);
       if (wireId) {
         if (this.deletedMessageIds.includes(wireId)) return;
-        if (this.pendingOwnerDeletes[wireId] === id) {
-          const nextPending = { ...this.pendingOwnerDeletes };
-          delete nextPending[wireId];
-          this.pendingOwnerDeletes = nextPending;
+        if (this.pendingOwnerDeletes[wireId]?.includes(id)) {
+          delete this.pendingOwnerDeletes[wireId];
           this.deletedMessageIds = [...this.deletedMessageIds, wireId];
           return;
         }
@@ -309,18 +306,17 @@ export const useConferenceStore = defineStore('conference', {
     },
     recordPendingOwnerDelete(messageId: string, authorId: string) {
       if (!messageId || !authorId) return;
-      this.pendingOwnerDeletes = { ...this.pendingOwnerDeletes, [messageId]: authorId };
+      const senders = this.pendingOwnerDeletes[messageId] ?? [];
+      if (!senders.includes(authorId)) {
+        this.pendingOwnerDeletes[messageId] = [...senders, authorId];
+      }
     },
     removeChatMessage(messageId: string, nr?: number) {
       if (messageId) {
         if (!this.deletedMessageIds.includes(messageId)) {
           this.deletedMessageIds = [...this.deletedMessageIds, messageId];
         }
-        if (this.pendingOwnerDeletes[messageId]) {
-          const nextPending = { ...this.pendingOwnerDeletes };
-          delete nextPending[messageId];
-          this.pendingOwnerDeletes = nextPending;
-        }
+        delete this.pendingOwnerDeletes[messageId];
         this.messages = this.messages.filter((m) => m.messageId !== messageId);
         return;
       }

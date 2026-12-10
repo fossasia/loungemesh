@@ -223,7 +223,6 @@ describe('conferenceStore', () => {
       text: 'hi',
       nr: -1,
       messageId: 'm-local',
-      history: [],
     });
     store.ingestChatMessage('me', 'hi', 42);
     expect(store.messages[0]).toMatchObject({ id: 'me', text: 'hi', nr: 42 });
@@ -231,7 +230,6 @@ describe('conferenceStore', () => {
     expect(store.messages).toHaveLength(1);
     store.editChatMessage(store.messages[0].messageId, 'edited', 99);
     expect(store.messages[0].text).toBe('edited');
-    expect(store.messages[0].history).toEqual(['hi']);
     store.ingestChatMessage('other', 'yo', 43);
     expect(store.messages).toHaveLength(2);
   });
@@ -253,7 +251,6 @@ describe('conferenceStore', () => {
       text: 'queued',
       nr: -5,
       messageId: 'local-wire',
-      history: [],
     });
     store.ingestChatMessage('me', encodeChatWireText('local-wire', 'queued'), 11);
     expect(store.messages).toHaveLength(2);
@@ -285,6 +282,20 @@ describe('conferenceStore', () => {
     store.recordPendingOwnerDelete('pend-1', 'peer');
     store.removeChatMessage('pend-1');
     expect(store.pendingOwnerDeletes['pend-1']).toBeUndefined();
+
+    // Multiple pending deletes for the same messageId preserve all senders across arrival order
+    store.recordPendingOwnerDelete('pend-multi', 'author-a');
+    store.recordPendingOwnerDelete('pend-multi', 'other-b');
+    store.recordPendingOwnerDelete('pend-multi', 'author-a');
+    expect(store.pendingOwnerDeletes['pend-multi']).toEqual(['author-a', 'other-b']);
+    store.ingestChatMessage('author-a', encodeChatWireText('pend-multi', 'deleted post'), 30);
+    expect(store.messages.some((m) => m.messageId === 'pend-multi')).toBe(false);
+    expect(store.pendingOwnerDeletes['pend-multi']).toBeUndefined();
+
+    // Delayed post from a different author is not blocked by another participant's pending delete
+    store.recordPendingOwnerDelete('pend-other', 'other-b');
+    store.ingestChatMessage('author-c', encodeChatWireText('pend-other', 'valid post'), 31);
+    expect(store.messages.some((m) => m.messageId === 'pend-other')).toBe(true);
     expect(legacy.messageId).toBe('shared-id');
   });
 
@@ -294,7 +305,7 @@ describe('conferenceStore', () => {
     store.isJoined = true;
     store.messages = [{ id: 'u5', text: 'hi', nr: 1 }];
     store.deletedMessageIds = ['d1'];
-    store.pendingOwnerDeletes = { p1: 'u5' };
+    store.pendingOwnerDeletes = { p1: ['u5'] };
     store.leaveConference();
     expect(store.isJoined).toBe(false);
     expect(store.users).toEqual({});

@@ -309,7 +309,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand('chat', { value: 'not-json' });
     handleSessionCommand('chat', { value: JSON.stringify({ action: 'noop' }) });
@@ -324,7 +323,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand(
       'chat',
@@ -350,7 +348,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 9,
       messageId: 'm-9-u1',
-      history: [],
     });
     handleSessionCommand(
       'chat',
@@ -376,7 +373,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand(
       'chat',

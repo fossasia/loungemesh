@@ -393,7 +393,7 @@ describe('ChatPanel', () => {
     wrapper.unmount();
   });
 
-  it('edits messages, shows edited label, and reveals history for hosts', async () => {
+  it('edits messages and shows edited label', async () => {
     const conference = useConferenceStore();
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
@@ -402,7 +402,7 @@ describe('ChatPanel', () => {
     conference.conferenceObject = {} as never;
     conference.isJoined = true;
     conference.messages = [
-      { ...chatMsg('me', 'original', 1), history: ['older version'] },
+      chatMsg('me', 'original', 1),
       chatMsg('bob', 'from bob', 2),
     ];
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
@@ -412,15 +412,15 @@ describe('ChatPanel', () => {
     const editBtn = wrapper.findAll('.linkBtn.subtle').find((b) => b.text() === 'Edit');
     expect(editBtn).toBeTruthy();
     await editBtn!.trigger('click');
-    const editTa = wrapper.find('.editTa');
-    await editTa.setValue('updated text');
+    await wrapper.find('.editTa').setValue('updated text');
     await wrapper.find('.linkBtn').trigger('click');
     expect(conference.messages[0].text).toBe('updated text');
     expect(conference.messages[0].editedAt).toBeTruthy();
     expect(cmdSpy).toHaveBeenCalledWith('chat', expect.stringContaining('"action":"edit"'));
     expect(wrapper.text()).toContain('Edited');
-    await wrapper.find('.linkBtn.subtle').trigger('click');
-    expect(wrapper.find('.historyList').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('previous versions');
+    await editBtn!.trigger('click');
+    const editTa = wrapper.find('.editTa');
     await editTa.setValue('keyboard save');
     editTa.element.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
@@ -851,24 +851,20 @@ describe('ChatPanel', () => {
     features.setHost('host1');
     features.panel = '';
     conference.messages = [
-      { ...chatMsg('attendee2', 'their message', 2), editedAt: 1000, history: ['before edit'] },
+      { ...chatMsg('attendee2', 'their message', 2), editedAt: 1000 },
     ];
 
     const { wrapper: modWrapper } = await mountWithApp(ChatPanel);
     await modWrapper.find('button.ibtn').trigger('click');
 
-    // Moderator/host sees Delete and can open previous versions on other's message,
-    // but NOT Edit (only original owner can edit!)
+    // Moderator/host sees Delete on other's message,
+    // but NOT Edit (only original owner can edit!) or previous versions
     const modDeleteBtns = modWrapper.findAll('.msgActions .delBtn');
     expect(modDeleteBtns).toHaveLength(1);
 
     const modEditBtns = modWrapper.findAll('.msgActions .linkBtn');
     expect(modEditBtns).toHaveLength(0); // Moderator CANNOT edit other's message!
-
-    const historyToggle = modWrapper.find('.historyBlock .linkBtn');
-    expect(historyToggle.exists()).toBe(true);
-    await historyToggle.trigger('click');
-    expect(modWrapper.find('.historyList').text()).toContain('before edit');
+    expect(modWrapper.text()).not.toContain('previous versions');
 
     // Moderator deletes attendee2's message
     await modDeleteBtns[0]!.trigger('click');
@@ -898,16 +894,6 @@ describe('ChatPanel', () => {
     await modWrapper.findAll('.msgActions .delBtn')[0]!.trigger('click');
     expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
     expect(modWrapper.find('.chatErr').text()).toContain('Waiting to connect');
-
-    // Non-host moderator can also open previous versions on another user's edited message
-    conference.messages = [
-      { ...chatMsg('attendee2', 'edited by attendee', 5), editedAt: 2000, history: ['original'] },
-    ];
-    await nextTick();
-    const modHistoryBtn = modWrapper.find('.historyBlock .linkBtn');
-    expect(modHistoryBtn.exists()).toBe(true);
-    await modHistoryBtn.trigger('click');
-    expect(modWrapper.find('.historyList').text()).toContain('original');
 
     modWrapper.unmount();
   });

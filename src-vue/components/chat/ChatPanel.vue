@@ -50,7 +50,6 @@ const inputEl = ref<HTMLTextAreaElement | null>(null);
 const chatError = ref('');
 const editingId = ref<string | null>(null);
 const editDraft = ref('');
-const historyOpen = ref<Record<string, boolean>>({});
 const chatSoundOn = ref(isChatNotificationSoundEnabled());
 const emojiPickerOpen = ref(false);
 onUnmounted(bindKeyboardInset(document.documentElement));
@@ -177,10 +176,6 @@ function onEditKeydown(e: KeyboardEvent, messageId: string) {
     e.preventDefault();
     saveEdit(messageId);
   }
-}
-
-function toggleHistory(messageId: string) {
-  historyOpen.value[messageId] = !historyOpen.value[messageId];
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -325,21 +320,6 @@ defineExpose({ open, deleteMessage });
                   <span v-else>{{ seg.text }}</span>
                 </template>
               </span>
-              <div
-                v-if="features.canModerate && message.history?.length"
-                class="historyBlock"
-              >
-                <button
-                  type="button"
-                  class="linkBtn subtle"
-                  @click="toggleHistory(message.messageId)"
-                >
-                  {{ historyOpen[message.messageId] ? 'Hide' : 'Show' }} previous versions
-                </button>
-                <ul v-if="historyOpen[message.messageId]" class="historyList">
-                  <li v-for="(prev, idx) in message.history" :key="idx">{{ prev }}</li>
-                </ul>
-              </div>
               <div
                 v-if="
                   message.editedAt ||
@@ -552,20 +532,6 @@ defineExpose({ open, deleteMessage });
   font-size: 0.7rem;
   color: var(--color-mono40);
   font-style: italic;
-}
-.historyBlock {
-  margin-top: 3px;
-  padding-top: 3px;
-  border-top: 1px solid var(--line-light);
-}
-.historyList {
-  margin: 4px 0 0;
-  padding-left: 1rem;
-  max-height: 120px;
-  overflow-y: auto;
-  font-size: 0.78rem;
-  color: var(--color-mono30);
-  overflow-wrap: break-word;
 }
 .msgActions {
   display: inline-flex;

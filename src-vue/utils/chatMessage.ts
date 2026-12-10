@@ -74,9 +74,8 @@ export function applyChatEdit(
   const idx = messages.indexOf(current);
   if (idx < 0) return messages;
   if (current.text === text) return messages;
-  const history = [...(current.history ?? []), current.text];
   const next = [...messages];
-  next[idx] = { ...current, text, editedAt, history };
+  next[idx] = { ...current, text, editedAt };
   return next;
 }
 
@@ -112,6 +111,5 @@ export function createChatMessage(
       (nr >= 0
         ? `m-${nr}-${senderId}-${hashMessageText(text)}`
         : `m-live-${++fallbackMessageSeq}-${senderId}`),
-    history: [],
   };
 }
