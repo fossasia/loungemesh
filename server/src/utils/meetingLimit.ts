@@ -97,6 +97,6 @@ export function computeRoomEndsAtMs(
   const liveCapMs = liveStartedAtMs + MAX_MEETING_DURATION_MS;
   if (!meeting?.isScheduled || !meeting.startTime || !meeting.endTime) return liveCapMs;
   const { occStartMs, occEndMs } = resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs);
-  const hardCapMs = occStartMs + MAX_MEETING_DURATION_MS;
+  const hardCapMs = Math.min(liveCapMs, occStartMs + MAX_MEETING_DURATION_MS);
   return meeting.enforceLimit ? Math.min(hardCapMs, occEndMs) : hardCapMs;
 }
