@@ -1109,6 +1109,8 @@ describe('SessionPage', () => {
 
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
     vi.spyOn(local, 'stopAllLocalMedia').mockResolvedValue();
 
     const { wrapper } = await mountWithApp(SessionPage, {
@@ -1144,8 +1146,87 @@ describe('SessionPage', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();
 
+    // Navigating to a new session ID resets the ended screen
+    await wrapper.setProps({ id: 'next-room' });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="meeting-ended-screen"]').exists()).toBe(false);
+
+    // Periodic timing refresh interval fires when active
+    const refreshSpy = vi.spyOn(features, 'refreshMeetingTiming').mockResolvedValue();
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(refreshSpy).toHaveBeenCalledWith('next-room');
+
     wrapper.unmount();
     vi.useRealTimers();
+  });
+
+  it('keeps recording download available on the meeting-ended screen', async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+
+    const savedRecorder = (globalThis as { MediaRecorder?: unknown }).MediaRecorder;
+    const savedAudioContext = (globalThis as { AudioContext?: unknown }).AudioContext;
+    const savedCapture = HTMLCanvasElement.prototype.captureStream;
+    const savedCtx = HTMLCanvasElement.prototype.getContext;
+    (globalThis as { AudioContext?: unknown }).AudioContext = class MockAudioContext {
+      createMediaStreamDestination() { return { stream: { getAudioTracks: () => [] } }; }
+      createMediaStreamSource() { return { connect: () => {} }; }
+      close() { return Promise.resolve(); }
+    } as never;
+    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = class MockRecorder {
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      state = 'inactive';
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['rec'], { type: 'video/mp4' }) });
+        this.onstop?.();
+      }
+    } as never;
+    HTMLCanvasElement.prototype.captureStream = function () {
+      return { getTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream;
+    } as never;
+    HTMLCanvasElement.prototype.getContext = function () {
+      return { fillRect: () => {}, drawImage: () => {}, fillText: () => {} } as unknown as CanvasRenderingContext2D;
+    } as never;
+
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
+    vi.spyOn(local, 'stopAllLocalMedia').mockResolvedValue();
+
+    const { wrapper } = await mountWithApp(SessionPage, {
+      route: '/session/loungemesh',
+      props: { id: 'loungemesh' },
+      global: { stubs: sessionStubs },
+    });
+
+    await wrapper.find('.btn-leave-call').trigger('click');
+    await flushPromises();
+    const leaveDialog = wrapper.findComponent({ name: 'LeaveDialog' });
+    leaveDialog.vm.$emit('toggle-recording', '720p');
+    leaveDialog.vm.$emit('cancel');
+    await flushPromises();
+
+    features.meetingDeadlineMs = now + 1000;
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+
+    const downloadBtn = wrapper.find('[data-testid="btn-limit-download-recording"]');
+    expect(downloadBtn.exists()).toBe(true);
+    await downloadBtn.trigger('click');
+    await flushPromises();
+
+    wrapper.unmount();
+    vi.useRealTimers();
+    (globalThis as { MediaRecorder?: unknown }).MediaRecorder = savedRecorder;
+    (globalThis as { AudioContext?: unknown }).AudioContext = savedAudioContext;
+    if (savedCapture) HTMLCanvasElement.prototype.captureStream = savedCapture;
+    else delete (HTMLCanvasElement.prototype as { captureStream?: unknown }).captureStream;
+    HTMLCanvasElement.prototype.getContext = savedCtx;
   });
 });
 

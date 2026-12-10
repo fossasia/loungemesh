@@ -1,10 +1,19 @@
 export const MAX_MEETING_DURATION_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const EARLY_JOIN_WINDOW_MS = 30 * 60 * 1000;
 
 /** Parse an optional date input; returns undefined when invalid. */
 export function parseOptionalDate(value: unknown): Date | null | undefined {
   if (value === undefined || value === null || value === '') return null;
-  const d = value instanceof Date ? new Date(value.getTime()) : new Date(String(value));
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : new Date(value.getTime());
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return undefined;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  }
+  const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
@@ -19,22 +28,23 @@ export function validateMeetingWindow(start: Date | null, end: Date | null, isSc
   return null;
 }
 
-function stepRecurrenceUtc(baseMs: number, kind: string, count: number): number {
-  if (count <= 0) return baseMs;
+function occurrenceAtStepUtc(baseMs: number, kind: string, step: number): number | null {
+  if (step <= 0) return baseMs;
   const d = new Date(baseMs);
   if (kind === 'DAILY') {
-    d.setUTCDate(d.getUTCDate() + count);
+    d.setUTCDate(d.getUTCDate() + step);
     return d.getTime();
   }
   if (kind === 'WEEKLY') {
-    d.setUTCDate(d.getUTCDate() + count * 7);
+    d.setUTCDate(d.getUTCDate() + step * 7);
     return d.getTime();
   }
   const origDay = d.getUTCDate();
   d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + (kind === 'YEARLY' ? count * 12 : count));
+  d.setUTCMonth(d.getUTCMonth() + (kind === 'YEARLY' ? step * 12 : step));
   const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(origDay, lastDay));
+  if (origDay > lastDay) return null;
+  d.setUTCDate(origDay);
   return d.getTime();
 }
 
@@ -52,21 +62,28 @@ export function resolveOccurrenceWindow(
     return { occStartMs: baseMs, occEndMs: baseMs + durationMs };
   }
 
-  const cutoffMs = nowMs - MAX_MEETING_DURATION_MS;
-  let step = 0;
-  if (cutoffMs > baseMs) {
-    const b = new Date(baseMs);
-    const c = new Date(cutoffMs);
-    if (kind === 'DAILY') step = Math.floor((cutoffMs - baseMs) / DAY_MS) - 1;
-    else if (kind === 'WEEKLY') step = Math.floor((cutoffMs - baseMs) / (7 * DAY_MS)) - 1;
-    else if (kind === 'MONTHLY') step = (c.getUTCFullYear() - b.getUTCFullYear()) * 12 + (c.getUTCMonth() - b.getUTCMonth()) - 1;
-    else step = c.getUTCFullYear() - b.getUTCFullYear() - 1;
-    step = Math.max(0, step);
+  const admissionNowMs = nowMs + EARLY_JOIN_WINDOW_MS;
+  if (admissionNowMs < baseMs) {
+    return { occStartMs: baseMs, occEndMs: baseMs + durationMs };
   }
 
-  let occStartMs = stepRecurrenceUtc(baseMs, kind, step);
-  while (occStartMs + MAX_MEETING_DURATION_MS <= nowMs) {
-    occStartMs = stepRecurrenceUtc(baseMs, kind, ++step);
+  let step = 0;
+  const b = new Date(baseMs);
+  const c = new Date(admissionNowMs);
+  if (kind === 'DAILY') step = Math.floor((admissionNowMs - baseMs) / DAY_MS) - 1;
+  else if (kind === 'WEEKLY') step = Math.floor((admissionNowMs - baseMs) / (7 * DAY_MS)) - 1;
+  else if (kind === 'MONTHLY') step = (c.getUTCFullYear() - b.getUTCFullYear()) * 12 + (c.getUTCMonth() - b.getUTCMonth()) - 2;
+  else step = c.getUTCFullYear() - b.getUTCFullYear() - 2;
+  step = Math.max(0, step);
+
+  let occStartMs = baseMs;
+  while (true) {
+    const candidate = occurrenceAtStepUtc(baseMs, kind, step);
+    if (candidate !== null) {
+      if (candidate > admissionNowMs) break;
+      occStartMs = candidate;
+    }
+    step++;
   }
   return { occStartMs, occEndMs: occStartMs + durationMs };
 }
@@ -80,6 +97,6 @@ export function computeRoomEndsAtMs(
   const liveCapMs = liveStartedAtMs + MAX_MEETING_DURATION_MS;
   if (!meeting?.isScheduled || !meeting.startTime || !meeting.endTime) return liveCapMs;
   const { occStartMs, occEndMs } = resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs);
-  const hardCapMs = Math.min(liveCapMs, occStartMs + MAX_MEETING_DURATION_MS);
+  const hardCapMs = occStartMs + MAX_MEETING_DURATION_MS;
   return meeting.enforceLimit ? Math.min(hardCapMs, occEndMs) : hardCapMs;
 }

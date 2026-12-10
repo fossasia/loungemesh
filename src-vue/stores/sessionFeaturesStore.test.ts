@@ -1420,12 +1420,13 @@ describe('sessionFeaturesStore', () => {
     expect(features.meetingDeadlineMs).toBe(8_000);
     expect(features.meetingEnforceLimit).toBe(false);
 
-    // Fallback /config path populates enforceLimit
+    // Fallback /config + /timing path populates enforceLimit and meetingDeadlineMs
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(async (url: string) => {
         if (url.includes('/init')) return { ok: false };
         if (url.includes('/config/')) return { ok: true, json: async () => ({ enforceLimit: true }) };
+        if (url.includes('/timing')) return { ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: 9_000, enforceLimit: true }) };
         return { ok: true, json: async () => ({}) };
       }),
     );
@@ -1433,6 +1434,104 @@ describe('sessionFeaturesStore', () => {
     expect(features.meetingDeadlineMs).toBeNull();
     await features.fetchRoomConfigAndRole('room-a');
     expect(features.meetingEnforceLimit).toBe(true);
+    expect(features.meetingDeadlineMs).toBe(10_000);
+
+    // Fallback when /timing fails leaves meetingDeadlineMs null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/init')) return { ok: false };
+        if (url.includes('/config/')) return { ok: true, json: async () => ({ enforceLimit: true }) };
+        if (url.includes('/timing')) return Promise.reject(new Error('network'));
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+    features.resetHostForJoin();
+    await features.fetchRoomConfigAndRole('room-a');
+    expect(features.meetingDeadlineMs).toBeNull();
+
+    // refreshMeetingTiming updates deadline for matching room and ignores mismatches / errors
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ serverNowMs: 1_000, endsAtMs: 12_000, enforceLimit: true }),
+      }),
+    );
+    await features.refreshMeetingTiming('room-a');
+    expect(features.meetingDeadlineMs).toBe(13_000);
+    await features.refreshMeetingTiming('other-room');
+    expect(features.meetingDeadlineMs).toBe(13_000);
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await features.refreshMeetingTiming('room-a');
+    expect(features.meetingDeadlineMs).toBe(13_000);
+
+    features.currentRoomName = '';
+    await features.refreshMeetingTiming();
+
+    // Stale room response during /init is ignored
+    let resolveStaleInit!: (value: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/room-old/init')) {
+          return new Promise((resolve) => {
+            resolveStaleInit = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false });
+      }),
+    );
+    const oldPromise = features.fetchRoomConfigAndRole('room-old');
+    features.currentRoomName = 'room-new';
+    resolveStaleInit({
+      ok: true,
+      json: async () => ({
+        role: { role: 'host', hostId: 'h1', isInvited: true },
+        timing: { serverNowMs: 1_000, endsAtMs: 99_000, enforceLimit: true },
+      }),
+    });
+    await oldPromise;
+    expect(features.meetingDeadlineMs).toBe(13_000);
+
+    // Stale room response after json() and in fallback path is also ignored
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => {
+          features.currentRoomName = 'room-newer';
+          return {
+            role: { role: 'host', hostId: 'h1', isInvited: true },
+            timing: { serverNowMs: 1_000, endsAtMs: 77_000, enforceLimit: true },
+          };
+        },
+      }),
+    );
+    await features.fetchRoomConfigAndRole('room-mid');
+    expect(features.meetingDeadlineMs).toBe(13_000);
+
+    let resolveFallback!: (value: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/init')) return Promise.resolve({ ok: false });
+        if (url.includes('/timing')) {
+          return new Promise((resolve) => {
+            resolveFallback = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false });
+      }),
+    );
+    const fallbackPromise = features.fetchRoomConfigAndRole('room-fb');
+    await Promise.resolve();
+    await Promise.resolve();
+    features.currentRoomName = 'room-other';
+    resolveFallback({ ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: 55_000, enforceLimit: true }) });
+    await fallbackPromise;
+    expect(features.meetingDeadlineMs).toBe(13_000);
 
     features.resetForLeave();
     expect(features.meetingEnforceLimit).toBe(false);

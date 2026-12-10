@@ -90,4 +90,32 @@ describe('ScheduleModal', () => {
     const putBody = JSON.parse(fetchSpy.mock.calls[0][1].body);
     expect(putBody.enforceLimit).toBe(true);
   });
+
+  it('includes a custom duration option when editing a non-standard saved duration', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const meeting: ScheduledMeeting = {
+      id: 'm-2',
+      title: 'Custom Sync',
+      roomName: 'custom-sync',
+      startTime: '2026-12-10T10:00:00.000Z',
+      endTime: '2026-12-10T10:37:00.000Z',
+      enforceLimit: true,
+      recurrence: 'NONE',
+      hostId: 'h-1',
+    };
+
+    const wrapper = mount(ScheduleModal, { props: { meeting } });
+    await flushPromises();
+
+    const options = wrapper.findAll('#meetDuration option').map((o) => o.attributes('value'));
+    expect(options).toContain('37');
+    expect((wrapper.find('#meetDuration').element as HTMLSelectElement).value).toBe('37');
+
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    const putBody = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(new Date(putBody.endTime).getTime() - new Date(putBody.startTime).getTime()).toBe(37 * 60 * 1000);
+  });
 });

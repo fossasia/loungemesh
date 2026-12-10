@@ -101,34 +101,52 @@ function sanitizeMeetingConfig(configs: any, enforceLimit?: boolean) {
   };
 }
 
+// ponytail: in-memory fallback when Redis is down (single-process only; swap for Redis cluster if multi-instance).
+const liveStartFallback = new Map<string, { value: number; expiresAtMs: number }>();
+
 async function getOrInitLiveStartMs(
   roomName: string,
   nowMs: number,
   occStartMs: number | null,
+  meetingId?: string | null,
 ): Promise<number> {
-  const key = occStartMs !== null
-    ? `meeting:state:${roomName}:liveStart:${occStartMs}`
-    : `meeting:state:${roomName}:liveStart`;
+  if (occStartMs !== null && nowMs < occStartMs) return occStartMs;
+
+  const scope = meetingId ? `${roomName}:${meetingId}` : roomName;
+  const key = occStartMs !== null ? `meeting:state:${scope}:liveStart:${occStartMs}` : `meeting:state:${scope}:liveStart`;
 
   try {
     await redisClient.set(key, String(nowMs), { NX: true, EX: 86400 });
-    const raw = await redisClient.get(key);
-    const parsed = raw ? Number(raw) : NaN;
+    const parsed = Number(await redisClient.get(key));
     if (Number.isFinite(parsed) && parsed > 0) {
-      if (
-        occStartMs !== null &&
-        parsed + MAX_MEETING_DURATION_MS <= occStartMs &&
-        nowMs + MAX_MEETING_DURATION_MS > occStartMs
-      ) {
-        await redisClient.setEx(key, 86400, String(nowMs));
-        return nowMs;
-      }
+      liveStartFallback.set(key, { value: parsed, expiresAtMs: nowMs + 86400_000 });
       return parsed;
     }
   } catch (err) {
     console.error('Live start timestamp Redis error:', err);
   }
+  const cached = liveStartFallback.get(key);
+  if (cached && cached.expiresAtMs > nowMs) return cached.value;
+  liveStartFallback.set(key, { value: nowMs, expiresAtMs: nowMs + 86400_000 });
   return nowMs;
+}
+
+async function computeMeetingTiming(
+  meeting: { id: string; isScheduled: boolean; startTime: Date | null; endTime: Date | null; recurrence: string | null; enforceLimit: boolean } | null,
+  roomName: string,
+  nowMs: number,
+): Promise<{ serverNowMs: number; endsAtMs: number; enforceLimit: boolean }> {
+  const occStartMs =
+    meeting?.isScheduled && meeting.startTime && meeting.endTime
+      ? resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs).occStartMs
+      : null;
+  const liveStartedAtMs = await getOrInitLiveStartMs(roomName, nowMs, occStartMs, meeting?.id);
+  const endsAtMs = computeRoomEndsAtMs(meeting, liveStartedAtMs, nowMs);
+  return {
+    serverNowMs: nowMs,
+    endsAtMs,
+    enforceLimit: !!meeting?.enforceLimit,
+  };
 }
 
 // Helper: Sync Event to Google Calendar (Create or Update)
@@ -456,7 +474,7 @@ export async function updateMeeting(req: Request, res: Response) {
 
     const nextEnforceLimit = enforceLimit !== undefined
       ? (meeting.isScheduled ? Boolean(enforceLimit) : false)
-      : meeting.enforceLimit;
+      : undefined;
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? attendeeInput : meeting.guestEmails;
@@ -599,8 +617,8 @@ export async function cancelMeeting(req: Request, res: Response) {
       await deleteGoogleCalendarEvent(meeting.hostId, meeting.googleEventId, req);
     }
 
-    // Clear configs cache
-    await redisClient.del(`meeting:config:${meeting.roomName}`);
+    // Clear configs cache (liveStart keys are scoped by meeting.id so they cannot collide)
+    await redisClient.del([`meeting:config:${meeting.roomName}`, `meeting:state:${meeting.roomName}:liveStart`]);
 
     // Delete from database
     await prisma.meeting.delete({
@@ -836,7 +854,7 @@ export async function updateMeetingConfig(req: Request, res: Response) {
     });
 
     // Sync Redis cache
-    const publicConfig = sanitizeMeetingConfig(updatedConfig);
+    const publicConfig = sanitizeMeetingConfig(updatedConfig, meeting.enforceLimit);
     const cacheKey = `meeting:config:${roomName}`;
     await redisClient.set(cacheKey, JSON.stringify(publicConfig));
 
@@ -1537,12 +1555,7 @@ export async function getRoomInitialState(req: Request, res: Response) {
     const config = sanitizeMeetingConfig(meeting?.configs, meeting?.enforceLimit);
 
     const nowMs = Date.now();
-    const occStartMs =
-      meeting?.isScheduled && meeting.startTime && meeting.endTime
-        ? resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs).occStartMs
-        : null;
-    const liveStartedAtMs = await getOrInitLiveStartMs(roomName, nowMs, occStartMs);
-    const endsAtMs = computeRoomEndsAtMs(meeting, liveStartedAtMs, nowMs);
+    const timing = await computeMeetingTiming(meeting, roomName, nowMs);
     const strokes = rawWb ? JSON.parse(rawWb) : [];
     let notes = rawNotes;
     if (notes === null) {
@@ -1592,14 +1605,22 @@ export async function getRoomInitialState(req: Request, res: Response) {
       access,
       poll: { poll },
       background: { gridBackgroundUrl },
-      timing: {
-        serverNowMs: nowMs,
-        endsAtMs,
-        enforceLimit: !!meeting?.enforceLimit,
-      },
+      timing,
     });
   } catch (err) {
     console.error('getRoomInitialState error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
+export async function getRoomTiming(req: Request, res: Response) {
+  const roomName = req.params.roomName as string;
+  try {
+    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
+    const timing = await computeMeetingTiming(meeting, roomName, Date.now());
+    return res.json(timing);
+  } catch (err) {
+    console.error('getRoomTiming error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 }

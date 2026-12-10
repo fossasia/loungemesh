@@ -249,9 +249,24 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => props.id,
+  () => {
+    clearTimeout(limitTimer);
+    limitTimer = undefined;
+    meetingEndedByLimit.value = false;
+    meetingEndedMessage.value = '';
+    meetingLimitWarningMs.value = null;
+    limitWarningDismissed.value = false;
+  },
+);
+
 function onVisibilityChange() {
   if (document.visibilityState === 'visible') {
     evaluateMeetingLimit();
+    if (!meetingEndedByLimit.value) {
+      void features.refreshMeetingTiming(props.id);
+    }
   }
 }
 
@@ -288,9 +303,15 @@ watch(
 );
 
 let handReminderInterval: any;
+let timingRefreshInterval: ReturnType<typeof setInterval> | undefined;
 
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange);
+  timingRefreshInterval = setInterval(() => {
+    if (!meetingEndedByLimit.value) {
+      void features.refreshMeetingTiming(props.id);
+    }
+  }, 5 * 60 * 1000);
   handReminderInterval = setInterval(() => {
     const hasRemoteHand = Object.values(conf.users).some(u => 
       u.properties?.handRaised === true || u.properties?.handRaised === 'true'
@@ -305,6 +326,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
   clearTimeout(limitTimer);
   limitTimer = undefined;
+  if (timingRefreshInterval) {
+    clearInterval(timingRefreshInterval);
+  }
   if (stageInviteInterval) {
     clearInterval(stageInviteInterval);
   }
@@ -324,6 +348,15 @@ onBeforeUnmount(() => {
     tone="warning"
     data-testid="meeting-ended-screen"
   >
+    <button
+      v-if="recording.hasRecording.value"
+      type="button"
+      class="btnLimitDownload"
+      data-testid="btn-limit-download-recording"
+      @click="recording.downloadRecording"
+    >
+      Download Recording
+    </button>
     <button
       type="button"
       class="btnLimitHome"
@@ -694,6 +727,18 @@ onBeforeUnmount(() => {
 
 .meetingLimitClose:hover {
   opacity: 1;
+}
+
+.btnLimitDownload {
+  width: 100%;
+  background: var(--bg-tertiary, #2d3139);
+  color: var(--text-primary, #f4f4f5);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+  padding: 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 10px;
 }
 
 .btnLimitHome {

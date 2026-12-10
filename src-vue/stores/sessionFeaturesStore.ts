@@ -1096,6 +1096,26 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
       }
     },
+    applyMeetingTiming(timing: { serverNowMs?: unknown; endsAtMs?: unknown; enforceLimit?: unknown } | null | undefined) {
+      if (timing && typeof timing.endsAtMs === 'number') {
+        const serverNow = typeof timing.serverNowMs === 'number' ? timing.serverNowMs : Date.now();
+        this.meetingDeadlineMs = Date.now() + (timing.endsAtMs - serverNow);
+        this.meetingEnforceLimit = !!timing.enforceLimit;
+      }
+    },
+    async refreshMeetingTiming(roomName?: string) {
+      const targetRoom = roomName || this.currentRoomName;
+      if (!targetRoom) return;
+      try {
+        const res = await fetch(`/api/meetings/state/${targetRoom}/timing`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (this.currentRoomName !== targetRoom) return;
+        this.applyMeetingTiming(data);
+      } catch {
+        /* Keep existing deadline if refresh fails */
+      }
+    },
     async fetchRoomConfigAndRole(roomName: string, engine?: any) {
       this.currentRoomName = roomName;
       this.isFetchingConfig = true;
@@ -1103,8 +1123,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         let initialized = false;
         try {
           const initRes = await fetch(`/api/meetings/state/${roomName}/init`);
+          if (this.currentRoomName !== roomName) return;
           if (initRes.ok) {
             const data = await initRes.json();
+            if (this.currentRoomName !== roomName) return;
             if (data && data.role) {
               if (!this.eventyayMeet) {
                 this.isVerifiedHost = data.role.role === 'host';
@@ -1126,11 +1148,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
                 this.lobbyForm = data.config.lobbyForm === 'details' ? 'details' : 'name';
                 this.meetingEnforceLimit = !!data.config.enforceLimit;
               }
-              if (data.timing && typeof data.timing.endsAtMs === 'number') {
-                const serverNow = typeof data.timing.serverNowMs === 'number' ? data.timing.serverNowMs : Date.now();
-                this.meetingDeadlineMs = Date.now() + (data.timing.endsAtMs - serverNow);
-                this.meetingEnforceLimit = !!data.timing.enforceLimit;
-              }
+              this.applyMeetingTiming(data.timing);
               if (data.whiteboard) {
                 this.whiteboardStrokes = data.whiteboard.strokes || [];
               }
@@ -1163,7 +1181,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
 
         if (!initialized) {
-          const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes] = await Promise.all([
+          const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingRes] = await Promise.all([
             fetch(`/api/meetings/role/${roomName}`),
             fetch(`/api/meetings/config/${roomName}`),
             fetch(`/api/meetings/state/${roomName}/whiteboard`),
@@ -1171,7 +1189,9 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             fetch(`/api/meetings/state/${roomName}/access`),
             fetch(`/api/meetings/state/${roomName}/poll`),
             fetch(`/api/meetings/state/${roomName}/background`),
+            fetch(`/api/meetings/state/${roomName}/timing`).catch(() => null),
           ]);
+          if (this.currentRoomName !== roomName) return;
 
           if (roleRes.ok) {
             const data = await roleRes.json();
@@ -1228,12 +1248,19 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
           }
           if (bgRes.ok) {
             const bgData = await bgRes.json();
+            if (this.currentRoomName !== roomName) return;
             this.gridBackgroundUrl = bgData.gridBackgroundUrl || '';
+          }
+          if (timingRes?.ok) {
+            const timingData = await timingRes.json();
+            if (this.currentRoomName !== roomName) return;
+            this.applyMeetingTiming(timingData);
           }
         }
       } catch (err) {
         console.error('Failed to fetch room config/role:', err);
       } finally {
+        if (this.currentRoomName !== roomName) return;
         this.isFetchingConfig = false;
         this.configLoaded = true;
         this.seedNotesDocumentIfEmpty();
