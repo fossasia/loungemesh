@@ -52,6 +52,8 @@ watch(
 );
 /* v8 ignore stop */
 
+let isDisposed = false;
+
 /* v8 ignore start */
 function syncSession(isReconnect = false) {
   if (reconnectStore.isIntentionalLeave) return;
@@ -64,7 +66,7 @@ function syncSession(isReconnect = false) {
     engine,
     conferenceOptions,
     isReconnect,
-    shouldCancel: () => reconnectStore.isIntentionalLeave,
+    shouldCancel: () => isDisposed || reconnectStore.isIntentionalLeave,
     resetSessionForJoin: (options?: { isReconnect?: boolean }) => {
       const features = useSessionFeaturesStore();
       features.resetHostForJoin(options);
@@ -98,6 +100,7 @@ engine.on('connected', onConnected);
 engine.on('disconnected', onDisconnected);
 
 function cleanupSession() {
+  isDisposed = true;
   reconnectStore.setIntentionalLeave(true);
   reconnectStore.setRetryAction(undefined);
   engine.off('connected', onConnected);

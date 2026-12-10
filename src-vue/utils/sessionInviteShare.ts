@@ -114,7 +114,10 @@ export function syncEmailInputAriaInvalid(
 export async function inviteAttendeesToSession(
   roomName: string,
   rawEmails: string,
-  engine: { sendCommand: (name: string, value: string) => void },
+  engine: {
+    sendCommand: (name: string, value: string) => void;
+    isJoined?: () => boolean;
+  },
 ): Promise<InviteAttendeesResult> {
   const features = useSessionFeaturesStore();
   if (!features.isHost && !features.isModerator) {
@@ -144,6 +147,15 @@ export async function inviteAttendeesToSession(
       invalid: [],
       emailSent: false,
       message: 'Enter at least one attendee email address.',
+    };
+  }
+  if (typeof engine.isJoined === 'function' && !engine.isJoined()) {
+    return {
+      ok: false,
+      added: [],
+      invalid: [],
+      emailSent: false,
+      message: 'Session is still connecting. Please try again in a moment.',
     };
   }
 

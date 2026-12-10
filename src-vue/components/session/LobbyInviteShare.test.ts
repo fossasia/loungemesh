@@ -23,11 +23,13 @@ describe('LobbyInviteShare', () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
     const engine = getMediaEngineInstance();
+    vi.spyOn(engine, 'isJoined').mockReturnValue(true);
     const cmdSpy = vi.spyOn(engine, 'sendCommand');
 
     local.setMyID('mod-user');
     features.setHost('host-user');
     features.isVerifiedModerator = true;
+    vi.spyOn(getMediaEngineInstance(), 'isJoined').mockReturnValue(true);
 
     let resolveFetch!: (value: unknown) => void;
     const fetchMock = vi.fn().mockImplementation(
@@ -184,6 +186,7 @@ describe('LobbyInviteShare', () => {
     local.setMyID('mod-user');
     features.setHost('host-user');
     features.isVerifiedModerator = true;
+    vi.spyOn(getMediaEngineInstance(), 'isJoined').mockReturnValue(true);
 
     let resolveFetch!: (value: unknown) => void;
     vi.stubGlobal(

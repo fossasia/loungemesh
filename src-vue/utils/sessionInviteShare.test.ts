@@ -171,6 +171,14 @@ describe('sessionInviteShare', () => {
     expect(empty.ok).toBe(false);
     expect(empty.message).toContain('Enter at least one');
 
+    // Disconnected / not yet joined conference
+    const notJoined = await inviteAttendeesToSession('room-1', 'alice@example.com', {
+      sendCommand: engine.sendCommand,
+      isJoined: () => false,
+    });
+    expect(notJoined.ok).toBe(false);
+    expect(notJoined.message).toContain('still connecting');
+
     // Waiters: one with direct waiter.email, one via conference.users[id].email, one unrelated
     conference.addUser('w2');
     conference.users.w2.email = 'bob@example.com';
