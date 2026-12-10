@@ -1198,21 +1198,8 @@ describe('sessionFeaturesStore', () => {
     const local = useLocalStore();
     const auth = useAuthStore();
 
-    // Non-host / non-moderator cannot open moderator people pane
     local.setMyID('guest-1');
     features.setHost('host-1');
-    features.openModeratorPeoplePane('add');
-    expect(features.panel).toBe('');
-
-    // Moderator opens Add and Share panes
-    features.isVerifiedModerator = true;
-    features.openModeratorPeoplePane('add');
-    expect(features.panel).toBe('moderator');
-    expect(features.moderatorTab).toBe('people');
-    expect(features.peopleActionPane).toBe('add');
-
-    features.openModeratorPeoplePane('share');
-    expect(features.peopleActionPane).toBe('share');
 
     // addInvitedEmails deduplicates against hostEmail/moderatorEmails/guestEmails and approves matching users
     features.hostEmail = 'host@example.com';
@@ -1244,7 +1231,6 @@ describe('sessionFeaturesStore', () => {
 
     features.resetForLeave();
     expect(features.moderatorTab).toBe('room');
-    expect(features.peopleActionPane).toBe('');
     expect(features.guestEmails).toEqual([]);
   });
 

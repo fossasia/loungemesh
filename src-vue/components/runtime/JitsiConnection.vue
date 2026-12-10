@@ -54,6 +54,7 @@ watch(
 
 /* v8 ignore start */
 function syncSession(isReconnect = false) {
+  if (reconnectStore.isIntentionalLeave) return;
   const roomId = String(route.params.id ?? '');
   return handleSessionConnectionWatch(roomId, connectionStore.connected, {
     connect,

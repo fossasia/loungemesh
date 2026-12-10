@@ -301,12 +301,16 @@ describe('LobbyOverlay', () => {
     const conference = useConferenceStore();
     const leaveConfSpy = vi.spyOn(conference, 'leaveConference');
 
+    const { useReconnectStore } = await import('@/stores/reconnectStore');
+    const reconnect = useReconnectStore();
     const { wrapper, router } = await mountWithApp(LobbyOverlay);
     const routerSpy = vi.spyOn(router, 'push');
 
     // Cancel Request button in Pending view
     await wrapper.find('.btnCancel').trigger('click');
     await flushPromises();
+
+    expect(reconnect.isIntentionalLeave).toBe(true);
 
     expect(stopSpy).toHaveBeenCalled();
     expect(mockLeaveRoom).toHaveBeenCalled();

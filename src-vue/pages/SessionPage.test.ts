@@ -301,6 +301,36 @@ describe('SessionPage', () => {
     await flushPromises();
   });
 
+  it('marks intentional leave before disconnect and still navigates if teardown throws', async () => {
+    const { useReconnectStore } = await import('@/stores/reconnectStore');
+    const local = useLocalStore();
+    const features = useSessionFeaturesStore();
+    const reconnect = useReconnectStore();
+    features.setHost('someone-else');
+
+    const { wrapper, router } = await mountWithApp(SessionPage, {
+      route: '/session/loungemesh',
+      props: { id: 'loungemesh' },
+      global: { stubs: sessionStubs },
+    });
+    await flushPromises();
+
+    const push = vi.spyOn(router, 'push');
+    vi.spyOn(local, 'stopAllLocalMedia').mockRejectedValueOnce(new Error('device release error'));
+    const engine = getMediaEngineInstance();
+
+    await wrapper.find('.btn-leave-call').trigger('click');
+    await flushPromises();
+
+    expect(reconnect.isIntentionalLeave).toBe(true);
+    engine.emit('disconnected');
+    expect(reconnect.phase).toBe('online');
+    expect(push).toHaveBeenCalledWith('/');
+
+    wrapper.unmount();
+    await flushPromises();
+  });
+
   it('leaves immediately for non-host participants without the dialog', async () => {
     await connectAndJoinTestConference();
     const local = useLocalStore();
@@ -986,8 +1016,7 @@ describe('SessionPage', () => {
     wrapper.unmount();
   });
 
-  it('exposes quick Add and Share actions for host and moderators, hidden from attendees', async () => {
-    vi.useFakeTimers();
+  it('exposes Lobby menu with Add and Share controls inside the lobby for host and moderators, hidden from attendees', async () => {
     const local = useLocalStore();
     const features = useSessionFeaturesStore();
 
@@ -997,7 +1026,7 @@ describe('SessionPage', () => {
       value: { writeText },
     });
 
-    // Attendee does not see quick Add / Share
+    // Attendee does not see lobby menu or invite/share controls
     local.setMyID('guest-1');
     features.setHost('host-1');
     const { wrapper } = await mountWithApp(SessionPage, {
@@ -1008,44 +1037,128 @@ describe('SessionPage', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="quick-add-attendee-btn"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="quick-share-link-btn"]').exists()).toBe(false);
+    expect(wrapper.find('.lobbyMenuBtn').exists()).toBe(false);
 
-    // Moderator sees quick Add and Share
+    // Moderator sees only the Lobby button in the top-right bar, with Add and Share inside the lobby dropdown
     features.isVerifiedModerator = true;
     await flushPromises();
+    expect(wrapper.find('[data-testid="quick-add-attendee-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="quick-share-link-btn"]').exists()).toBe(false);
 
-    const addBtn = wrapper.find('[data-testid="quick-add-attendee-btn"]');
-    const shareBtn = wrapper.find('[data-testid="quick-share-link-btn"]');
-    expect(addBtn.exists()).toBe(true);
-    expect(shareBtn.exists()).toBe(true);
-
-    await addBtn.trigger('click');
-    expect(features.panel).toBe('moderator');
-    expect(features.moderatorTab).toBe('people');
-    expect(features.peopleActionPane).toBe('add');
-
-    await shareBtn.trigger('click');
+    const lobbyBtn = wrapper.find('.lobbyMenuBtn');
+    expect(lobbyBtn.exists()).toBe(true);
+    await lobbyBtn.trigger('click');
     await flushPromises();
-    expect(features.peopleActionPane).toBe('share');
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="lobby-add-btn"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="lobby-share-btn"]').exists()).toBe(true);
+
+    // Clicking Add inside the lobby expands the invite form without opening Moderator Controls
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+    expect(features.panel).toBe('');
+    expect(wrapper.find('[data-testid="lobby-invite-form"]').exists()).toBe(true);
+
+    // Clicking Share inside the lobby expands the share card and copies the meeting link
+    await wrapper.find('[data-testid="lobby-share-btn"]').trigger('click');
+    await flushPromises();
+    expect(features.panel).toBe('');
+    expect(wrapper.find('[data-testid="lobby-share-card"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="lobby-copy-link-btn"]').trigger('click');
+    await flushPromises();
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/session/loungemesh'));
-    expect(shareBtn.text()).toContain('Copied');
-    expect(features.stageMessage).toBe('Meeting link copied to clipboard!');
 
-    vi.advanceTimersByTime(2000);
+    // Closing and reopening the Lobby dropdown resets the expanded action pane
+    await lobbyBtn.trigger('click');
     await flushPromises();
-    expect(shareBtn.text()).toContain('Share');
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(false);
 
-    // Clipboard failure branch leaves quickShareCopied false
-    writeText.mockRejectedValueOnce(new Error('denied'));
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: undefined,
-    });
-    await shareBtn.trigger('click');
+    // Pointerdown outside while closed is a no-op
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await flushPromises();
-    expect(shareBtn.text()).toContain('Share');
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(false);
+
+    await lobbyBtn.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="lobby-invite-form"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="lobby-share-card"]').exists()).toBe(false);
+
+    // Clicking inside the lobby dropdown keeps it open
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+    wrapper.find('.lobbyDropdownCard').element.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="lobby-invite-form"]').exists()).toBe(true);
+
+    // Clicking anywhere outside the lobby dropdown closes it and unmounts the pane
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(false);
+
+    // Pressing Escape inside the lobby menu closes it too
+    await lobbyBtn.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(true);
+    await wrapper.find('.lobbyMenuContainer').trigger('keydown.esc');
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(false);
+
+    // Pointerdown after role demotion unmounts lobbyMenuRef hits the optional-chaining guard cleanly
+    await lobbyBtn.trigger('click');
+    await flushPromises();
+    features.isVerifiedModerator = false;
+    await flushPromises();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('.lobbyDropdownCard').exists()).toBe(false);
 
     wrapper.unmount();
-    vi.useRealTimers();
+  });
+
+  it('resolves room name from store fallback when route param and prop are empty', async () => {
+    const { createRouter, createMemoryHistory } = await import('vue-router');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/session/:id?', name: 'session-opt', component: SessionPage, props: true }],
+    });
+    await router.push('/session');
+    await router.isReady();
+
+    const features = useSessionFeaturesStore();
+    features.isVerifiedModerator = true;
+    features.currentRoomName = 'fallback-room';
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const { mount } = await import('@vue/test-utils');
+    const { getActivePinia } = await import('pinia');
+    const wrapper = mount(SessionPage, {
+      props: { id: '' },
+      global: {
+        plugins: [getActivePinia()!, router],
+        stubs: {
+          teleport: true,
+          LocalStoreLogic: true,
+          JitsiConnection: true,
+          ...sessionStubs,
+        },
+      },
+    });
+    await flushPromises();
+    await wrapper.find('.lobbyMenuBtn').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="lobby-share-btn"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="lobby-copy-link-btn"]').trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/session/fallback-room'));
+    wrapper.unmount();
   });
 });
 

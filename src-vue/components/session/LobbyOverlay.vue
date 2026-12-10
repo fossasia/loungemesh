@@ -5,6 +5,7 @@ import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
+import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
@@ -12,6 +13,7 @@ const features = useSessionFeaturesStore();
 const conference = useConferenceStore();
 const local = useLocalStore();
 const auth = useAuthStore();
+const reconnectStore = useReconnectStore();
 const { engine, leaveRoom, disconnect } = useMediaEngine();
 const router = useRouter();
 
@@ -76,6 +78,7 @@ async function handleAuthSubmit() {
 }
 
 async function exitLobby() {
+  reconnectStore.setIntentionalLeave(true);
   if (local.id) {
     engine.sendCommand('lobby', JSON.stringify({ action: 'cancel', id: local.id }));
   }
