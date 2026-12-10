@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
-import { Picker } from 'emoji-mart-vue-fast/src';
+import { Picker, type EmojiIndex } from 'emoji-mart-vue-fast/src';
 import 'emoji-mart-vue-fast/css/emoji-mart.css';
-import { getEmojiIndex, nativeFromEmojiMart, type EmojiMartSelection } from '@/utils/emojiMart';
 import { perLineForWidth } from '@/utils/emojiPickerLayout';
 
 const props = withDefaults(
   defineProps<{
+    emojiIndex?: EmojiIndex;
     emojiSize?: number;
     minPerLine?: number;
     maxPerLine?: number;
@@ -16,6 +16,7 @@ const props = withDefaults(
     layout?: 'inline' | 'popover';
   }>(),
   {
+    emojiIndex: undefined,
     emojiSize: 24,
     minPerLine: 6,
     maxPerLine: 11,
@@ -29,7 +30,6 @@ const emit = defineEmits<{
   select: [emoji: string];
 }>();
 
-const emojiIndex = getEmojiIndex();
 const root = ref<HTMLElement | null>(null);
 const perLine = ref(9);
 
@@ -54,15 +54,17 @@ onUnmounted(() => {
   resizeObserver = null;
 });
 
-function onSelect(emoji: EmojiMartSelection) {
-  emit('select', nativeFromEmojiMart(emoji));
+function onSelect(emoji: { native: string }) {
+  emit('select', emoji.native);
 }
 </script>
 
 <template>
   <div ref="root" class="loungeEmojiPicker" :class="`layout-${layout}`">
     <Picker
+      v-if="emojiIndex"
       :data="emojiIndex"
+      emoji="grinning"
       native
       :per-line="perLine"
       :emoji-size="emojiSize"
