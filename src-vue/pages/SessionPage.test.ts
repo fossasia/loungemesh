@@ -318,6 +318,9 @@ describe('SessionPage', () => {
     const push = vi.spyOn(router, 'push');
     vi.spyOn(local, 'stopAllLocalMedia').mockRejectedValueOnce(new Error('device release error'));
     const engine = getMediaEngineInstance();
+    vi.spyOn(engine, 'leaveRoom').mockImplementationOnce(() => {
+      throw new Error('leaveRoom failed');
+    });
 
     await wrapper.find('.btn-leave-call').trigger('click');
     await flushPromises();

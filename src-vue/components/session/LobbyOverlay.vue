@@ -77,16 +77,26 @@ async function handleAuthSubmit() {
   }
 }
 
+async function runBestEffort(fn: () => unknown) {
+  try {
+    await fn();
+  } catch {
+    // Best-effort lobby teardown; exit must still disconnect and navigate
+  }
+}
+
 async function exitLobby() {
   reconnectStore.setIntentionalLeave(true);
-  if (local.id) {
-    engine.sendCommand('lobby', JSON.stringify({ action: 'cancel', id: local.id }));
-  }
-  features.resetForLeave();
-  await local.stopAllLocalMedia();
-  leaveRoom();
-  conference.leaveConference();
-  disconnect();
+  await runBestEffort(() => {
+    if (local.id) {
+      engine.sendCommand('lobby', JSON.stringify({ action: 'cancel', id: local.id }));
+    }
+  });
+  await runBestEffort(() => features.resetForLeave());
+  await runBestEffort(() => local.stopAllLocalMedia());
+  await runBestEffort(() => leaveRoom());
+  await runBestEffort(() => conference.leaveConference());
+  await runBestEffort(() => disconnect());
   if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
     window.parent.postMessage({ source: 'loungemesh', action: 'leave', event: 'hangup', type: 'hangup' }, '*');
   } else {

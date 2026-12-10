@@ -64,6 +64,7 @@ function syncSession(isReconnect = false) {
     engine,
     conferenceOptions,
     isReconnect,
+    shouldCancel: () => reconnectStore.isIntentionalLeave,
     resetSessionForJoin: (options?: { isReconnect?: boolean }) => {
       const features = useSessionFeaturesStore();
       features.resetHostForJoin(options);
@@ -73,6 +74,9 @@ function syncSession(isReconnect = false) {
   });
 }
 /* v8 ignore stop */
+
+// Clear any prior intentional-leave flag before the immediate route watch runs.
+reconnectStore.setIntentionalLeave(false);
 
 watch(() => route.params.id, () => void syncSession(), { immediate: true });
 
@@ -113,7 +117,6 @@ function onPageHide() {
 }
 
 onMounted(() => {
-  reconnectStore.setIntentionalLeave(false);
   reconnectStore.setRetryAction(() => syncSession(true));
   window.addEventListener('pagehide', onPageHide);
 });

@@ -362,4 +362,27 @@ describe('LobbyOverlay', () => {
     expect(mockLeaveRoom).toHaveBeenCalled();
     wrapper.unmount();
   });
+
+  it('completes lobby exit cleanup and navigation even when stopAllLocalMedia rejects', async () => {
+    const features = useSessionFeaturesStore();
+    features.lobbyEnabled = true;
+    features.localLobbyPending = true;
+
+    const local = useLocalStore();
+    vi.spyOn(local, 'stopAllLocalMedia').mockRejectedValueOnce(new Error('media release failed'));
+    const conference = useConferenceStore();
+    const leaveConfSpy = vi.spyOn(conference, 'leaveConference');
+
+    const { wrapper, router } = await mountWithApp(LobbyOverlay);
+    const routerSpy = vi.spyOn(router, 'push');
+
+    await wrapper.find('.btnCancel').trigger('click');
+    await flushPromises();
+
+    expect(mockLeaveRoom).toHaveBeenCalled();
+    expect(leaveConfSpy).toHaveBeenCalled();
+    expect(mockDisconnect).toHaveBeenCalled();
+    expect(routerSpy).toHaveBeenCalledWith('/');
+    wrapper.unmount();
+  });
 });

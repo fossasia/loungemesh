@@ -177,4 +177,83 @@ describe('LobbyInviteShare', () => {
     void wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
     wrapper.unmount();
   });
+
+  it('guards unmounted form refs and preserves newer drafts on late responses', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('mod-user');
+    features.setHost('host-user');
+    features.isVerifiedModerator = true;
+
+    let resolveFetch!: (value: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
+
+    const { wrapper } = await mountWithApp(LobbyInviteShare, {
+      props: { roomName: 'design-sync' },
+    });
+    await flushPromises();
+
+    // 1. Submit valid invite, then close Add pane before fetch resolves
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('#session-invite-emails').setValue('alice@example.com');
+    const submit1 = wrapper.find('[data-testid="lobby-invite-form"]').trigger('submit');
+    await flushPromises();
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({ guestEmails: ['alice@example.com'], emailSent: true }),
+    });
+    await submit1;
+    await flushPromises();
+    expect(features.guestEmails).toContain('alice@example.com');
+
+    // 2. Submit valid invite, then edit input to a new draft before fetch resolves
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+    const input = wrapper.find('#session-invite-emails');
+    await input.setValue('first@example.com');
+    const submit2 = wrapper.find('[data-testid="lobby-invite-form"]').trigger('submit');
+    await flushPromises();
+    await input.setValue('draft@example.com');
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({ guestEmails: ['alice@example.com', 'first@example.com'], emailSent: true }),
+    });
+    await submit2;
+    await flushPromises();
+    expect((input.element as HTMLInputElement).value).toBe('draft@example.com');
+
+    // 3. Submit invalid email and close Add pane before microtask resumes (null ref in error branch)
+    await input.setValue('invalid-email');
+    const submit3 = wrapper.find('[data-testid="lobby-invite-form"]').trigger('submit');
+    void wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await submit3;
+    await flushPromises();
+    expect(wrapper.find('[data-testid="lobby-invite-form"]').exists()).toBe(false);
+
+    // 4. Submit invalid email and change input before microtask resumes (inputMatchesSubmission = false)
+    await wrapper.find('[data-testid="lobby-add-btn"]').trigger('click');
+    await flushPromises();
+    const input2 = wrapper.find('#session-invite-emails');
+    await input2.setValue('invalid-email');
+    const submit4 = wrapper.find('[data-testid="lobby-invite-form"]').trigger('submit');
+    await input2.setValue('newer@example.com');
+    await submit4;
+    await flushPromises();
+    expect((input2.element as HTMLInputElement).value).toBe('newer@example.com');
+
+    wrapper.unmount();
+  });
 });

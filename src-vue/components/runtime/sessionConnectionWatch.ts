@@ -24,6 +24,7 @@ export type SessionConnectionDeps = {
   conferenceOptions: Record<string, unknown>;
   resetSessionForJoin?: (options?: { isReconnect?: boolean }) => void;
   isReconnect?: boolean;
+  shouldCancel?: () => boolean;
 };
 
 function isActiveInRoom(deps: SessionConnectionDeps, roomId: string): boolean {
@@ -79,6 +80,7 @@ export async function handleSessionConnectionWatch(
   if (!deps.isReconnect) {
     await new Promise((r) => window.setTimeout(r, 800));
   }
+  if (deps.shouldCancel?.()) return;
   try {
     await deps.joinRoom(roomId, deps.conferenceStore.displayName, deps.conferenceOptions);
     const conf = deps.engine.getConference();

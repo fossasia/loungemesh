@@ -153,24 +153,38 @@ function requestLeave() {
   void doLeave();
 }
 
+function runBestEffortSync(fn: () => void) {
+  try {
+    fn();
+  } catch {
+    // Best-effort teardown; intentional leave must still finish remaining cleanup and navigate
+  }
+}
+
 async function doLeave() {
   showLeaveDialog.value = false;
   reconnectStore.setIntentionalLeave(true);
   try {
     await recording.stopIfRecording();
+  } catch {
+    // Best-effort teardown
+  }
+  runBestEffortSync(() => {
     if (features.stageOccupantId === local.id) {
       demoteFromStage(engine, local.id);
     }
     local.setOnStage(false);
     engine.setLocalParticipantProperty('onStage', false);
-    // Await track release so the camera LED turns off before navigating away
+  });
+  // Await track release so the camera LED turns off before navigating away
+  try {
     await local.stopAllLocalMedia();
-    leaveRoom();
-    conf.leaveConference();
-    disconnect();
   } catch {
-    // Best-effort teardown; intentional leave must still navigate out of the room
+    // Best-effort teardown
   }
+  runBestEffortSync(() => leaveRoom());
+  runBestEffortSync(() => conf.leaveConference());
+  runBestEffortSync(() => disconnect());
   if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
     window.parent.postMessage({ source: 'loungemesh', action: 'leave', event: 'hangup', type: 'hangup' }, '*');
   } else {

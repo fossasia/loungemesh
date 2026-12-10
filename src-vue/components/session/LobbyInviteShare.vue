@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
-import { useMediaEngine } from '@/composables/useMediaEngine';
+import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import {
   buildSessionShareUrl,
@@ -15,7 +15,7 @@ import {
 const props = defineProps<{ roomName: string }>();
 
 const features = useSessionFeaturesStore();
-const { engine } = useMediaEngine();
+const engine = getMediaEngineInstance();
 
 const activePane = ref<'' | 'add' | 'share'>('');
 const inviteInput = ref('');
@@ -54,20 +54,30 @@ function onInviteEmailBlur(event: Event) {
 async function onSubmitInvite() {
   inviteError.value = '';
   inviteSuccess.value = '';
+  const submittedInput = inviteInput.value;
   inviteSubmitting.value = true;
-  const result = await inviteAttendeesToSession(props.roomName, inviteInput.value, engine);
+  const result = await inviteAttendeesToSession(props.roomName, submittedInput, engine);
   inviteSubmitting.value = false;
+  const inputMatchesSubmission = inviteInput.value === submittedInput;
   if (!result.ok) {
-    inviteError.value = result.message;
-    inviteInputEl.value!.setCustomValidity(result.message);
-    syncEmailInputAriaInvalid(inviteInputEl.value, true);
-    inviteInputEl.value!.focus();
+    if (inputMatchesSubmission) {
+      inviteError.value = result.message;
+      if (inviteInputEl.value) {
+        inviteInputEl.value.setCustomValidity(result.message);
+        syncEmailInputAriaInvalid(inviteInputEl.value, true);
+        inviteInputEl.value.focus();
+      }
+    }
     return;
   }
-  inviteInput.value = '';
-  inviteFormEl.value!.reset();
-  inviteInputEl.value!.setCustomValidity('');
-  syncEmailInputAriaInvalid(inviteInputEl.value, false);
+  if (inputMatchesSubmission) {
+    inviteInput.value = '';
+    inviteFormEl.value?.reset();
+    if (inviteInputEl.value) {
+      inviteInputEl.value.setCustomValidity('');
+      syncEmailInputAriaInvalid(inviteInputEl.value, false);
+    }
+  }
   inviteSuccess.value = result.message;
 }
 
