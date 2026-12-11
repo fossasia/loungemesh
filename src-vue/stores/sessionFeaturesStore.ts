@@ -1096,10 +1096,13 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
       }
     },
-    applyMeetingTiming(timing: { serverNowMs?: unknown; endsAtMs?: unknown; enforceLimit?: unknown } | null | undefined) {
+    applyMeetingTiming(
+      timing: { serverNowMs?: unknown; endsAtMs?: unknown; enforceLimit?: unknown } | null | undefined,
+      receivedAtMs = Date.now(),
+    ) {
       if (timing && typeof timing.endsAtMs === 'number') {
-        const serverNow = typeof timing.serverNowMs === 'number' ? timing.serverNowMs : Date.now();
-        this.meetingDeadlineMs = Date.now() + (timing.endsAtMs - serverNow);
+        const serverNow = typeof timing.serverNowMs === 'number' ? timing.serverNowMs : receivedAtMs;
+        this.meetingDeadlineMs = receivedAtMs + (timing.endsAtMs - serverNow);
         this.meetingEnforceLimit = !!timing.enforceLimit;
       }
     },
@@ -1108,10 +1111,11 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (!targetRoom) return;
       try {
         const res = await fetch(`/api/meetings/state/${targetRoom}/timing`);
+        const receivedAtMs = Date.now();
         if (!res.ok) return;
         const data = await res.json();
         if (this.currentRoomName !== targetRoom) return;
-        this.applyMeetingTiming(data);
+        this.applyMeetingTiming(data, receivedAtMs);
       } catch {
         /* Keep existing deadline if refresh fails */
       }
@@ -1123,6 +1127,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         let initialized = false;
         try {
           const initRes = await fetch(`/api/meetings/state/${roomName}/init`);
+          const initReceivedAtMs = Date.now();
           if (this.currentRoomName !== roomName) return;
           if (initRes.ok) {
             const data = await initRes.json();
@@ -1148,7 +1153,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
                 this.lobbyForm = data.config.lobbyForm === 'details' ? 'details' : 'name';
                 this.meetingEnforceLimit = !!data.config.enforceLimit;
               }
-              this.applyMeetingTiming(data.timing);
+              this.applyMeetingTiming(data.timing, initReceivedAtMs);
               if (data.whiteboard) {
                 this.whiteboardStrokes = data.whiteboard.strokes || [];
               }
@@ -1181,7 +1186,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
 
         if (!initialized) {
-          const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingRes] = await Promise.all([
+          let timingReceivedAtMs = 0;
+          const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingSample] = await Promise.all([
             fetch(`/api/meetings/role/${roomName}`),
             fetch(`/api/meetings/config/${roomName}`),
             fetch(`/api/meetings/state/${roomName}/whiteboard`),
@@ -1189,7 +1195,12 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             fetch(`/api/meetings/state/${roomName}/access`),
             fetch(`/api/meetings/state/${roomName}/poll`),
             fetch(`/api/meetings/state/${roomName}/background`),
-            fetch(`/api/meetings/state/${roomName}/timing`).catch(() => null),
+            fetch(`/api/meetings/state/${roomName}/timing`)
+              .then(async (res) => {
+                timingReceivedAtMs = Date.now();
+                return res.ok ? await res.json() : null;
+              })
+              .catch(() => null),
           ]);
           if (this.currentRoomName !== roomName) return;
 
@@ -1251,10 +1262,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             if (this.currentRoomName !== roomName) return;
             this.gridBackgroundUrl = bgData.gridBackgroundUrl || '';
           }
-          if (timingRes?.ok) {
-            const timingData = await timingRes.json();
-            if (this.currentRoomName !== roomName) return;
-            this.applyMeetingTiming(timingData);
+          if (timingSample) {
+            this.applyMeetingTiming(timingSample, timingReceivedAtMs);
           }
         }
       } catch (err) {

@@ -101,25 +101,42 @@ function sanitizeMeetingConfig(configs: any, enforceLimit?: boolean) {
   };
 }
 
-// ponytail: in-memory fallback when Redis is down (single-process only; swap for Redis cluster if multi-instance).
+// ponytail: bounded in-memory fallback when Redis is down (single-process only; swap for Redis cluster if multi-instance).
 const liveStartFallback = new Map<string, { value: number; expiresAtMs: number }>();
+const MAX_LIVE_START_FALLBACK_ENTRIES = 1000;
+
+function setLiveStartFallback(key: string, value: number, nowMs: number) {
+  if (liveStartFallback.size >= MAX_LIVE_START_FALLBACK_ENTRIES) {
+    for (const [k, entry] of liveStartFallback) {
+      if (entry.expiresAtMs <= nowMs) liveStartFallback.delete(k);
+    }
+    if (liveStartFallback.size >= MAX_LIVE_START_FALLBACK_ENTRIES) {
+      const oldestKey = liveStartFallback.keys().next().value;
+      if (oldestKey !== undefined) liveStartFallback.delete(oldestKey);
+    }
+  }
+  liveStartFallback.set(key, { value, expiresAtMs: nowMs + 86400_000 });
+}
 
 async function getOrInitLiveStartMs(
   roomName: string,
   nowMs: number,
   occStartMs: number | null,
   meetingId?: string | null,
+  createIfMissing = true,
 ): Promise<number> {
-  if (occStartMs !== null && nowMs < occStartMs) return occStartMs;
+  if (occStartMs !== null && nowMs <= occStartMs - MAX_MEETING_DURATION_MS) return occStartMs;
 
   const scope = meetingId ? `${roomName}:${meetingId}` : roomName;
   const key = occStartMs !== null ? `meeting:state:${scope}:liveStart:${occStartMs}` : `meeting:state:${scope}:liveStart`;
 
   try {
-    await redisClient.set(key, String(nowMs), { NX: true, EX: 86400 });
+    if (createIfMissing) {
+      await redisClient.set(key, String(nowMs), { NX: true, EX: 86400 });
+    }
     const parsed = Number(await redisClient.get(key));
     if (Number.isFinite(parsed) && parsed > 0) {
-      liveStartFallback.set(key, { value: parsed, expiresAtMs: nowMs + 86400_000 });
+      setLiveStartFallback(key, parsed, nowMs);
       return parsed;
     }
   } catch (err) {
@@ -127,7 +144,9 @@ async function getOrInitLiveStartMs(
   }
   const cached = liveStartFallback.get(key);
   if (cached && cached.expiresAtMs > nowMs) return cached.value;
-  liveStartFallback.set(key, { value: nowMs, expiresAtMs: nowMs + 86400_000 });
+  if (createIfMissing) {
+    setLiveStartFallback(key, nowMs, nowMs);
+  }
   return nowMs;
 }
 
@@ -135,12 +154,13 @@ async function computeMeetingTiming(
   meeting: { id: string; isScheduled: boolean; startTime: Date | null; endTime: Date | null; recurrence: string | null; enforceLimit: boolean } | null,
   roomName: string,
   nowMs: number,
+  createIfMissing = true,
 ): Promise<{ serverNowMs: number; endsAtMs: number; enforceLimit: boolean }> {
   const occStartMs =
     meeting?.isScheduled && meeting.startTime && meeting.endTime
       ? resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs).occStartMs
       : null;
-  const liveStartedAtMs = await getOrInitLiveStartMs(roomName, nowMs, occStartMs, meeting?.id);
+  const liveStartedAtMs = await getOrInitLiveStartMs(roomName, nowMs, occStartMs, meeting?.id, createIfMissing);
   const endsAtMs = computeRoomEndsAtMs(meeting, liveStartedAtMs, nowMs);
   return {
     serverNowMs: nowMs,
@@ -1617,7 +1637,7 @@ export async function getRoomTiming(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   try {
     const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    const timing = await computeMeetingTiming(meeting, roomName, Date.now());
+    const timing = await computeMeetingTiming(meeting, roomName, Date.now(), false);
     return res.json(timing);
   } catch (err) {
     console.error('getRoomTiming error:', err);

@@ -261,12 +261,12 @@ watch(
   },
 );
 
-function onVisibilityChange() {
+async function onVisibilityChange() {
   if (document.visibilityState === 'visible') {
-    evaluateMeetingLimit();
     if (!meetingEndedByLimit.value) {
-      void features.refreshMeetingTiming(props.id);
+      await features.refreshMeetingTiming(props.id);
     }
+    evaluateMeetingLimit();
   }
 }
 
