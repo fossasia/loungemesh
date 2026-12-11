@@ -105,6 +105,11 @@ This guide documents the comprehensive user flows and feature architectures impl
 3. Participants cast anonymous votes.
 4. Real-time tally updates live. The host or a moderator starts and ends the poll. Attendees vote when polls are enabled for them. A control that role cannot use is left off the screen.
 
+### Room Chat & Refresh Persistence
+1. Open the **Chat** panel to send, edit, or delete room messages (with clickable links, emoji insertion, and edit history visibility for the host).
+2. Outgoing chat wire payloads embed the stable `messageId`, persistent tab session `userKey`, and sender display name (`chatWireFormat.ts`).
+3. When a participant hard-refreshes and receives a new Jitsi occupant ID, replayed MUC history messages from the same tab session still resolve to `You`, preserve `.mine` styling and edit/delete ownership (locally and on peer clients via `hello` `userKey` matching), and retain remote authors' display names instead of falling back to `Guest`.
+
 ---
 
 ## 6. Room Administration & Moderation Flow
