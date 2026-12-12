@@ -148,8 +148,11 @@ export function wireStoreSync(engine: MediaService): void {
       // Room config often returns before the conference join finishes, so the
       // fetch callback skips Yjs. Bind it once we are actually in the room.
       features.setupYjsSync(engine);
-      const others = Object.values(conferenceStore.users).map((u) => u.pos);
-      local.setLocalPosition(spreadInitialUserPosition(others));
+      const others = Object.values(conferenceStore.users).map((u) => ({
+        ...u.pos,
+        size: u.avatarSize,
+      }));
+      local.setLocalPosition(spreadInitialUserPosition(others, null, local.avatarSize));
       local.publishLocalPosition();
       scheduleReceiverRefresh();
       emitMediaStateSnapshot('conferenceJoined');

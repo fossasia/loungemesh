@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
+import { viewportChrome, visibleViewport } from '@/constants/pan';
 import { useLocalStore } from '@/stores/localStore';
 import { DEFAULT_AUDIO_RADIUS } from '@/utils/vector';
 import ZoomControls from './ZoomControls.vue';
@@ -8,22 +9,39 @@ import ZoomControls from './ZoomControls.vue';
 describe('ZoomControls', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it('zooms in, zooms out, and centers view', async () => {
+  it('zooms in and zooms out', async () => {
     const local = useLocalStore();
     const start = local.scale;
     const { wrapper } = await mountWithApp(ZoomControls);
     const buttons = wrapper.findAll('button.ibtn');
+    expect(wrapper.find('[aria-label="Center view"]').exists()).toBe(false);
     await buttons[0].trigger('click');
     expect(local.scale).toBeGreaterThan(start);
     const mid = local.scale;
     await buttons[1].trigger('click');
     expect(local.scale).toBeLessThan(mid);
+    wrapper.unmount();
+  });
 
-    local.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
-    const panBefore = { ...local.pan };
-    await buttons[2].trigger('click');
-    expect(local.scale).not.toBe(2);
-    expect(local.pan).not.toEqual(panBefore);
+  it('keeps the zoom anchor when a floorplan caps the scale', async () => {
+    const local = useLocalStore();
+    local.setBackgroundBounds({ x: 0, y: 0, width: 8000, height: 8000 }, { autoFit: false });
+    const max = local.maxAllowedScale();
+    local.setPanZoom({ pan: { x: 40, y: 20 }, scale: max * 0.9 });
+    const { width, height } = visibleViewport();
+    const ax = viewportChrome.left + width / 2;
+    const ay = viewportChrome.top + height / 2;
+    const worldAt = () => ({
+      x: (ax - local.pan.x) / local.scale,
+      y: (ay - local.pan.y) / local.scale,
+    });
+    const before = worldAt();
+    const { wrapper } = await mountWithApp(ZoomControls);
+    await wrapper.find('[aria-label="Zoom in"]').trigger('click');
+    expect(local.scale).toBeCloseTo(max, 5);
+    const after = worldAt();
+    expect(after.x).toBeCloseTo(before.x, 4);
+    expect(after.y).toBeCloseTo(before.y, 4);
     wrapper.unmount();
   });
 
@@ -34,9 +52,12 @@ describe('ZoomControls', () => {
     await sphereBtn.trigger('click');
     expect(wrapper.find('#hearing-sphere-popover').exists()).toBe(true);
 
+    expect(wrapper.find('.popoverValue').text()).toBe('100%');
+
     const slider = wrapper.find('.sphereSlider');
-    await slider.setValue('850');
+    await slider.setValue('170');
     expect(local.audioRadius).toBe(850);
+    expect(wrapper.find('.popoverValue').text()).toBe('170%');
 
     const resetBtn = wrapper.find('.resetBtn');
     expect(resetBtn.exists()).toBe(true);

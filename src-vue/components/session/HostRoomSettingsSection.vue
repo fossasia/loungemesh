@@ -163,7 +163,7 @@ function applyConfirmedFeature() {
         <div class="mediaCopy">
           <h3 class="sectionTitle">Room appearance</h3>
           <p class="sectionHint" :title="gridBackgroundRequirementsHint()">
-            PNG, JPEG, or WebP (max 2 MB) · Shared room floorplan synced identically to every device.
+            PNG, JPEG, or WebP (max 2 MB). At least 1080px on the short side, no wider than 2:1. Same shape on every device.
           </p>
         </div>
         <div class="uploadRow">
