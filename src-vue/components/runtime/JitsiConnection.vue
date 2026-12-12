@@ -52,8 +52,11 @@ watch(
 );
 /* v8 ignore stop */
 
+let isDisposed = false;
+
 /* v8 ignore start */
 function syncSession(isReconnect = false) {
+  if (reconnectStore.isIntentionalLeave) return;
   const roomId = String(route.params.id ?? '');
   return handleSessionConnectionWatch(roomId, connectionStore.connected, {
     connect,
@@ -63,6 +66,7 @@ function syncSession(isReconnect = false) {
     engine,
     conferenceOptions,
     isReconnect,
+    shouldCancel: () => isDisposed || reconnectStore.isIntentionalLeave,
     resetSessionForJoin: (options?: { isReconnect?: boolean }) => {
       const features = useSessionFeaturesStore();
       features.resetHostForJoin(options);
@@ -72,6 +76,9 @@ function syncSession(isReconnect = false) {
   });
 }
 /* v8 ignore stop */
+
+// Clear any prior intentional-leave flag before the immediate route watch runs.
+reconnectStore.setIntentionalLeave(false);
 
 watch(() => route.params.id, () => void syncSession(), { immediate: true });
 
@@ -93,6 +100,7 @@ engine.on('connected', onConnected);
 engine.on('disconnected', onDisconnected);
 
 function cleanupSession() {
+  isDisposed = true;
   reconnectStore.setIntentionalLeave(true);
   reconnectStore.setRetryAction(undefined);
   engine.off('connected', onConnected);
@@ -112,7 +120,6 @@ function onPageHide() {
 }
 
 onMounted(() => {
-  reconnectStore.setIntentionalLeave(false);
   reconnectStore.setRetryAction(() => syncSession(true));
   window.addEventListener('pagehide', onPageHide);
 });

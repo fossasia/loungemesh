@@ -351,6 +351,25 @@ describe('JitsiConnection', () => {
     expect((reconnect as any)._retryAction).toBeUndefined();
   });
 
+  it('ignores connected and disconnected events during intentional leave', async () => {
+    const { wrapper, pinia } = await mountConnection('/session/room-leave');
+    await flushPromises();
+
+    const reconnect = useReconnectStore(pinia);
+    const engine = getMediaEngineInstance();
+    const connectSpy = vi.spyOn(engine, 'connect');
+    connectSpy.mockClear();
+
+    reconnect.setIntentionalLeave(true);
+    engine.emit('disconnected');
+    engine.emit('connected');
+    await flushPromises();
+
+    expect(connectSpy).not.toHaveBeenCalled();
+    connectSpy.mockRestore();
+    wrapper.unmount();
+  });
+
   it('suppresses remote playback while the local person is in the lobby', async () => {
     const engine = getMediaEngineInstance();
     const spy = vi.spyOn(engine, 'setRemotePlaybackSuppressed');

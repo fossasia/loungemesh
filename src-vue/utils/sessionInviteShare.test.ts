@@ -171,6 +171,27 @@ describe('sessionInviteShare', () => {
     expect(empty.ok).toBe(false);
     expect(empty.message).toContain('Enter at least one');
 
+    // Disconnected / not yet joined conference queues invite until conferenceJoined
+    let onJoinedCb: (() => void) | undefined;
+    const queuedSendCommand = vi.fn();
+    const offMock = vi.fn();
+    const queuedRes = await inviteAttendeesToSession('room-1', 'queued@example.com', {
+      sendCommand: queuedSendCommand,
+      isJoined: () => false,
+      on: (_event, fn) => {
+        onJoinedCb = fn;
+      },
+      off: offMock,
+    });
+    expect(queuedRes.ok).toBe(true);
+    expect(queuedSendCommand).not.toHaveBeenCalled();
+    onJoinedCb?.();
+    expect(offMock).toHaveBeenCalledWith('conferenceJoined', onJoinedCb);
+    expect(queuedSendCommand).toHaveBeenCalledWith(
+      'lobby',
+      expect.stringContaining('"action":"invite"'),
+    );
+
     // Waiters: one with direct waiter.email, one via conference.users[id].email, one unrelated
     conference.addUser('w2');
     conference.users.w2.email = 'bob@example.com';

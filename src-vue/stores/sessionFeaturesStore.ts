@@ -140,7 +140,6 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     userGrants: {} as Record<string, Partial<UserGrants>>,
     panel: '' as '' | 'reactions' | 'poll' | 'moderator' | 'participants' | 'notes' | 'whiteboard' | 'chat',
     moderatorTab: 'room' as 'room' | 'people',
-    peopleActionPane: '' as '' | 'add' | 'share',
     pendingHostClaim: false,
     hostEmail: '',
     notesActivitySeq: 0,
@@ -348,12 +347,6 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (allowed.some((item) => (item || '').trim().toLowerCase() === known)) {
         this.approveLobby(id);
       }
-    },
-    openModeratorPeoplePane(pane: 'add' | 'share') {
-      if (!this.isHost && !this.isModerator) return;
-      this.panel = 'moderator';
-      this.moderatorTab = 'people';
-      this.peopleActionPane = pane;
     },
     addInvitedEmails(emails: string[]): string[] {
       const existing = new Set<string>(
@@ -864,7 +857,6 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.lobbyEnabled = true;
       this.panel = '';
       this.moderatorTab = 'room';
-      this.peopleActionPane = '';
       this.moderatorEmails = [];
       this.guestEmails = [];
       this.localLobbyPending = false;

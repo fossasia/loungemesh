@@ -114,7 +114,12 @@ export function syncEmailInputAriaInvalid(
 export async function inviteAttendeesToSession(
   roomName: string,
   rawEmails: string,
-  engine: { sendCommand: (name: string, value: string) => void },
+  engine: {
+    sendCommand: (name: string, value: string) => void;
+    isJoined?: () => boolean;
+    on?: (event: 'conferenceJoined', fn: () => void) => void;
+    off?: (event: 'conferenceJoined', fn: () => void) => void;
+  },
 ): Promise<InviteAttendeesResult> {
   const features = useSessionFeaturesStore();
   if (!features.isHost && !features.isModerator) {
@@ -151,14 +156,31 @@ export async function inviteAttendeesToSession(
   const added = features.addInvitedEmails(valid);
   const email = features.controlEmail();
 
-  engine.sendCommand(
-    'lobby',
-    JSON.stringify({
-      action: 'invite',
-      emails: valid,
-      ...(email ? { email } : {}),
-    }),
-  );
+  const sendLobbyInvite = () => {
+    engine.sendCommand(
+      'lobby',
+      JSON.stringify({
+        action: 'invite',
+        emails: valid,
+        ...(email ? { email } : {}),
+      }),
+    );
+  };
+
+  if (
+    typeof engine.isJoined === 'function' &&
+    !engine.isJoined() &&
+    typeof engine.on === 'function' &&
+    typeof engine.off === 'function'
+  ) {
+    const onJoined = () => {
+      engine.off!('conferenceJoined', onJoined);
+      sendLobbyInvite();
+    };
+    engine.on('conferenceJoined', onJoined);
+  } else {
+    sendLobbyInvite();
+  }
 
   const validSet = new Set(valid);
   for (const waiter of [...features.lobbyWaiting]) {
