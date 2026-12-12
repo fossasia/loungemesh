@@ -28,6 +28,7 @@ model Meeting {
   isScheduled   Boolean        @default(false)
   startTime     DateTime?
   endTime       DateTime?
+  enforceLimit  Boolean        @default(false)
   recurrence    String?        // NONE, DAILY, WEEKLY, MONTHLY, YEARLY
   description   String?
   guestEmails   String[]       @default([])

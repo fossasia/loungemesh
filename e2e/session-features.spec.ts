@@ -184,4 +184,41 @@ test.describe('Session feature controls', () => {
     const screenshareBtn = footer.getByRole('button', { name: /Screenshare/i });
     await expect(screenshareBtn).toBeVisible();
   });
+
+  test('shows ending-soon warning and closes room when time limit is reached', async ({ page }) => {
+    await page.route('**/api/meetings/state/*/init', async (route) => {
+      const now = Date.now();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          role: { role: 'attendee', hostId: 'host-1', isInvited: true },
+          config: {
+            lobbyEnabled: false,
+            stagePromotionEnabled: true,
+            allowParticipantRecording: false,
+            notesTemplate: '',
+            lobbyForm: 'name',
+            enforceLimit: true,
+          },
+          access: {
+            enabledFeatures: { chat: true, notes: false, whiteboard: false, poll: false, stage: true },
+          },
+          timing: {
+            serverNowMs: now,
+            endsAtMs: now + 2500,
+            enforceLimit: true,
+          },
+        }),
+      });
+    });
+
+    await page.goto('/session/e2e-limit-check');
+    await expect(page.getByTestId('meeting-limit-banner')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('meeting-limit-banner')).toContainText('This meeting will end in');
+
+    await expect(page.getByTestId('meeting-ended-screen')).toBeVisible({ timeout: 6000 });
+    await expect(page.getByTestId('meeting-ended-screen')).toContainText('scheduled time limit');
+    await expect(page.getByTestId('btn-limit-home')).toBeVisible();
+  });
 });
