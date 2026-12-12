@@ -53,7 +53,7 @@
     "mediabunny": "^1.66.5",
     "pinia": "^4.1.0",
     "tiptap-markdown": "^0.9.0",
-    "vue": "^3.5.45",
+    "vue": "^3.5.46",
     "vue-router": "^5.5.1",
     "yjs": "^13.6.31"
   }
