@@ -27,7 +27,6 @@ import {
 import { loadEmojiPickerPanel } from '@/components/ui/loadEmojiPickerPanel';
 
 const EmojiPickerPanel = defineAsyncComponent(loadEmojiPickerPanel);
-import { chatPanelWidth, sessionPanelLayout } from '@/constants/sessionPanels';
 import {
   isChatNotificationSoundEnabled,
   setChatNotificationSoundEnabled,
@@ -51,7 +50,6 @@ const inputEl = ref<HTMLTextAreaElement | null>(null);
 const chatError = ref('');
 const editingId = ref<string | null>(null);
 const editDraft = ref('');
-const historyOpen = ref<Record<string, boolean>>({});
 const chatSoundOn = ref(isChatNotificationSoundEnabled());
 const emojiPickerOpen = ref(false);
 onUnmounted(bindKeyboardInset(document.documentElement));
@@ -87,6 +85,7 @@ function sendMessage() {
       conference.appendChatMessage(createChatMessage(senderId, text, -Date.now(), messageId));
       el.value = '';
       chatError.value = '';
+      emojiPickerOpen.value = false;
       playUiSound('send');
     },
   );
@@ -139,23 +138,32 @@ function saveEdit(messageId: string) {
   cancelEdit();
 }
 
-function deleteMessage(messageId: string, nr?: number) {
-  const message = conference.messages.find(
-    (m) => m.messageId === messageId || (nr !== undefined && m.nr === nr),
-  );
+function deleteMessage(messageId?: string, nr?: number) {
+  const message = messageId
+    ? conference.messages.find((m) => m.messageId === messageId)
+    : nr !== undefined && nr >= 0
+      ? conference.messages.find((m) => m.nr === nr)
+      : undefined;
   if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate)) {
     return;
   }
-  conference.removeChatMessage(messageId, nr);
+  if (!chatReady()) {
+    chatError.value = 'Waiting to connect to the room…';
+    return;
+  }
+  const targetId = message.messageId || '';
+  const targetNr = !targetId && message.nr >= 0 ? message.nr : undefined;
+  conference.removeChatMessage(targetId, targetNr);
   engine.sendCommand(
     'chat',
     JSON.stringify({
       action: 'delete',
-      messageId,
-      nr: message.nr >= 0 ? message.nr : undefined,
+      messageId: targetId || undefined,
+      nr: targetNr,
       senderId: localUserId.value,
     }),
   );
+  chatError.value = '';
 }
 
 function onEditKeydown(e: KeyboardEvent, messageId: string) {
@@ -164,14 +172,10 @@ function onEditKeydown(e: KeyboardEvent, messageId: string) {
     cancelEdit();
     return;
   }
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
     saveEdit(messageId);
   }
-}
-
-function toggleHistory(messageId: string) {
-  historyOpen.value[messageId] = !historyOpen.value[messageId];
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -196,7 +200,11 @@ async function scrollChatIfOpen() {
 }
 
 async function onChatPanelOpen(isOpen: boolean) {
-  if (!isOpen) return;
+  if (!isOpen) {
+    cancelEdit();
+    emojiPickerOpen.value = false;
+    return;
+  }
   markChatSeen();
   chatError.value = '';
   await nextTick();
@@ -250,18 +258,13 @@ defineExpose({ open, deleteMessage });
 
 <template>
   <div v-if="features.canUseChat" class="wrap">
-    <MenuCard
-      v-if="open"
-      title="Chat"
-      class="chatCard"
-      :style="{
-        width: chatPanelWidth,
-        height: sessionPanelLayout.height,
-        bottom: sessionPanelLayout.bottom,
-        right: sessionPanelLayout.right,
-      }"
-      :onClose="() => (open = false)"
-    >
+    <Teleport to="body">
+      <MenuCard
+        v-if="open"
+        title="Chat"
+        class="chatCard"
+        :onClose="() => (open = false)"
+      >
       <template #afterTitle>
         <button
           type="button"
@@ -279,9 +282,9 @@ defineExpose({ open, deleteMessage });
         <p v-if="!conference.messages.length" class="empty">No messages yet.</p>
         <div
           v-for="message in conference.messages"
-          :key="`${message.id}-${message.nr}`"
+          :key="message.messageId || `${message.id}-${message.nr}`"
           class="chatEl"
-          :class="{ mine: message.id === localUserId }"
+          :class="{ mine: message.id === localUserId, editing: editingId === message.messageId }"
         >
           <div class="bubble">
             <div class="userName" :style="chatAuthorStyle(message.id)">
@@ -292,6 +295,7 @@ defineExpose({ open, deleteMessage });
               <textarea
                 v-model="editDraft"
                 class="editTa"
+                aria-label="Edit message"
                 rows="2"
                 @keydown="onEditKeydown($event, message.messageId)"
               />
@@ -316,50 +320,45 @@ defineExpose({ open, deleteMessage });
                   <span v-else>{{ seg.text }}</span>
                 </template>
               </span>
-              <p v-if="message.editedAt" class="edited">
-                Edited {{ formatEditedAt(message.editedAt) }}
-              </p>
               <div
-                v-if="features.isHost && message.history?.length"
-                class="historyBlock"
+                v-if="
+                  message.editedAt ||
+                  canEditChatMessage(message, localUserId) ||
+                  canDeleteChatMessage(message, localUserId, features.canModerate)
+                "
+                class="bubbleMeta"
               >
-                <button
-                  type="button"
-                  class="linkBtn subtle"
-                  @click="toggleHistory(message.messageId)"
+                <p v-if="message.editedAt" class="edited">
+                  Edited {{ formatEditedAt(message.editedAt) }}
+                </p>
+                <div
+                  v-if="
+                    canEditChatMessage(message, localUserId) ||
+                    canDeleteChatMessage(message, localUserId, features.canModerate)
+                  "
+                  class="msgActions"
                 >
-                  {{ historyOpen[message.messageId] ? 'Hide' : 'Show' }} previous versions
-                </button>
-                <ul v-if="historyOpen[message.messageId]" class="historyList">
-                  <li v-for="(prev, idx) in message.history" :key="idx">{{ prev }}</li>
-                </ul>
+                  <button
+                    v-if="canEditChatMessage(message, localUserId)"
+                    type="button"
+                    class="linkBtn subtle"
+                    aria-label="Edit message"
+                    @click="startEdit(message.messageId, message.text)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    v-if="canDeleteChatMessage(message, localUserId, features.canModerate)"
+                    type="button"
+                    class="delBtn"
+                    aria-label="Delete message"
+                    @click="deleteMessage(message.messageId, message.nr)"
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
             </template>
-
-            <div
-              v-if="editingId !== message.messageId && canEditChatMessage(message, localUserId)"
-              class="msgActions"
-            >
-              <button
-                type="button"
-                class="linkBtn subtle"
-                @click="startEdit(message.messageId, message.text)"
-              >
-                Edit
-              </button>
-            </div>
-            <div
-              v-if="editingId !== message.messageId && canDeleteChatMessage(message, localUserId, features.canModerate)"
-              class="msgDeleteActions"
-            >
-              <button
-                type="button"
-                class="delBtn subtle"
-                @click="deleteMessage(message.messageId, message.nr)"
-              >
-                Delete
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -381,6 +380,7 @@ defineExpose({ open, deleteMessage });
         >
           <AppIcon name="smile" :size="19" />
         </button>
+        <label for="chatInput" class="sr-only">Message</label>
         <textarea
           ref="inputEl"
           id="chatInput"
@@ -399,7 +399,8 @@ defineExpose({ open, deleteMessage });
           <AppIcon name="send" :size="16" />
         </button>
       </div>
-    </MenuCard>
+      </MenuCard>
+    </Teleport>
 
     <IconButton
       label="Chat"
@@ -419,199 +420,274 @@ defineExpose({ open, deleteMessage });
   display: inline-flex;
 }
 .chatCard {
-  display: flex;
-  flex-direction: column;
-  top: auto;
+  --chat-inset: 16px;
+  --chat-bottom: max(
+    88px + env(safe-area-inset-bottom, 0px),
+    var(--lm-keyboard-inset, 0px) + 8px
+  );
+  --chat-avail-h: calc(100dvh - var(--chat-bottom) - 12px - env(safe-area-inset-top, 0px));
+  right: var(--chat-inset);
+  bottom: var(--chat-bottom);
+  width: min(400px, calc(100vw - var(--chat-inset) * 2));
+  height: min(720px, var(--chat-avail-h));
+  max-height: var(--chat-avail-h);
+  overflow: hidden;
+}
+.chatCard :deep(.header) {
+  flex-shrink: 0;
+  padding: 10px 14px 8px;
+}
+.chatCard :deep(.content) {
+  padding: 8px 12px 12px;
 }
 @media (max-width: 768px) {
   .chatCard {
-    left: 8px !important;
-    right: 8px !important;
-    width: auto !important;
-    top: auto !important;
-    bottom: calc(112px + var(--lm-keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
-    height: min(62dvh, calc(100dvh - 180px)) !important;
-    max-height: calc(100dvh - 180px) !important;
-    display: flex !important;
-    flex-direction: column;
-  }
-  .messages {
-    flex: 1 1 auto;
-  }
-  .input {
-    position: sticky;
-    bottom: 0;
-    background: var(--color-bg-card);
+    --chat-inset: 8px;
+    --chat-bottom: max(
+      112px + env(safe-area-inset-bottom, 0px),
+      var(--lm-keyboard-inset, 0px) + 8px
+    );
+    left: var(--chat-inset);
+    width: auto;
+    height: min(62dvh, var(--chat-avail-h));
   }
 }
 .messages {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  padding: 4px 0;
-  margin-bottom: 10px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px;
+  margin-bottom: 8px;
 }
 .empty {
-  margin: 0;
-  color: var(--color-mono30);
+  margin: auto;
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--color-mono40);
   font-size: var(--fs-small);
 }
 .chatEl {
-  margin-bottom: 12px;
   display: flex;
+  min-width: 0;
 }
 .chatEl.mine {
   justify-content: flex-end;
 }
 .bubble {
-  max-width: 92%;
-  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 85%;
+  padding: 6px 10px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--color-bg-card);
   border: 1px solid var(--line-light);
   text-align: left;
+  box-sizing: border-box;
 }
 .chatEl.mine .bubble {
   background: var(--color-mono95);
   border-color: var(--color-mono80);
 }
+.chatEl.editing .bubble {
+  width: 100%;
+  max-width: 100%;
+}
 .userName {
-  font-size: 0.8em;
-  line-height: 1.2;
-  padding-bottom: 4px;
-  font-weight: 700;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  font-weight: var(--fw-bold);
 }
 .msgText {
-  color: #272a35;
-  font-size: 1em;
+  color: var(--color-text-default);
+  font-size: 0.9rem;
   line-height: 1.35;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 .msgText a {
-  color: var(--color-blue100);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.bubbleMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 8px;
+  margin-top: 1px;
 }
 .edited {
-  margin: 6px 0 0;
-  font-size: var(--fs-small);
-  color: var(--color-mono30);
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--color-mono40);
   font-style: italic;
 }
-.historyBlock {
-  margin-top: 6px;
-}
-.historyList {
-  margin: 6px 0 0;
-  padding-left: 1.1rem;
-  font-size: var(--fs-small);
-  color: var(--color-mono30);
-}
 .msgActions {
-  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.msgDeleteActions {
-  margin-top: 4px;
+.edited + .msgActions {
+  margin-left: auto;
 }
+@media (hover: hover) {
+  .msgActions {
+    opacity: 0.65;
+    transition: opacity 0.15s ease;
+  }
+  .bubble:hover .msgActions,
+  .bubble:focus-within .msgActions {
+    opacity: 1;
+  }
+}
+.linkBtn,
 .delBtn {
-  background: none;
   border: none;
-  padding: 0;
-  font-size: 11px;
-  color: var(--color-danger, #ef4444);
+  background: transparent;
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: 0.7rem;
+  font-weight: var(--fw-bold);
   cursor: pointer;
   line-height: 1.2;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.linkBtn {
+  color: var(--color-text-primary);
+}
+.linkBtn.subtle {
+  color: var(--color-mono40);
+  font-weight: var(--fw-medium);
+}
+.linkBtn:hover {
+  background: var(--btn-default-bg-hover);
+  color: var(--color-text-primary);
+}
+.delBtn {
+  color: var(--color-text-warning);
+  font-weight: var(--fw-medium);
 }
 .delBtn:hover {
+  background: color-mix(in srgb, var(--color-red100) 12%, transparent);
   text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .linkBtn,
+  .delBtn {
+    min-height: 28px;
+    padding: 3px 6px;
+  }
 }
 .editBox {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .editTa {
   width: 100%;
+  min-width: 0;
+  max-height: 160px;
   box-sizing: border-box;
-  border: 1px solid var(--line-dark);
+  border: 1.5px solid var(--line-default);
   border-radius: var(--radius-sm);
-  padding: 6px;
+  padding: 6px 8px;
+  background: var(--color-mono100);
+  color: var(--color-text-default);
   font-family: var(--font-body);
   font-size: var(--fs-body);
+  line-height: 1.4;
   resize: vertical;
+  overflow-y: auto;
+}
+.editTa:focus-visible {
+  outline: none;
+  border-color: var(--color-blue100);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-blue100) 18%, transparent);
 }
 .editActions {
   display: flex;
-  gap: 10px;
-}
-.linkBtn {
-  border: none;
-  background: none;
-  padding: 0;
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--color-blue100);
-  cursor: pointer;
-  font-family: var(--font-body);
-}
-.linkBtn.subtle {
-  color: var(--color-mono30);
-  font-weight: 500;
+  gap: 6px;
 }
 .emojiPickerWrap {
   width: 100%;
   min-width: 0;
+  min-height: 0;
   margin-bottom: 10px;
-  flex-shrink: 0;
-  overflow: visible;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-sizing: border-box;
+}
+.emojiPickerWrap :deep(.loungeEmojiPicker),
+.emojiPickerWrap :deep(.emoji-mart) {
+  min-height: 0;
+  max-height: min(320px, 42dvh);
+}
+.emojiPickerWrap :deep(.emoji-mart-scroll) {
+  min-height: 0;
 }
 .emojiToggle {
   border: none;
   background: transparent;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   cursor: pointer;
-  color: var(--color-mono40, #64748b);
+  color: var(--color-mono40);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-bottom: 2px;
-  transition: all 0.15s ease;
+  margin-bottom: 1px;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .emojiToggle:hover {
-  background: var(--btn-default-bg-hover, #f1f5f9);
-  color: var(--color-blue100, #4f6ef7);
-  transform: scale(1.06);
+  background: var(--btn-default-bg-hover);
+  color: var(--color-blue100);
 }
 .emojiToggle[aria-expanded='true'] {
-  color: var(--color-blue100, #4f6ef7);
-  background: #e0e7ff;
+  color: var(--color-blue100);
+  background: var(--color-mono95);
 }
 .chatErr {
-  margin: 0 0 8px;
+  flex-shrink: 0;
+  margin: 0 0 6px;
   font-size: var(--fs-small);
-  color: var(--color-red100);
+  color: var(--color-text-warning);
 }
 .input {
+  flex-shrink: 0;
   display: flex;
   flex-direction: row;
   align-items: flex-end;
   border-radius: 20px;
-  min-height: 44px;
-  background: #ffffff;
-  border: 1.5px solid rgba(203, 213, 225, 0.85);
-  padding: 4px 6px 4px 8px;
+  min-height: 40px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--color-mono80);
+  padding: 3px 5px 3px 8px;
   gap: 6px;
-  box-shadow: 0 1px 3px rgba(30, 34, 64, 0.04);
   box-sizing: border-box;
-  transition: border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 .input:focus-within {
-  border-color: var(--color-blue100, #4f6ef7);
-  box-shadow: 0 0 0 3px rgba(79, 110, 247, 0.15), 0 2px 6px rgba(79, 110, 247, 0.08);
+  background: var(--color-mono100);
+  border-color: var(--color-blue100);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-blue100) 16%, transparent);
 }
 .notifyToggle {
   border: none;
@@ -622,7 +698,7 @@ defineExpose({ open, deleteMessage });
   margin-left: 2px;
   cursor: pointer;
   color: var(--color-mono30);
-  border-radius: 50px;
+  border-radius: var(--radius-round);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -636,45 +712,63 @@ defineExpose({ open, deleteMessage });
 }
 .ta {
   flex: 1;
+  min-width: 0;
   resize: none;
   margin: 0;
-  padding: 6px 4px 5px;
+  padding: 5px 4px 4px;
   border: none;
   outline: none;
   font-family: var(--font-body);
-  font-size: 0.92rem;
-  line-height: 1.4;
-  color: var(--color-mono10, #1e293b);
+  font-size: var(--fs-body);
+  line-height: 1.35;
+  color: var(--color-text-default);
   background: transparent;
-  max-height: 120px;
+  max-height: 110px;
   box-sizing: border-box;
 }
 .ta::placeholder {
-  color: #94a3b8;
+  color: var(--color-mono40);
 }
 .send {
   border: none;
-  background: linear-gradient(135deg, #4f6ef7 0%, #3b82f6 100%);
-  width: 34px;
-  height: 34px;
+  background: var(--btn-primary-bg);
+  width: 30px;
+  height: 30px;
   padding: 0;
   border-radius: 50%;
   cursor: pointer;
-  color: #ffffff;
+  color: var(--btn-primary-fg);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-bottom: 2px;
-  box-shadow: 0 2px 6px rgba(79, 110, 247, 0.3);
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  margin-bottom: 1px;
+  transition: filter 0.15s ease, transform 0.15s ease;
 }
 .send:hover {
-  background: linear-gradient(135deg, #4361ee 0%, #2563eb 100%);
-  transform: translateY(-1px) scale(1.05);
-  box-shadow: 0 4px 12px rgba(79, 110, 247, 0.45);
+  filter: brightness(0.92);
+  transform: translateY(-1px);
 }
 .send:active {
   transform: translateY(0) scale(0.96);
+}
+.notifyToggle:focus-visible,
+.emojiToggle:focus-visible,
+.send:focus-visible,
+.linkBtn:focus-visible,
+.delBtn:focus-visible {
+  outline: 2px solid var(--color-blue100);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 </style>

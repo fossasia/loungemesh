@@ -393,7 +393,7 @@ describe('ChatPanel', () => {
     wrapper.unmount();
   });
 
-  it('edits messages, shows edited label, and reveals history for hosts', async () => {
+  it('edits messages and shows edited label', async () => {
     const conference = useConferenceStore();
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
@@ -402,7 +402,7 @@ describe('ChatPanel', () => {
     conference.conferenceObject = {} as never;
     conference.isJoined = true;
     conference.messages = [
-      { ...chatMsg('me', 'original', 1), history: ['older version'] },
+      chatMsg('me', 'original', 1),
       chatMsg('bob', 'from bob', 2),
     ];
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
@@ -412,15 +412,15 @@ describe('ChatPanel', () => {
     const editBtn = wrapper.findAll('.linkBtn.subtle').find((b) => b.text() === 'Edit');
     expect(editBtn).toBeTruthy();
     await editBtn!.trigger('click');
-    const editTa = wrapper.find('.editTa');
-    await editTa.setValue('updated text');
+    await wrapper.find('.editTa').setValue('updated text');
     await wrapper.find('.linkBtn').trigger('click');
     expect(conference.messages[0].text).toBe('updated text');
     expect(conference.messages[0].editedAt).toBeTruthy();
     expect(cmdSpy).toHaveBeenCalledWith('chat', expect.stringContaining('"action":"edit"'));
     expect(wrapper.text()).toContain('Edited');
-    await wrapper.find('.linkBtn.subtle').trigger('click');
-    expect(wrapper.find('.historyList').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('previous versions');
+    await editBtn!.trigger('click');
+    const editTa = wrapper.find('.editTa');
     await editTa.setValue('keyboard save');
     editTa.element.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
@@ -430,6 +430,21 @@ describe('ChatPanel', () => {
     await wrapper.find('.editTa').setValue('line two');
     await wrapper.find('.editTa').trigger('keydown', { key: 'Enter', shiftKey: true });
     expect(wrapper.find('.editTa').exists()).toBe(true);
+    await wrapper.find('.editTa').trigger('keydown', { key: 'Enter', isComposing: true });
+    expect(wrapper.find('.editTa').exists()).toBe(true);
+    const editCmdsBeforeIme = cmdSpy.mock.calls.filter(
+      ([name, val]) => name === 'chat' && typeof val === 'string' && val.includes('"action":"edit"'),
+    ).length;
+    const ime229 = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(ime229, 'keyCode', { value: 229 });
+    wrapper.find('.editTa').element.dispatchEvent(ime229);
+    await nextTick();
+    expect(wrapper.find('.editTa').exists()).toBe(true);
+    expect(conference.messages[0].text).toBe('keyboard save');
+    const editCmdsAfterIme = cmdSpy.mock.calls.filter(
+      ([name, val]) => name === 'chat' && typeof val === 'string' && val.includes('"action":"edit"'),
+    ).length;
+    expect(editCmdsAfterIme).toBe(editCmdsBeforeIme);
     await editBtn!.trigger('click');
     await wrapper.find('.editTa').setValue('nope');
     await wrapper.find('.editActions .subtle').trigger('click');
@@ -714,9 +729,15 @@ describe('ChatPanel', () => {
     conference.isJoined = true;
     await flushPromises();
 
-    // 5. Cover line 110: saveEdit early returns
+    // 5. Cover line 110: saveEdit early returns (missing id and non-author/moderator)
     vm.saveEdit('non-existent-id');
     vm.saveEdit('msg-1');
+    const featuresForSave = useSessionFeaturesStore();
+    featuresForSave.setHost('me');
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    vm.saveEdit('msg-1');
+    expect(conference.messages.find((m) => m.messageId === 'msg-1')?.text).toBe('hello');
+    expect(cmdSpy).not.toHaveBeenCalled();
 
     // 6. Cover line 145: e.key === 'Enter' && !e.shiftKey in edit mode
     // Let's mount another ChatPanel, open it, add a message, start edit, and trigger keydown Enter
@@ -767,8 +788,11 @@ describe('ChatPanel', () => {
     const { wrapper } = await mountWithApp(ChatPanel);
     await wrapper.find('button.ibtn').trigger('click');
 
-    // attendee1 sees edit and delete on their own message, but NEITHER on attendee2's message
-    const deleteBtns = wrapper.findAll('.msgDeleteActions .delBtn');
+    // attendee1 sees edit and delete in a single .msgActions row on their own message,
+    // and NEITHER on attendee2's message
+    const actionRows = wrapper.findAll('.msgActions');
+    expect(actionRows).toHaveLength(1);
+    const deleteBtns = wrapper.findAll('.msgActions .delBtn');
     expect(deleteBtns).toHaveLength(1); // Only for attendee1's message
 
     const editBtns = wrapper.findAll('.msgActions .linkBtn');
@@ -786,12 +810,39 @@ describe('ChatPanel', () => {
     // Calling deleteMessage on non-existent or unauthorized message is no-op
     (wrapper.vm as any).deleteMessage('non-existent');
     (wrapper.vm as any).deleteMessage('attendee2', 2);
+    (wrapper.vm as any).deleteMessage('', -1);
     expect(conference.messages).toHaveLength(1);
 
-    // Deleting message with negative nr
-    conference.messages.unshift({ id: 'attendee1', text: 'neg', nr: -1, messageId: 'm-neg' });
-    (wrapper.vm as any).deleteMessage('m-neg', -1);
+    // Legacy message without messageId falls back cleanly to nr >= 0
+    conference.messages.push({ id: 'attendee1', text: 'no-id', nr: 9 });
+    (wrapper.vm as any).deleteMessage(undefined, 9);
     expect(conference.messages).toHaveLength(1);
+
+    // Deleting message with negative nr only removes that message, not other nr: -1 messages
+    conference.messages.unshift(
+      { id: 'attendee1', text: 'neg-keep', nr: -1, messageId: 'm-neg-keep' },
+      { id: 'attendee1', text: 'neg', nr: -1, messageId: 'm-neg' },
+    );
+    (wrapper.vm as any).deleteMessage('m-neg', -1);
+    expect(conference.messages.map((m) => m.messageId)).toEqual([
+      'm-neg-keep',
+      chatMsg('attendee2', 'their message', 2).messageId,
+    ]);
+    (wrapper.vm as any).deleteMessage('m-neg-keep', -1);
+    expect(conference.messages).toHaveLength(1);
+    (wrapper.vm as any).deleteMessage('missing', -1);
+    expect(conference.messages).toHaveLength(1);
+
+    // Deleting a message when multiple messages share nr === 0 deletes only the clicked messageId
+    conference.messages = [
+      { id: 'attendee1', text: 'first', nr: 0, messageId: 'm-first' },
+      { id: 'attendee1', text: 'second', nr: 0, messageId: 'm-second' },
+      { id: 'attendee1', text: 'third', nr: 0, messageId: 'm-third' },
+    ];
+    await nextTick();
+    const zeroBtns = wrapper.findAll('.msgActions .delBtn');
+    await zeroBtns[2]!.trigger('click');
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['m-first', 'm-second']);
 
     wrapper.unmount();
 
@@ -800,22 +851,49 @@ describe('ChatPanel', () => {
     features.setHost('host1');
     features.panel = '';
     conference.messages = [
-      chatMsg('attendee2', 'their message', 2),
+      { ...chatMsg('attendee2', 'their message', 2), editedAt: 1000 },
     ];
 
     const { wrapper: modWrapper } = await mountWithApp(ChatPanel);
     await modWrapper.find('button.ibtn').trigger('click');
 
-    // Moderator sees Delete on other's message, but NOT Edit (only original owner can edit!)
-    const modDeleteBtns = modWrapper.findAll('.msgDeleteActions .delBtn');
+    // Moderator/host sees Delete on other's message,
+    // but NOT Edit (only original owner can edit!) or previous versions
+    const modDeleteBtns = modWrapper.findAll('.msgActions .delBtn');
     expect(modDeleteBtns).toHaveLength(1);
 
     const modEditBtns = modWrapper.findAll('.msgActions .linkBtn');
     expect(modEditBtns).toHaveLength(0); // Moderator CANNOT edit other's message!
+    expect(modWrapper.text()).not.toContain('previous versions');
 
     // Moderator deletes attendee2's message
     await modDeleteBtns[0]!.trigger('click');
     expect(conference.messages).toHaveLength(0);
+
+    // Granted moderator (non-host) sends 3 messages, edits #1, deletes #3 -> only #3 removed
+    vi.spyOn(getMediaEngineInstance(), 'sendTextMessage').mockReturnValue(true);
+    features.hostId = 'other-host';
+    features.userGrants = { ...features.userGrants, mod1: { moderator: true } };
+    local.setMyID('mod1');
+    const modTa = modWrapper.find('#chatInput');
+    for (const msg of ['mod-one', 'mod-two', 'mod-three']) {
+      await modTa.setValue(msg);
+      await modWrapper.find('button.send').trigger('click');
+    }
+    await modWrapper.findAll('.msgActions .linkBtn')[0]!.trigger('click');
+    await modWrapper.find('.editTa').setValue('mod-one-edited');
+    await modWrapper.find('.editActions .linkBtn').trigger('click');
+    await nextTick();
+    await modWrapper.findAll('.msgActions .delBtn')[2]!.trigger('click');
+    expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
+
+    // Offline delete does not remove local message when conference is not ready
+    conference.conferenceObject = undefined;
+    conference.isJoined = false;
+    await nextTick();
+    await modWrapper.findAll('.msgActions .delBtn')[0]!.trigger('click');
+    expect(conference.messages.map((m) => m.text)).toEqual(['mod-one-edited', 'mod-two']);
+    expect(modWrapper.find('.chatErr').text()).toContain('Waiting to connect');
 
     modWrapper.unmount();
   });

@@ -231,7 +231,6 @@ describe('conferenceStore', () => {
       text: 'hi',
       nr: -1,
       messageId: 'm-local',
-      history: [],
     });
     store.ingestChatMessage('me', 'hi', 42);
     expect(store.messages[0]).toMatchObject({ id: 'me', text: 'hi', nr: 42 });
@@ -239,7 +238,6 @@ describe('conferenceStore', () => {
     expect(store.messages).toHaveLength(1);
     store.editChatMessage(store.messages[0].messageId, 'edited', 99);
     expect(store.messages[0].text).toBe('edited');
-    expect(store.messages[0].history).toEqual(['hi']);
     store.ingestChatMessage('other', 'yo', 43);
     expect(store.messages).toHaveLength(2);
   });
@@ -261,11 +259,52 @@ describe('conferenceStore', () => {
       text: 'queued',
       nr: -5,
       messageId: 'local-wire',
-      history: [],
     });
     store.ingestChatMessage('me', encodeChatWireText('local-wire', 'queued'), 11);
     expect(store.messages).toHaveLength(2);
     expect(store.messages[1]).toMatchObject({ nr: 11, text: 'queued' });
+
+    // Distinct wire IDs with same author/text and nr = -1 are not collapsed
+    store.ingestChatMessage('peer', encodeChatWireText('hist-1', 'same'), -1);
+    store.ingestChatMessage('peer', encodeChatWireText('hist-2', 'same'), -1);
+    expect(store.messages.filter((m) => m.text === 'same')).toHaveLength(2);
+
+    // Deleted legacy or wire-ID messages cannot be re-ingested
+    const legacy = store.messages[0];
+    store.removeChatMessage('hist-1');
+    store.ingestChatMessage('peer', encodeChatWireText('hist-1', 'same'), -1);
+    expect(store.messages.some((m) => m.messageId === 'hist-1')).toBe(false);
+
+    store.ingestChatMessage('legacy-peer', 'legacy-text', 20);
+    const legacyId = store.messages.find((m) => m.text === 'legacy-text')!.messageId!;
+    store.removeChatMessage(legacyId);
+    store.ingestChatMessage('legacy-peer', 'legacy-text', 20);
+    expect(store.messages.some((m) => m.text === 'legacy-text')).toBe(false);
+
+    // Unencoded live message with nr = -1 is appended
+    store.ingestChatMessage('peer', 'plain-live', -1);
+    expect(store.messages.some((m) => m.text === 'plain-live')).toBe(true);
+
+    // Pending owner delete is cleared on explicit removeChatMessage and ignored when empty
+    store.recordPendingOwnerDelete('', 'peer');
+    store.recordPendingOwnerDelete('pend-1', 'peer');
+    store.removeChatMessage('pend-1');
+    expect(store.pendingOwnerDeletes['pend-1']).toBeUndefined();
+
+    // Multiple pending deletes for the same messageId preserve all senders across arrival order
+    store.recordPendingOwnerDelete('pend-multi', 'author-a');
+    store.recordPendingOwnerDelete('pend-multi', 'other-b');
+    store.recordPendingOwnerDelete('pend-multi', 'author-a');
+    expect(store.pendingOwnerDeletes['pend-multi']).toEqual(['author-a', 'other-b']);
+    store.ingestChatMessage('author-a', encodeChatWireText('pend-multi', 'deleted post'), 30);
+    expect(store.messages.some((m) => m.messageId === 'pend-multi')).toBe(false);
+    expect(store.pendingOwnerDeletes['pend-multi']).toBeUndefined();
+
+    // Delayed post from a different author is not blocked by another participant's pending delete
+    store.recordPendingOwnerDelete('pend-other', 'other-b');
+    store.ingestChatMessage('author-c', encodeChatWireText('pend-other', 'valid post'), 31);
+    expect(store.messages.some((m) => m.messageId === 'pend-other')).toBe(true);
+    expect(legacy.messageId).toBe('shared-id');
   });
 
   it('leaveConference resets state', () => {
@@ -273,10 +312,14 @@ describe('conferenceStore', () => {
     store.addUser('u5');
     store.isJoined = true;
     store.messages = [{ id: 'u5', text: 'hi', nr: 1 }];
+    store.deletedMessageIds = ['d1'];
+    store.pendingOwnerDeletes = { p1: ['u5'] };
     store.leaveConference();
     expect(store.isJoined).toBe(false);
     expect(store.users).toEqual({});
     expect(store.messages).toEqual([]);
+    expect(store.deletedMessageIds).toEqual([]);
+    expect(store.pendingOwnerDeletes).toEqual({});
   });
 
   it('handles screenshareAudio track actions', () => {
@@ -307,6 +350,24 @@ describe('conferenceStore', () => {
 
     store.removeChatMessage('non-existent');
     expect(store.messages).toHaveLength(1);
+
+    store.messages = [
+      { id: 'u1', text: 'first', nr: -1, messageId: 'live-1' },
+      { id: 'u2', text: 'second', nr: -1, messageId: 'live-2' },
+    ];
+    store.removeChatMessage('non-existent', -1);
+    expect(store.messages).toHaveLength(2);
+    store.removeChatMessage('live-1', -1);
+    expect(store.messages).toHaveLength(1);
+    expect(store.messages[0].messageId).toBe('live-2');
+
+    store.messages = [
+      { id: 'u1', text: 'zero-a', nr: 0, messageId: 'z-1' },
+      { id: 'u1', text: 'zero-b', nr: 0, messageId: 'z-2' },
+    ];
+    store.removeChatMessage('missing-z', 0);
+    store.removeChatMessage('', -1);
+    expect(store.messages.map((m) => m.messageId)).toEqual(['z-1', 'z-2']);
   });
 
   it('deduplicates users by session userKey', () => {

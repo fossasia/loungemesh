@@ -45,9 +45,9 @@ export function findChatMessage(
   messages: ChatMessage[],
   ref: ChatMessageRef,
 ): ChatMessage | undefined {
-  const byId = messages.find((m) => m.messageId === ref.messageId);
+  const byId = ref.messageId ? messages.find((m) => m.messageId === ref.messageId) : undefined;
   if (byId) return byId;
-  if (ref.nr == null || !ref.authorId) return undefined;
+  if (ref.nr == null || ref.nr < 0 || !ref.authorId) return undefined;
   return messages.find((m) => m.nr === ref.nr && m.id === ref.authorId);
 }
 
@@ -56,7 +56,9 @@ export function canApplyChatEdit(
   messageId: string,
   editorId: string,
   nr?: number,
+  senderId?: string,
 ): boolean {
+  if (!editorId || !senderId || senderId !== editorId) return false;
   const message = findChatMessage(messages, { messageId, nr, authorId: editorId });
   return !!message && message.id === editorId;
 }
@@ -72,10 +74,26 @@ export function applyChatEdit(
   const idx = messages.indexOf(current);
   if (idx < 0) return messages;
   if (current.text === text) return messages;
-  const history = [...(current.history ?? []), current.text];
   const next = [...messages];
-  next[idx] = { ...current, text, editedAt, history };
+  next[idx] = { ...current, text, editedAt };
   return next;
+}
+
+let fallbackMessageSeq = 0;
+
+function hashMessageText(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+export function createChatMessageId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `m-${Date.now()}`;
 }
 
 export function createChatMessage(
@@ -88,7 +106,10 @@ export function createChatMessage(
     id: senderId,
     text,
     nr,
-    messageId: messageId ?? `m-${nr}-${senderId}`,
-    history: [],
+    messageId:
+      messageId ??
+      (nr >= 0
+        ? `m-${nr}-${senderId}-${hashMessageText(text)}`
+        : `m-live-${++fallbackMessageSeq}-${senderId}`),
   };
 }

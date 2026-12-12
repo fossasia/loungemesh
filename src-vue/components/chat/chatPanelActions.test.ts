@@ -21,9 +21,29 @@ describe('chatPanelActions', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('sends on enter', () => {
+  it('sends on enter and respects IME composition and shift+enter', () => {
     const textarea = document.createElement('textarea');
     const send = vi.fn();
+    const composing = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      isComposing: true,
+      cancelable: true,
+    });
+    expect(handleChatKeydown(composing, textarea, send)).toBe(false);
+    expect(composing.defaultPrevented).toBe(false);
+    const ime229 = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+    Object.defineProperty(ime229, 'keyCode', { value: 229 });
+    expect(handleChatKeydown(ime229, textarea, send)).toBe(false);
+    expect(ime229.defaultPrevented).toBe(false);
+    const shiftEnter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      shiftKey: true,
+      cancelable: true,
+    });
+    expect(handleChatKeydown(shiftEnter, textarea, send)).toBe(false);
+    expect(shiftEnter.defaultPrevented).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
     const event = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
     handleChatKeydown(event, textarea, send);
     expect(send).toHaveBeenCalled();

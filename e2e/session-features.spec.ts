@@ -62,8 +62,35 @@ test.describe('Session feature controls', () => {
 
     await footer.getByRole('button', { name: 'Chat' }).click();
     await expect(page.getByText('No messages yet.')).toBeVisible();
+    await page.locator('#chatInput').fill('Hello world');
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Send message' }).click();
+      await expect(page.getByText('Hello world')).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Edit message' }).click();
+    await page.getByRole('textbox', { name: 'Edit message' }).fill('Edited world');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Edited world')).toBeVisible();
+    await expect(page.locator('.chatCard .edited')).toBeVisible();
+    await page.locator('#chatInput').fill('Second msg');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.getByText('Second msg')).toBeVisible();
+    await page.locator('#chatInput').fill('Third msg');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.getByText('Third msg')).toBeVisible();
+    await page.locator('.chatEl', { hasText: 'Third msg' }).getByRole('button', { name: 'Delete message' }).click();
+    await expect(page.getByText('Third msg')).not.toBeVisible();
+    await expect(page.getByText('Edited world')).toBeVisible();
+    await expect(page.getByText('Second msg')).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 667 });
+    const box = await page.locator('.chatCard').boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(667);
     await footer.getByRole('button', { name: 'Chat' }).click();
-    await expect(page.getByText('No messages yet.')).not.toBeVisible();
+    await expect(page.locator('.chatCard')).not.toBeVisible();
 
     const notesBtn = footer.getByRole('button', { name: 'Shared notes' });
     await expect(notesBtn).not.toBeVisible();
