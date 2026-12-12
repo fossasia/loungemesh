@@ -25,6 +25,12 @@ describe('handleSessionCommand', () => {
     conference.addUser('u1');
     handleSessionCommand('pos', { value: JSON.stringify({ id: 'u1', x: 1, y: 2 }) });
     expect(conference.users.u1.pos).toEqual({ x: 1, y: 2 });
+    expect(conference.users.u1.avatarSize).toBe(200);
+    handleSessionCommand('pos', { value: JSON.stringify({ id: 'u1', x: 4, y: 5, s: 240 }) });
+    expect(conference.users.u1.pos).toEqual({ x: 4, y: 5 });
+    expect(conference.users.u1.avatarSize).toBe(240);
+    handleSessionCommand('pos', { value: JSON.stringify({ id: 'u1', x: 4, y: 5, s: 999 }) });
+    expect(conference.users.u1.avatarSize).toBe(280);
 
     handleSessionCommand('name', { value: JSON.stringify({ id: 'u1', name: 'Renamed' }) });
     expect(conference.users.u1.user?._displayName).toBe('Renamed');
@@ -1191,11 +1197,13 @@ describe('handleSessionCommand', () => {
         id: 'peer_1',
         userKey: 'uk_peer_1',
         pos: { x: 500, y: 500 },
+        s: 180,
         name: 'Peer 1',
       }),
     });
     expect(conference.users['peer_1']).toBeDefined();
     expect(conference.users['peer_1'].pos).toEqual({ x: 500, y: 500 });
+    expect(conference.users['peer_1'].avatarSize).toBe(180);
     expect(conference.users['peer_1'].user?._displayName).toBe('Peer 1');
     const features = useSessionFeaturesStore();
     features.admitParticipantEmail('', 'a@b.c');
@@ -1261,6 +1269,7 @@ describe('handleSessionCommand', () => {
       'hello',
       expect.stringContaining('"id":"local_me"'),
     );
+    expect(cmdSpy).toHaveBeenCalledWith('hello', expect.stringContaining('"s":200'));
     cmdSpy.mockRestore();
   });
 

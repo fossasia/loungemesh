@@ -89,8 +89,19 @@ function onPointerMove(e: PointerEvent) {
     };
     const nextScale = pinchStartScale * (dist / pinchStartDist);
     const minAllowed = localStore.minAllowedScale();
-    const zoomed = panForZoomAtPoint(translatedPan, localStore.scale, nextScale, mid.x, mid.y, minAllowed);
-    localStore.setPanZoom(clampedPanZoom(zoomed.pan, zoomed.scale, localStore.activePanBounds(), minAllowed));
+    const maxAllowed = localStore.maxAllowedScale();
+    const zoomed = panForZoomAtPoint(
+      translatedPan,
+      localStore.scale,
+      nextScale,
+      mid.x,
+      mid.y,
+      minAllowed,
+      maxAllowed,
+    );
+    localStore.setPanZoom(
+      clampedPanZoom(zoomed.pan, zoomed.scale, localStore.activePanBounds(), minAllowed, maxAllowed),
+    );
     pinchLastMid = mid;
     void nextTick(() => localStore.calculateUsersOnScreen());
     return;
@@ -124,8 +135,17 @@ function onWheel(e: WheelEvent) {
   e.preventDefault();
   const step = wheelScaleDelta(e);
   const minAllowed = localStore.minAllowedScale();
-  const next = applyZoomStep(localStore.pan, localStore.scale, step, e.clientX, e.clientY, minAllowed);
-  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds(), minAllowed));
+  const maxAllowed = localStore.maxAllowedScale();
+  const next = applyZoomStep(
+    localStore.pan,
+    localStore.scale,
+    step,
+    e.clientX,
+    e.clientY,
+    minAllowed,
+    maxAllowed,
+  );
+  localStore.setPanZoom(clampedPanZoom(next.pan, next.scale, localStore.activePanBounds(), minAllowed, maxAllowed));
   localStore.calculateUsersOnScreen();
 }
 

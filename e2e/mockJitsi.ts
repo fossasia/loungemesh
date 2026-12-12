@@ -37,26 +37,124 @@ export const MOCK_JITSI_SCRIPT = `
   MockTrack.prototype.removeEventListener = function() {};
   MockTrack.prototype.getId = function() { return 'mock-track-' + this._type; };
 
-  function MockConference() {
+  var E2E_BUS_PREFIX = 'loungemesh:e2e:cmdbus:';
+
+  function getPeerId() {
+    try {
+      var id = sessionStorage.getItem('e2e:jitsi:peerId');
+      if (!id) {
+        id = 'peer-' + Math.random().toString(36).slice(2, 10);
+        sessionStorage.setItem('e2e:jitsi:peerId', id);
+      }
+      return id;
+    } catch (e) {
+      return 'peer-local';
+    }
+  }
+
+  function readBus(room) {
+    try {
+      var raw = localStorage.getItem(E2E_BUS_PREFIX + room);
+      if (!raw) return { peers: {}, cmds: [], seq: 0 };
+      var bus = JSON.parse(raw);
+      bus.peers = bus.peers || {};
+      bus.cmds = bus.cmds || [];
+      bus.seq = bus.seq || 0;
+      return bus;
+    } catch (e) {
+      return { peers: {}, cmds: [], seq: 0 };
+    }
+  }
+
+  function writeBus(room, data) {
+    try {
+      localStorage.setItem(E2E_BUS_PREFIX + room, JSON.stringify(data));
+    } catch (e) { /* ignore quota */ }
+  }
+
+  function MockConference(roomName) {
     EventEmitter.call(this);
     this._participants = [];
+    this._room = roomName || 'default';
+    this._peerId = getPeerId();
+    this._listeners = {};
+    this._knownPeers = {};
+    this._lastCmdSeq = 0;
+    var self = this;
   }
   MockConference.prototype = Object.create(EventEmitter.prototype);
+
+  MockConference.prototype._deliver = function(name, value, senderId) {
+    var list = this._listeners[name] || [];
+    var payload = { value: value };
+    for (var i = 0; i < list.length; i++) {
+      try { list[i](payload, senderId); } catch (e) {}
+    }
+  };
+
+  MockConference.prototype._ingestCommands = function(bus) {
+    var self = this;
+    for (var i = 0; i < bus.cmds.length; i++) {
+      var c = bus.cmds[i];
+      if (!c || c.seq <= self._lastCmdSeq) continue;
+      if (c.from === self._peerId) continue;
+      self._deliver(c.name, c.value, c.from);
+      if (c.seq > self._lastCmdSeq) self._lastCmdSeq = c.seq;
+    }
+  };
+
+  MockConference.prototype._watchPeers = function(bus) {
+    var self = this;
+    Object.keys(bus.peers).forEach(function(pid) {
+      if (pid === self._peerId || self._knownPeers[pid]) return;
+      self._knownPeers[pid] = true;
+      self.emit('conference.userJoined', pid, { _displayName: pid });
+    });
+  };
+
+  MockConference.prototype._onBusChanged = function() {
+    var bus = readBus(this._room);
+    this._watchPeers(bus);
+    this._ingestCommands(bus);
+  };
+
   MockConference.prototype.join = function() {
     var self = this;
+    var bus = readBus(this._room);
+    bus.peers[self._peerId] = { ts: Date.now() };
+    writeBus(self._room, bus);
+    try {
+      window.addEventListener('storage', function(e) {
+        if (e.key === E2E_BUS_PREFIX + self._room) self._onBusChanged();
+      });
+    } catch (e) { /* ignore */ }
     setTimeout(function() {
+      self._onBusChanged();
       self.emit('conference.conferenceJoined');
     }, 20);
   };
+
   MockConference.prototype.leave = function() { return Promise.resolve(); };
-  MockConference.prototype.myUserId = function() { return 'local-user'; };
+  MockConference.prototype.myUserId = function() { return this._peerId; };
   MockConference.prototype.getParticipants = function() { return this._participants; };
   MockConference.prototype.setDisplayName = function(name) {};
   MockConference.prototype.sendTextMessage = function() {};
   MockConference.prototype.sendMessage = function() {};
-  MockConference.prototype.sendCommand = function() {};
+  MockConference.prototype.sendCommand = function(name, obj) {
+    var value = obj && obj.value;
+    var bus = readBus(this._room);
+    bus.seq = (bus.seq || 0) + 1;
+    bus.cmds.push({ from: this._peerId, name: name, value: value, seq: bus.seq });
+    if (bus.cmds.length > 300) bus.cmds = bus.cmds.slice(-300);
+    writeBus(this._room, bus);
+    this._deliver(name, value, this._peerId);
+    this._lastCmdSeq = bus.seq;
+  };
   MockConference.prototype.removeCommand = function() {};
-  MockConference.prototype.addCommandListener = function() {};
+  MockConference.prototype.addCommandListener = function(name, fn) {
+    if (!this._listeners[name]) this._listeners[name] = [];
+    this._listeners[name].push(fn);
+  };
   MockConference.prototype.addTrack = function() { return Promise.resolve(); };
   MockConference.prototype.removeTrack = function() { return Promise.resolve(); };
   MockConference.prototype.replaceTrack = function() { return Promise.resolve(); };
@@ -77,8 +175,8 @@ export const MOCK_JITSI_SCRIPT = `
     }, 20);
   };
   MockConnection.prototype.disconnect = function() { return Promise.resolve(); };
-  MockConnection.prototype.initJitsiConference = function(name, options) {
-    return new MockConference();
+  MockConnection.prototype.initJitsiConference = function(name) {
+    return new MockConference(name);
   };
 
   window.JitsiMeetJS = {
@@ -113,6 +211,13 @@ export const MOCK_JITSI_SCRIPT = `
   };
 })();
 `;
+
+/** Fixed Jitsi participant id per browser context (enables multi-tab E2E command relay). */
+export async function setE2EPeerId(page: Page, peerId: string) {
+  await page.addInitScript((id: string) => {
+    sessionStorage.setItem('e2e:jitsi:peerId', id);
+  }, peerId);
+}
 
 export async function setupE2EMocks(page: Page) {
   await page.route('**/libs/lib-jitsi-meet.min.js', async (route) => {

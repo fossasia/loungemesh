@@ -2,15 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GRID_BACKGROUND_REQUIREMENTS } from '@/constants/roomBackground';
 import {
   encodeGridBackgroundForSync,
+  floorplanDimensionError,
   gridBackgroundRequirementsHint,
   GridBackgroundError,
   isAcceptedGridBackgroundFile,
+  minEncodedLongestEdge,
   processGridBackgroundFile,
 } from './gridBackgroundImage';
 
+const mockImageSize = { width: 1920, height: 1080 };
+
 class MockImage {
-  naturalWidth = 800;
-  naturalHeight = 600;
+  naturalWidth = mockImageSize.width;
+  naturalHeight = mockImageSize.height;
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   private _fail = false;
@@ -64,7 +68,13 @@ describe('gridBackgroundImage', () => {
 
   it('describes upload requirements', () => {
     expect(gridBackgroundRequirementsHint()).toContain('aspect ratio');
-    expect(gridBackgroundRequirementsHint()).toContain('shared room canvas');
+    expect(gridBackgroundRequirementsHint()).toContain('1080px');
+    expect(gridBackgroundRequirementsHint()).toContain('every device');
+    expect(floorplanDimensionError(1920, 1080)).toBeNull();
+    expect(floorplanDimensionError(800, 600)).toContain('1080px');
+    expect(floorplanDimensionError(3000, 1080)).toContain('2:1');
+    expect(floorplanDimensionError(0, 1080)).toContain('Could not read');
+    expect(minEncodedLongestEdge(1920, 1080)).toBe(1280);
   });
 
   it('accepts jpg, png, and webp files by mime type or extension', () => {
@@ -73,6 +83,20 @@ describe('gridBackgroundImage', () => {
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.jpeg', { type: 'image/jpeg' }))).toBe(true);
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.png', { type: 'image/png' }))).toBe(true);
     expect(isAcceptedGridBackgroundFile(new File([], 'bg.webp', { type: 'image/webp' }))).toBe(true);
+  });
+
+  it('rejects images that are too small or too wide', async () => {
+    mockImageSize.width = 800;
+    mockImageSize.height = 600;
+    const small = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
+    await expect(processGridBackgroundFile(small)).rejects.toThrow('1080px');
+
+    mockImageSize.width = 3000;
+    mockImageSize.height = 1080;
+    const wide = new File(['img'], 'bg.jpg', { type: 'image/jpeg' });
+    await expect(processGridBackgroundFile(wide)).rejects.toThrow('2:1');
+    mockImageSize.width = 1920;
+    mockImageSize.height = 1080;
   });
 
   it('rejects unsupported file types and oversized uploads', async () => {

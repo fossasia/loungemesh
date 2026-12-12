@@ -112,6 +112,29 @@ export function encodeGridBackgroundForSync(
   return null;
 }
 
+export function floorplanDimensionError(width: number, height: number): string | null {
+  const { minSourceShortEdge, maxAspectRatio } = GRID_BACKGROUND_REQUIREMENTS;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return 'Could not read the image file.';
+  }
+  const shortEdge = Math.min(width, height);
+  const longEdge = Math.max(width, height);
+  if (shortEdge < minSourceShortEdge) {
+    return `Image must be at least ${minSourceShortEdge}px on the shorter side.`;
+  }
+  if (longEdge / shortEdge > maxAspectRatio) {
+    return `Image aspect ratio must be at most ${maxAspectRatio}:1.`;
+  }
+  return null;
+}
+
+/** Longest edge that still keeps the encoded short edge at the quality floor. */
+export function minEncodedLongestEdge(width: number, height: number): number {
+  const shortEdge = Math.min(width, height);
+  const longEdge = Math.max(width, height);
+  return Math.ceil(GRID_BACKGROUND_REQUIREMENTS.minEncodedShortEdge * (longEdge / shortEdge));
+}
+
 export function isAcceptedGridBackgroundFile(file: File): boolean {
   const { formats, extensions } = GRID_BACKGROUND_REQUIREMENTS;
   if (formats.includes(file.type as (typeof formats)[number])) return true;
@@ -143,11 +166,13 @@ export async function processGridBackgroundFile(
 
   const preserveAlpha = fileHasAlphaChannel(file);
   const img = await loadImageFromFile(file);
+  const dimensionError = floorplanDimensionError(img.naturalWidth, img.naturalHeight);
+  if (dimensionError) throw new GridBackgroundError(dimensionError);
   const dataUrl = encodeGridBackgroundForSync(
     img,
     {
       maxDimension,
-      minSyncDimension,
+      minSyncDimension: Math.max(minSyncDimension, minEncodedLongestEdge(img.naturalWidth, img.naturalHeight)),
       maxSyncBytes: maxBytes,
       syncQualitySteps: [...persistQualitySteps, ...syncQualitySteps],
       syncDimensionScale,
@@ -162,6 +187,6 @@ export async function processGridBackgroundFile(
 }
 
 export function gridBackgroundRequirementsHint(): string {
-  const { formatLabels, maxFileBytes } = GRID_BACKGROUND_REQUIREMENTS;
-  return `Any aspect ratio ${formatLabels} (max ${formatKb(maxFileBytes)}). Rendered at exact aspect ratio on the shared room canvas across all devices.`;
+  const { formatLabels, maxFileBytes, minSourceShortEdge, maxAspectRatio } = GRID_BACKGROUND_REQUIREMENTS;
+  return `Short side at least ${minSourceShortEdge}px, aspect ratio at most ${maxAspectRatio}:1. ${formatLabels} (max ${formatKb(maxFileBytes)}). The same shape is shared on every device.`;
 }
