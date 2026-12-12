@@ -5,7 +5,7 @@ import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import type { JitsiConference, JitsiTrack } from '@/types/jitsi';
-import { spreadInitialUserPosition } from '@/constants/pan';
+import { MAX_AVATAR_SIZE, MIN_AVATAR_SIZE, spreadInitialUserPosition, userSize } from '@/constants/pan';
 import { mediaDebug } from '@/utils/mediaDebug';
 import { conferenceNameDefault } from '@/config/jitsiOptions';
 import { applyChatEdit, createChatMessage } from '@/utils/chatMessage';
@@ -20,6 +20,8 @@ export type RemoteUser = {
   speaking: boolean;
   volume: number;
   pos: Vector2;
+  /** Disc size in world units. Missing values render at the default 200. */
+  avatarSize?: number;
   audio?: JitsiTrack;
   video?: JitsiTrack;
   screenshare?: JitsiTrack;
@@ -91,9 +93,9 @@ export const useConferenceStore = defineStore('conference', {
         return;
       }
       const local = useLocalStore();
-      const existing = Object.values(this.users).map((u) => u.pos);
+      const existing = Object.values(this.users).map((u) => ({ ...u.pos, size: u.avatarSize }));
       if (local.id && local.id !== id) {
-        existing.push(local.pos);
+        existing.push({ ...local.pos, size: local.avatarSize });
       }
       this.commitUsers({
         ...this.users,
@@ -102,6 +104,7 @@ export const useConferenceStore = defineStore('conference', {
           mute: false,
           speaking: false,
           volume: 1,
+          avatarSize: userSize.x,
           pos: spreadInitialUserPosition(existing),
           properties: {},
           ...(displayName ? { user: { _displayName: displayName } } : {}),
@@ -233,6 +236,11 @@ export const useConferenceStore = defineStore('conference', {
     updateUserPosition(id: string, pos: Vector2) {
       if (!this.users[id]) return;
       this.patchUser(id, { pos });
+    },
+    setUserAvatarSize(id: string, size: number) {
+      if (!this.users[id] || !Number.isFinite(size)) return;
+      const avatarSize = Math.max(MIN_AVATAR_SIZE, Math.min(MAX_AVATAR_SIZE, Math.round(size)));
+      this.patchUser(id, { avatarSize });
     },
     sendTextMessage(txt: string): boolean {
       return getMediaEngineInstance().sendTextMessage(txt);

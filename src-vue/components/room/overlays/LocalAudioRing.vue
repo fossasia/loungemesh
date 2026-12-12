@@ -17,7 +17,7 @@ const local = useLocalStore();
 .ring {
   position: absolute;
   left: 50%;
-  top: 100px;
+  top: 50%;
   transform: translate(-50%, -50%);
   box-sizing: border-box;
   border-radius: 50%;

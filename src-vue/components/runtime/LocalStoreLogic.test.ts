@@ -239,7 +239,10 @@ describe('LocalStoreLogic', () => {
     }
     vi.stubGlobal('Worker', MockWorker);
     const local = useLocalStore();
+    const conference = useConferenceStore();
     local.setMyID('me');
+    conference.addUser('far');
+    conference.users.far.avatarSize = undefined;
     const { wrapper } = await mountWithApp(LocalStoreLogic);
     await flushPromises();
     workerInstance?.postMessage.mockClear();
@@ -263,7 +266,7 @@ describe('LocalStoreLogic', () => {
     const conference = useConferenceStore();
     const local = useLocalStore();
     conference.addUser('u1');
-    conference.patchUser('u1', { pos: { x: 400, y: 0 } });
+    conference.patchUser('u1', { pos: { x: 400, y: 0 }, avatarSize: undefined });
     local.pos = { x: 0, y: 0 };
     const { wrapper } = await mountWithApp(LocalStoreLogic);
     await flushPromises();
@@ -276,6 +279,30 @@ describe('LocalStoreLogic', () => {
     local.setAudioRadius(800);
     await nextTick();
     expect(conference.users.u1.volume).toBeCloseTo(0.5, 2);
+    wrapper.unmount();
+  });
+
+  it('4.x proximity applies full volume when sphere centers overlap (no worker)', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('no worker');
+        }
+      },
+    );
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('me');
+    local.pos = { x: 0, y: 0 };
+    local.avatarSize = 200;
+    conference.addUser('buddy');
+    conference.patchUser('buddy', { pos: { x: 0, y: 0 }, avatarSize: 200 });
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+    local.setLocalPosition({ x: 0, y: 0 });
+    await nextTick();
+    expect(conference.users.buddy.volume).toBeCloseTo(1, 2);
     wrapper.unmount();
   });
 
