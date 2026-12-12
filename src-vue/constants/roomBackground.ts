@@ -1,8 +1,14 @@
 export const GRID_BACKGROUND_REQUIREMENTS = {
   /** Longest edge on first encode pass (busy images are downscaled further if needed). */
   maxDimension: 2048,
-  /** Smallest longest edge tried before giving up. */
+  /** Smallest longest edge tried before giving up on the XMPP fallback encoder. */
   minSyncDimension: 320,
+  /** Source images must be at least this long on the shorter side. */
+  minSourceShortEdge: 1080,
+  /** Long edge divided by short edge. Square logos and 16:9 floors pass. */
+  maxAspectRatio: 2,
+  /** Do not encode a floorplan below this short edge. */
+  minEncodedShortEdge: 720,
   /** Raw upload limit before resizing. */
   maxFileBytes: 2 * 1024 * 1024,
   /** High-DPI target max data-url length for API persistence (fits within Express 2mb limit). */

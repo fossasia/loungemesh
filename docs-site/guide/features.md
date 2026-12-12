@@ -55,12 +55,13 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
-- **Canvas Panning, Zooming & Center View**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel, two-finger touch pinch-to-zoom, or the bottom-left zoom controls (`0.08×` to `3.6×`) and **Center view** button to adjust zoom scale or recenter on your avatar.
+- **Canvas Panning & Zooming**: Click and drag the canvas background to pan. Use the mouse wheel or two-finger pinch on the canvas to zoom, or the bottom-left **+** / **−** buttons for click zoom steps. Without a floorplan the scale runs from `0.08×` to `3.6×`. With a floorplan the minimum is the scale that covers the window (and keeps the avatar at least `64px`). The maximum is the larger of that minimum and the scale that keeps the avatar within `28%` of the shorter screen side; only the `28%` term is capped at `3.6×`, but the effective maximum is never below the cover minimum, so both limits can be above `3.6×` on a very large screen. The `64px` floor still wins over the `28%` ceiling when those conflict on a narrow window. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. The view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
 
 ### Proximity Audio Attenuation & Adjustable Hearing Sphere
 - Avatars nearby hear each other at full volume (0 dB).
 - As avatars move further apart, volume attenuates according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
-- Each user can adjust their own hearing sphere radius (`300`–`1100`, default `500`) from the **Hearing sphere** control in the bottom-left stack to isolate small booth conversations or widen group listening.
+- Each user can adjust their own hearing sphere from the **Hearing sphere** control in the bottom-left stack. The popover shows the range as a percentage of the default (`100%` = radius `500`; `60%`–`220%`). Smaller percentages isolate booth conversations; larger ones widen group listening. The avatar disc follows that radius and stays between `160` and `280` world units (`100%` stays `200`). The disc center stays put. If a larger disc would hang past a floorplan edge, the whole disc is pulled back inside so it stays on the image. The same size is sent to everyone else.
+- Upload a floorplan only when the short side is at least `1080px` and the long side is at most twice the short side. The encoded image is not saved below a `720px` short side.
 - Far-away clusters hear only ambient whispers or complete silence, allowing multiple conversations to occur simultaneously in a single virtual room.
 
 ---
