@@ -1,4 +1,4 @@
-import { canApplyChatEdit, findChatMessage } from '@/utils/chatMessage';
+import { canApplyChatEdit, findChatMessage, isOwnChatMessage } from '@/utils/chatMessage';
 import * as Y from 'yjs';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
@@ -435,26 +435,34 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         data.text != null &&
         data.editedAt != null &&
         data.editorId &&
-        (!senderId || senderId === data.editorId) &&
-        canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr)
+        (!senderId || senderId === data.editorId)
       ) {
-        conference.editChatMessage(
-          data.messageId,
-          data.text,
-          data.editedAt,
-          data.nr,
-          data.editorId,
-        );
+        const editorUserKey =
+          data.editorId === local.id ? local.userKey : conference.users[data.editorId]?.userKey;
+        if (canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr, editorUserKey)) {
+          conference.editChatMessage(
+            data.messageId,
+            data.text,
+            data.editedAt,
+            data.nr,
+            data.editorId,
+            editorUserKey,
+          );
+        }
       }
       if (data?.action === 'delete') {
         const caller = senderId || data.senderId;
+        const callerUserKey = caller
+          ? (caller === local.id ? local.userKey : conference.users[caller]?.userKey)
+          : undefined;
         const isMod = isSenderModeratorOrHost(caller, features);
         const msg = findChatMessage(conference.messages, {
           messageId: data.messageId || '',
           nr: data.nr,
           authorId: caller,
+          authorUserKey: callerUserKey,
         });
-        const isOwner = Boolean(caller && msg && msg.id === caller);
+        const isOwner = Boolean(caller && msg && isOwnChatMessage(msg, caller, callerUserKey));
         if (isMod || isOwner) {
           conference.removeChatMessage(data.messageId || '', data.nr);
         }

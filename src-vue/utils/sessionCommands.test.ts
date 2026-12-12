@@ -464,6 +464,107 @@ describe('handleSessionCommand', () => {
     expect(conference.messages).toHaveLength(1);
   });
 
+  it('allows refreshed authors to edit and delete pre-refresh messages via userKey', () => {
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('local-new');
+    local.userKey = 'uk_local';
+
+    conference.addUser('peer-new', { _displayName: 'Bob' }, 'uk_bob');
+    conference.messages = [
+      {
+        id: 'peer-old',
+        userKey: 'uk_bob',
+        senderName: 'Bob',
+        text: 'original peer text',
+        nr: 10,
+        messageId: 'm-peer-pre',
+        history: [],
+      },
+      {
+        id: 'local-old',
+        userKey: 'uk_local',
+        senderName: 'Alice',
+        text: 'original local text',
+        nr: 11,
+        messageId: 'm-local-pre',
+        history: [],
+      },
+    ];
+
+    // Peer edits their pre-refresh message from new participant id
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm-peer-pre',
+          text: 'updated peer text',
+          editedAt: 900,
+          editorId: 'peer-new',
+          nr: 10,
+        }),
+      },
+      'peer-new',
+    );
+    expect(conference.messages[0].text).toBe('updated peer text');
+
+    // Local user's own echoed edit command matches local.userKey
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm-local-pre',
+          text: 'updated local text',
+          editedAt: 901,
+          editorId: 'local-new',
+          nr: 11,
+        }),
+      },
+      'local-new',
+    );
+    expect(conference.messages[1].text).toBe('updated local text');
+
+    // Peer deletes their pre-refresh message from new participant id
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'm-peer-pre',
+          nr: 10,
+          senderId: 'peer-new',
+        }),
+      },
+      'peer-new',
+    );
+    expect(conference.messages).toHaveLength(1);
+
+    // Local user deletes their pre-refresh message from new participant id
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'm-local-pre',
+          nr: 11,
+          senderId: 'local-new',
+        }),
+      },
+      'local-new',
+    );
+    expect(conference.messages).toHaveLength(0);
+
+    // Delete without senderId or data.senderId is ignored safely
+    conference.messages.push({ id: 'keep', text: 'stay', nr: 12, messageId: 'm-stay' });
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'm-stay', nr: 12 }) },
+    );
+    expect(conference.messages).toHaveLength(1);
+  });
+
   it('handles mod_change command for proposing, approving, and rejecting changes', () => {
     const features = useSessionFeaturesStore();
     const stroke = { id: 's1', color: '#000', width: 2, points: [{ x: 1, y: 1 }] };

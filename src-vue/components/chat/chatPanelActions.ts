@@ -1,4 +1,4 @@
-import { encodeChatWireText } from '@/utils/chatWireFormat';
+import { encodeChatWireText, type ChatWireMeta } from '@/utils/chatWireFormat';
 import { insertEmojiAtCaret } from './insertEmoji';
 
 /** Insert emoji when the textarea ref is mounted. */
@@ -61,6 +61,7 @@ export function commitChatSend(
   hasConference: boolean,
   send: (text: string) => boolean,
   onSent: (text: string, messageId: string) => void,
+  meta?: ChatWireMeta,
 ): ChatSendResult {
   const prepared = prepareChatSend(raw, hasConference);
   if (!prepared.ok) return prepared;
@@ -68,7 +69,7 @@ export function commitChatSend(
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID()
       : `m-${Date.now()}`;
-  const delivered = send(encodeChatWireText(messageId, prepared.text));
+  const delivered = send(encodeChatWireText(messageId, prepared.text, meta));
   if (!delivered) return { ok: false, reason: 'send_failed' };
   onSent(prepared.text, messageId);
   return { ok: true, messageId };

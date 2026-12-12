@@ -55,6 +55,18 @@ describe('chatPanelActions', () => {
       text: 'hello',
     });
     expect(onSent).toHaveBeenCalledWith('hello', expect.any(String));
+
+    commitChatSend('with meta', true, send, onSent, {
+      userKey: 'uk_alice',
+      senderName: 'Alice',
+    });
+    const metaWire = send.mock.calls[1]?.[0] as string;
+    expect(decodeChatWireText(metaWire)).toEqual({
+      messageId: expect.any(String),
+      userKey: 'uk_alice',
+      senderName: 'Alice',
+      text: 'with meta',
+    });
     expect(commitChatSend('   ', true, send, onSent)).toEqual({ ok: false, reason: 'empty' });
     expect(commitChatSend('hello', false, send, onSent)).toEqual({
       ok: false,

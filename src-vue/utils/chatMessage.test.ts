@@ -7,7 +7,9 @@ import {
   chatAuthorHue,
   chatAuthorStyle,
   createChatMessage,
+  findChatMessage,
   formatEditedAt,
+  isOwnChatMessage,
 } from './chatMessage';
 
 describe('chatMessage', () => {
@@ -46,6 +48,24 @@ describe('chatMessage', () => {
     expect(canDeleteChatMessage(createChatMessage('u1', 'x', 1), 'u2', false)).toBe(false);
     expect(canDeleteChatMessage(createChatMessage('u1', 'x', 1), 'u2', true)).toBe(true);
     expect(canDeleteChatMessage(createChatMessage('u1', 'x', 1), '', true)).toBe(false);
+
+    // Post-refresh ownership via persistent userKey
+    const preRefreshMsg = createChatMessage('old-id', 'before refresh', 5, 'm-pre', {
+      userKey: 'uk_alice',
+      senderName: 'Alice',
+    });
+    expect(preRefreshMsg.userKey).toBe('uk_alice');
+    expect(preRefreshMsg.senderName).toBe('Alice');
+    expect(isOwnChatMessage(preRefreshMsg, 'new-id', 'uk_alice')).toBe(true);
+    expect(isOwnChatMessage(preRefreshMsg, 'new-id', 'uk_other')).toBe(false);
+    expect(canEditChatMessage(preRefreshMsg, 'new-id', 'uk_alice')).toBe(true);
+    expect(canEditChatMessage(preRefreshMsg, 'new-id', 'uk_other')).toBe(false);
+    expect(canEditChatMessage(preRefreshMsg, '', 'uk_alice')).toBe(false);
+    expect(canDeleteChatMessage(preRefreshMsg, 'new-id', false, 'uk_alice')).toBe(true);
+    expect(canDeleteChatMessage(preRefreshMsg, 'new-id', false, 'uk_other')).toBe(false);
+    expect(canApplyChatEdit([preRefreshMsg], 'sender-uuid', 'new-id', 5, 'uk_alice')).toBe(true);
+    expect(canApplyChatEdit([preRefreshMsg], 'sender-uuid', 'new-id', 5, 'uk_other')).toBe(false);
+    expect(findChatMessage([preRefreshMsg], { messageId: 'missing', nr: 5 })).toBeUndefined();
   });
 
   it('handles idx < 0 branch in applyChatEdit', () => {

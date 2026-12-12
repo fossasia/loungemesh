@@ -268,6 +268,85 @@ describe('conferenceStore', () => {
     expect(store.messages[1]).toMatchObject({ nr: 11, text: 'queued' });
   });
 
+  it('ingests wire userKey/senderName and preserves metadata on updates', async () => {
+    const store = useConferenceStore();
+    const { encodeChatWireText } = await import('@/utils/chatWireFormat');
+
+    store.addUser('peer1', { _displayName: 'Bob' }, 'uk_bob');
+    store.ingestChatMessage('peer1', encodeChatWireText('m-legacy', 'legacy body'), 1);
+    expect(store.messages[0]).toMatchObject({
+      id: 'peer1',
+      userKey: 'uk_bob',
+      senderName: 'Bob',
+    });
+
+    // Optimistic message without metadata gets enriched when echo arrives with wire metadata
+    store.appendChatMessage({
+      id: 'me-1',
+      text: 'pending',
+      nr: -1,
+      messageId: 'm-enrich',
+      history: [],
+    });
+    store.ingestChatMessage(
+      'me-1',
+      encodeChatWireText('m-enrich', 'pending', { userKey: 'uk_me', senderName: 'Alice' }),
+      2,
+    );
+    expect(store.messages[1]).toMatchObject({
+      nr: 2,
+      userKey: 'uk_me',
+      senderName: 'Alice',
+    });
+
+    // Pending match without wireId enriches metadata
+    store.appendChatMessage({
+      id: 'peer1',
+      text: 'no-wire',
+      nr: -2,
+      messageId: 'temp-id',
+      history: [],
+    });
+    store.ingestChatMessage('peer1', 'no-wire', 3);
+    expect(store.messages[2]).toMatchObject({
+      nr: 3,
+      userKey: 'uk_bob',
+      senderName: 'Bob',
+    });
+
+    // Replayed history from old peer id retains wire userKey and senderName
+    store.ingestChatMessage(
+      'old-peer',
+      encodeChatWireText('m-replay', 'before refresh', {
+        userKey: 'uk_carol',
+        senderName: 'Carol',
+      }),
+      4,
+    );
+    expect(store.messages[3]).toMatchObject({
+      id: 'old-peer',
+      userKey: 'uk_carol',
+      senderName: 'Carol',
+    });
+
+    // Duplicate wireId with nr already >= 0 enriches missing userKey/senderName
+    store.ingestChatMessage('peer2', encodeChatWireText('m-late-meta', 'hi'), 5);
+    store.ingestChatMessage(
+      'peer2',
+      encodeChatWireText('m-late-meta', 'hi', { userKey: 'uk_peer2', senderName: 'Dana' }),
+      5,
+    );
+    expect(store.messages[4]).toMatchObject({
+      nr: 5,
+      userKey: 'uk_peer2',
+      senderName: 'Dana',
+    });
+
+    // Edit by authorUserKey when messageId differs and authorId changed
+    store.editChatMessage('different-id', 'after refresh edit', 500, 4, 'new-peer', 'uk_carol');
+    expect(store.messages[3].text).toBe('after refresh edit');
+  });
+
   it('leaveConference resets state', () => {
     const store = useConferenceStore();
     store.addUser('u5');

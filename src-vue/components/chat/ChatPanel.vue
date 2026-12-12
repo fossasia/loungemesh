@@ -11,6 +11,7 @@ import {
   canEditChatMessage,
   chatAuthorStyle,
   formatEditedAt,
+  isOwnChatMessage,
 } from '@/utils/chatMessage';
 import IconButton from '@/components/ui/IconButton.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
@@ -57,6 +58,7 @@ const emojiPickerOpen = ref(false);
 onUnmounted(bindKeyboardInset(document.documentElement));
 
 const localUserId = computed(() => local.id || engine.getLocalUserId() || '');
+const localUserKey = computed(() => local.userKey);
 
 const hasUnreadChat = computed(
   () => !open.value && conference.messages.length > chatSeenCount.value,
@@ -79,16 +81,23 @@ function chatReady() {
 function sendMessage() {
   const el = inputEl.value as HTMLTextAreaElement;
   const senderId = localUserId.value;
+  const meta = {
+    userKey: localUserKey.value,
+    senderName: conference.displayName,
+  };
   const result = commitChatSend(
     el.value,
     chatReady(),
     (text) => conference.sendTextMessage(text),
     (text, messageId) => {
-      conference.appendChatMessage(createChatMessage(senderId, text, -Date.now(), messageId));
+      conference.appendChatMessage(
+        createChatMessage(senderId, text, -Date.now(), messageId, meta),
+      );
       el.value = '';
       chatError.value = '';
       playUiSound('send');
     },
+    meta,
   );
   if (!result.ok && result.reason === 'not_ready') {
     chatError.value = 'Waiting to connect to the room…';
@@ -110,13 +119,13 @@ function cancelEdit() {
 
 function saveEdit(messageId: string) {
   const message = conference.messages.find((m) => m.messageId === messageId);
-  if (!message || !canEditChatMessage(message, localUserId.value)) return;
+  if (!message || !canEditChatMessage(message, localUserId.value, localUserKey.value)) return;
 
   const result = commitChatEdit(
     editDraft.value,
     chatReady(),
     (id, text, editedAt) => {
-      conference.editChatMessage(id, text, editedAt, message.nr, message.id);
+      conference.editChatMessage(id, text, editedAt, message.nr, message.id, localUserKey.value);
       engine.sendCommand(
         'chat',
         JSON.stringify({
@@ -143,7 +152,7 @@ function deleteMessage(messageId: string, nr?: number) {
   const message = conference.messages.find(
     (m) => m.messageId === messageId || (nr !== undefined && m.nr === nr),
   );
-  if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate)) {
+  if (!message || !canDeleteChatMessage(message, localUserId.value, features.canModerate, localUserKey.value)) {
     return;
   }
   conference.removeChatMessage(messageId, nr);
@@ -211,7 +220,7 @@ function onIncomingMessages(nextCount: number, prevCount: number) {
     return;
   }
   const latest = conference.messages[nextCount - 1];
-  if (latest && latest.id !== localUserId.value && chatSoundOn.value) {
+  if (latest && !isOwnChatMessage(latest, localUserId.value, localUserKey.value) && chatSoundOn.value) {
     playUiSound('chatMessage');
   }
 }
@@ -279,13 +288,19 @@ defineExpose({ open, deleteMessage });
         <p v-if="!conference.messages.length" class="empty">No messages yet.</p>
         <div
           v-for="message in conference.messages"
-          :key="`${message.id}-${message.nr}`"
+          :key="message.messageId || `${message.id}-${message.nr}`"
           class="chatEl"
-          :class="{ mine: message.id === localUserId }"
+          :class="{ mine: isOwnChatMessage(message, localUserId, localUserKey) }"
         >
           <div class="bubble">
-            <div class="userName" :style="chatAuthorStyle(message.id)">
-              {{ displayNameForMessage(message.id, localUserId, conference.users) }}
+            <div class="userName" :style="chatAuthorStyle(message.userKey || message.id)">
+              {{
+                displayNameForMessage(message.id, localUserId, conference.users, {
+                  userKey: message.userKey,
+                  localUserKey,
+                  senderName: message.senderName,
+                })
+              }}
             </div>
 
             <div v-if="editingId === message.messageId" class="editBox">
@@ -337,7 +352,7 @@ defineExpose({ open, deleteMessage });
             </template>
 
             <div
-              v-if="editingId !== message.messageId && canEditChatMessage(message, localUserId)"
+              v-if="editingId !== message.messageId && canEditChatMessage(message, localUserId, localUserKey)"
               class="msgActions"
             >
               <button
@@ -349,7 +364,7 @@ defineExpose({ open, deleteMessage });
               </button>
             </div>
             <div
-              v-if="editingId !== message.messageId && canDeleteChatMessage(message, localUserId, features.canModerate)"
+              v-if="editingId !== message.messageId && canDeleteChatMessage(message, localUserId, features.canModerate, localUserKey)"
               class="msgDeleteActions"
             >
               <button
