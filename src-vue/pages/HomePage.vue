@@ -94,11 +94,11 @@ onMounted(() => {
     }
   }
   
-  // Background preloader for emoji picker index
+  // Background preloader for chat full emoji picker index
   setTimeout(() => {
-    void import('@/utils/emojiMart').then(({ getEmojiIndex }) => {
+    void import('@/utils/emojiMart').then(({ getFullEmojiIndex }) => {
       try {
-        getEmojiIndex();
+        getFullEmojiIndex();
       } catch (err) {
         console.warn('Emoji preloader failed:', err);
       }

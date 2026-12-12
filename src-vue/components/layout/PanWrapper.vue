@@ -211,7 +211,7 @@ onMounted(() => {
   position: fixed;
   left: 14px;
   bottom: 96px;
-  z-index: 6000;
+  z-index: 4600;
   pointer-events: auto;
 }
 </style>

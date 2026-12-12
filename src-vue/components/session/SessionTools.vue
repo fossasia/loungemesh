@@ -5,9 +5,9 @@ import { useSessionPollControls } from '@/composables/useSessionPollControls';
 import PollPanel from '@/components/session/PollPanel.vue';
 import IconButton from '@/components/ui/IconButton.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
-import { loadEmojiPickerPanel } from '@/components/ui/loadEmojiPickerPanel';
+import { loadReactionEmojiPickerPanel } from '@/components/ui/loadEmojiPickerPanel';
 
-const EmojiPickerPanel = defineAsyncComponent(loadEmojiPickerPanel);
+const EmojiPickerPanel = defineAsyncComponent(loadReactionEmojiPickerPanel);
 import { useLocalStore } from '@/stores/localStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
 import { sendSessionReaction } from '@/utils/sessionReactions';
