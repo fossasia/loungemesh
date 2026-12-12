@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
 import { applyZoomFactor, clampedPanZoom } from '@/constants/panZoom';
 import { viewportChrome, visibleViewport } from '@/constants/pan';
 import {
-  AUDIO_RADIUS_STEP,
+  AUDIO_RADIUS_PERCENT_STEP,
+  audioRadiusToPercent,
   DEFAULT_AUDIO_RADIUS,
-  MAX_AUDIO_RADIUS,
-  MIN_AUDIO_RADIUS,
+  MAX_AUDIO_RADIUS_PERCENT,
+  MIN_AUDIO_RADIUS_PERCENT,
+  percentToAudioRadius,
 } from '@/utils/vector';
 import IconButton from '@/components/ui/IconButton.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
@@ -26,33 +28,32 @@ function anchor() {
   };
 }
 
-function zoomIn() {
+function zoomBy(factor: number) {
   const { x, y } = anchor();
   const minAllowed = local.minAllowedScale();
-  const next = applyZoomFactor(local.pan, local.scale, ZOOM_FACTOR, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
+  const maxAllowed = local.maxAllowedScale();
+  const next = applyZoomFactor(local.pan, local.scale, factor, x, y, minAllowed, maxAllowed);
+  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed, maxAllowed));
   local.calculateUsersOnScreen();
+}
+
+function zoomIn() {
+  zoomBy(ZOOM_FACTOR);
 }
 
 function zoomOut() {
-  const { x, y } = anchor();
-  const minAllowed = local.minAllowedScale();
-  const next = applyZoomFactor(local.pan, local.scale, 1 / ZOOM_FACTOR, x, y);
-  local.setPanZoom(clampedPanZoom(next.pan, next.scale, local.activePanBounds(), minAllowed));
-  local.calculateUsersOnScreen();
+  zoomBy(1 / ZOOM_FACTOR);
 }
 
-function fitView() {
-  local.fitOrCenterViewport();
-}
+const radiusPercent = computed(() => audioRadiusToPercent(local.audioRadius));
 
 function toggleSpherePopover() {
   showSpherePopover.value = !showSpherePopover.value;
 }
 
 function onRadiusInput(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value);
-  local.setAudioRadius(value);
+  const percent = Number((event.target as HTMLInputElement).value);
+  local.setAudioRadius(percentToAudioRadius(percent));
 }
 
 function resetRadius() {
@@ -94,9 +95,6 @@ onBeforeUnmount(() => {
     <IconButton label="Zoom out" ghost @click.stop="zoomOut">
       <template #icon><AppIcon name="minus" /></template>
     </IconButton>
-    <IconButton label="Center view" ghost @click.stop="fitView">
-      <template #icon><AppIcon name="maximize" :size="18" /></template>
-    </IconButton>
     <IconButton
       label="Hearing sphere"
       ghost
@@ -117,17 +115,17 @@ onBeforeUnmount(() => {
     >
       <div class="popoverHeader">
         <span class="popoverTitle">Hearing sphere</span>
-        <span class="popoverValue">{{ local.audioRadius }}</span>
+        <span class="popoverValue">{{ radiusPercent }}%</span>
       </div>
       <input
         ref="sliderRef"
         type="range"
         class="sphereSlider"
         aria-label="Hearing sphere radius"
-        :min="MIN_AUDIO_RADIUS"
-        :max="MAX_AUDIO_RADIUS"
-        :step="AUDIO_RADIUS_STEP"
-        :value="local.audioRadius"
+        :min="MIN_AUDIO_RADIUS_PERCENT"
+        :max="MAX_AUDIO_RADIUS_PERCENT"
+        :step="AUDIO_RADIUS_PERCENT_STEP"
+        :value="radiusPercent"
         @input="onRadiusInput"
       />
       <div class="popoverFooter">
