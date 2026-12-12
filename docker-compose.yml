@@ -98,6 +98,7 @@ services:
       - ${CONFIG:-./docker/jitsi-config}/web:/config:Z
       - ${CONFIG:-./docker/jitsi-config}/web/crontabs:/var/spool/cron/crontabs:Z
       - ${CONFIG:-./docker/jitsi-config}/transcripts:/usr/share/jitsi-meet/transcripts:Z
+      - ./docker/jitsi-custom/custom-config.js:/config/custom-config.js:ro
     env_file:
       - .env
     depends_on:
