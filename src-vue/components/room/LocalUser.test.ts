@@ -6,6 +6,8 @@ import { mountWithApp } from '@/test/mountApp';
 import { connectAndJoinTestConference } from '@/test/jitsiTestContext';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
+import { useAuthStore } from '@/stores/authStore';
+import { useConferenceStore } from '@/stores/conferenceStore';
 import { makeTrack } from '@/test/makeTrack';
 import LocalUser from './LocalUser.vue';
 
@@ -309,6 +311,43 @@ describe('LocalUser', () => {
     );
     tile.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 40, clientY: 40, pointerId: 4 }));
     tile.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 4 }));
+    wrapper.unmount();
+  });
+
+  it('uses platform avatar, grant avatar, and initials fallback in UserBackdrop', async () => {
+    const local = useLocalStore();
+    const auth = useAuthStore();
+    const conference = useConferenceStore();
+    local.cameraOff = true;
+    conference.setConferenceName('room-avatar');
+    conference.setDisplayName("Harshit's Sphere");
+
+    const { wrapper } = await mountWithApp(LocalUser);
+    expect(wrapper.find('img.avatarImg').attributes('src')).toBe(
+      'https://api.dicebear.com/7.x/initials/svg?seed=Harshit',
+    );
+
+    auth.isAuthenticated = true;
+    auth.user = { id: 'u1', email: 'h@test.com', displayName: 'Harshit', avatarUrl: null };
+    await nextTick();
+    expect(wrapper.find('img.avatarImg').attributes('src')).toBe(auth.userAvatarUrl);
+
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'j',
+        displayName: 'Harshit',
+        jitsiRoom: 'room-avatar',
+        avatar: 'https://eventyay.test/avatar.png',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    await mountWithApp(LocalUser).then((second) => {
+      expect(second.wrapper.find('img.avatarImg').attributes('src')).toBe(
+        'https://eventyay.test/avatar.png',
+      );
+      second.wrapper.unmount();
+    });
     wrapper.unmount();
   });
 });

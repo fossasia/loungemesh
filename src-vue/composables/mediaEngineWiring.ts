@@ -30,6 +30,7 @@ import {
   stopLocalScreenshareIfNeeded,
 } from '@/utils/sessionStage';
 import { remoteAudioSlot } from '@/utils/remoteAudioSlot';
+import { resolveLocalAvatarUrl } from '@/utils/localAvatar';
 
 /** Wire media engine events into Pinia stores (called once per app lifetime). */
 export function wireStoreSync(engine: MediaService): void {
@@ -132,10 +133,11 @@ export function wireStoreSync(engine: MediaService): void {
     if (id) {
       local.setMyID(id);
       const auth = useAuthStore();
-      /* v8 ignore start */
-      if (auth.isAuthenticated && auth.user?.avatarUrl) {
-        engine.setLocalParticipantProperty('avatarUrl', auth.user.avatarUrl);
+      const avatarUrl = resolveLocalAvatarUrl(auth, conferenceStore.conferenceName);
+      if (avatarUrl) {
+        engine.setLocalParticipantProperty('avatarUrl', avatarUrl);
       }
+      /* v8 ignore start */
       if (features.isVerifiedHost) {
         engine.setLocalParticipantProperty('role', 'host');
       } else if (features.isVerifiedModerator) {

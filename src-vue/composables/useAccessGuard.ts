@@ -22,17 +22,24 @@ export type AccessState =
       jwt: string | null;
       displayName: string;
       jitsiRoom: string;
+      avatar?: string;
       role?: string;
       capabilities?: string[];
     }
   | { status: 'denied'; reason: string };
 
 const SESSION_KEY = 'loungemesh:access';
+const accessEpoch = ref(0);
+
+function parseAvatar(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
 
 export interface StoredAccess {
   jwt: string | null;
   displayName: string;
   jitsiRoom: string;
+  avatar?: string;
   role?: string;
   capabilities?: string[];
   features?: {
@@ -65,6 +72,7 @@ function getStoredAccess(): StoredAccess | null {
 function storeAccess(data: StoredAccess): void {
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    accessEpoch.value += 1;
   } catch {
     /* storage full or private mode */
   }
@@ -72,10 +80,18 @@ function storeAccess(data: StoredAccess): void {
 
 export function clearStoredAccess(): void {
   sessionStorage.removeItem(SESSION_KEY);
+  accessEpoch.value += 1;
 }
 
 export function getStoredJwt(): string | null {
   return getStoredAccess()?.jwt ?? null;
+}
+
+export function getStoredAvatar(jitsiRoom?: string): string | null {
+  accessEpoch.value;
+  const stored = getStoredAccess();
+  if (!stored || (jitsiRoom && stored.jitsiRoom !== jitsiRoom)) return null;
+  return parseAvatar(stored.avatar) ?? null;
 }
 
 export function getStoredOpaqueToken(): string | null {
@@ -144,11 +160,13 @@ export function useAccessGuard() {
         if (stored.role && stored.capabilities) {
           useSessionFeaturesStore().setIntegrationAccess(stored.role, stored.capabilities, stored.features);
         }
+        const avatar = parseAvatar(stored.avatar);
         const granted: AccessState = {
           status: 'granted',
           jwt: stored.jwt,
           displayName: stored.displayName,
           jitsiRoom,
+          avatar,
           role: stored.role,
           capabilities: stored.capabilities,
         };
@@ -180,12 +198,13 @@ export function useAccessGuard() {
 
         const jwt: string | null = data.jwt || null;
         const displayName: string = data.display_name || '';
+        const avatar = parseAvatar(data.avatar);
         const role: string = data.role || 'attendee';
         const capabilities: string[] = data.capabilities || [];
         const features = data.features;
         const expiresAt: string = data.expires_at || new Date(Date.now() + 7200_000).toISOString();
 
-        storeAccess({ jwt, displayName, jitsiRoom, role, capabilities, features, expiresAt, grant });
+        storeAccess({ jwt, displayName, jitsiRoom, avatar, role, capabilities, features, expiresAt, grant });
         useSessionFeaturesStore().setIntegrationAccess(role, capabilities, features);
 
         const granted: AccessState = {
@@ -193,6 +212,7 @@ export function useAccessGuard() {
           jwt,
           displayName,
           jitsiRoom,
+          avatar,
           role,
           capabilities,
         };
@@ -239,10 +259,11 @@ export function useAccessGuard() {
         const data = await res.json();
         const jwt: string | null = data.jwt || null;
         const displayName: string = data.display_name || '';
+        const avatar = parseAvatar(data.avatar);
         const expiresAt: string = data.expires_at || new Date(Date.now() + 7200_000).toISOString();
 
-        storeAccess({ jwt, displayName, jitsiRoom, opaqueToken: token, expiresAt });
-        const granted: AccessState = { status: 'granted', jwt, displayName, jitsiRoom };
+        storeAccess({ jwt, displayName, jitsiRoom, avatar, opaqueToken: token, expiresAt });
+        const granted: AccessState = { status: 'granted', jwt, displayName, jitsiRoom, avatar };
         state.value = granted;
         return granted;
       } catch {

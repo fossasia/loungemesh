@@ -15,6 +15,7 @@ import {
   mediaDebugVideoElement,
 } from '@/utils/mediaDebug';
 import { clearMediaElement } from '@/utils/clearMediaElement';
+import { resolveLocalAvatarUrl } from '@/utils/localAvatar';
 
 const props = withDefaults(
   defineProps<{
@@ -52,6 +53,7 @@ const showAvatar = computed(() => !showCameraVideo.value || isStageOccupant.valu
 const reaction = computed(() => (local.id ? features.userReactions[local.id]?.emoji : undefined));
 const handUp = computed(() => features.handRaised);
 const isStageOccupant = computed(() => features.isLocalStageOccupant);
+const localAvatarUrl = computed(() => resolveLocalAvatarUrl(auth, conference.conferenceName));
 
 function releaseVideoPreview() {
   if (attachedVideoTrack && videoEl.value) {
@@ -186,7 +188,7 @@ defineExpose({ attach, videoEl });
           onStageOccupant: isStageOccupant,
         }"
       >
-        <UserBackdrop v-if="showAvatar" :onStage="isStageOccupant" :displayName="conference.displayName" :avatarUrl="auth.user?.avatarUrl" />
+        <UserBackdrop v-if="showAvatar" :onStage="isStageOccupant" :displayName="conference.displayName" :avatarUrl="localAvatarUrl" />
         <MuteIndicator v-if="local.mute" clickable @click="local.toggleMute()" />
         <div v-if="handUp" class="handBadge" title="Hand raised">✋</div>
         <span v-if="reaction" class="floatReact">{{ reaction }}</span>
