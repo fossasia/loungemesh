@@ -130,9 +130,13 @@ async function getOrInitLiveStartMs(
   const scope = meetingId ? `${roomName}:${meetingId}` : roomName;
   const key = occStartMs !== null ? `meeting:state:${scope}:liveStart:${occStartMs}` : `meeting:state:${scope}:liveStart`;
 
+  const cached = liveStartFallback.get(key);
+  const validFallback = cached && cached.expiresAtMs > nowMs ? cached.value : null;
+
   try {
     if (createIfMissing) {
-      await redisClient.set(key, String(nowMs), { NX: true, EX: 86400 });
+      const seedValue = validFallback ?? nowMs;
+      await redisClient.set(key, String(seedValue), { NX: true, EX: 86400 });
     }
     const parsed = Number(await redisClient.get(key));
     if (Number.isFinite(parsed) && parsed > 0) {
@@ -142,8 +146,7 @@ async function getOrInitLiveStartMs(
   } catch (err) {
     console.error('Live start timestamp Redis error:', err);
   }
-  const cached = liveStartFallback.get(key);
-  if (cached && cached.expiresAtMs > nowMs) return cached.value;
+  if (validFallback !== null) return validFallback;
   if (!createIfMissing) {
     return null;
   }

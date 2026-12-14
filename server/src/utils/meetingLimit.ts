@@ -13,7 +13,8 @@ export function parseOptionalDate(value: unknown): Date | null | undefined {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? undefined : d;
   }
-  const d = new Date(String(value));
+  if (typeof value !== 'string') return undefined;
+  const d = new Date(value);
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
