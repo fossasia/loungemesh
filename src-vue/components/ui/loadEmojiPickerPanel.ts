@@ -9,7 +9,7 @@ async function loadPickerWithIndex(loadIndex: () => Promise<EmojiIndex>): Promis
     loadIndex(),
   ]);
   return defineComponent({
-    name: 'EmojiPickerPanelWithIndex',
+    name: 'EmojiPickerPanel',
     inheritAttrs: false,
     emits: ['select'],
     setup(_, { attrs, emit }) {

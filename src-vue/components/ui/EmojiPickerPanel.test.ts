@@ -16,12 +16,13 @@ vi.mock('emoji-mart-vue-fast/src', () => ({
       'emojiSize',
       'showPreview',
       'showSkinTones',
+      'showCategories',
       'title',
       'pickerStyles',
     ],
     emits: ['select'],
     template:
-      '<button type="button" class="pickerStub" @click="$emit(\'select\', { native: \'🎉\' })">pick</button>',
+      '<div><button type="button" class="pickerStub" @click="$emit(\'select\', { native: \'🎉\' })">pick</button><button type="button" class="pickerStubAlt" @click="$emit(\'select\', { native: \'😂\' })">pick alt</button></div>',
   },
 }));
 
@@ -42,7 +43,8 @@ describe('EmojiPickerPanel', () => {
       attachTo: document.body,
     });
     await wrapper.find('.pickerStub').trigger('click');
-    expect(wrapper.emitted('select')?.[0]).toEqual(['🎉']);
+    await wrapper.find('.pickerStubAlt').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['🎉'], ['😂']]);
     wrapper.unmount();
   });
 
@@ -59,7 +61,8 @@ describe('EmojiPickerPanel', () => {
     await wrapper.vm.$nextTick();
     const picker = wrapper.findComponent({ name: 'Picker' });
     expect(picker.props('perLine')).toBe(9);
-    expect(picker.props('data')).toStrictEqual(mockIndex);
+    expect(picker.props('data')).toBe(mockIndex);
+    expect(picker.props('showCategories')).toBe(true);
     expect(picker.props('emoji')).toBe('grinning');
     expect(picker.props('pickerStyles')).toEqual({ width: '100%', maxWidth: '100%' });
     wrapper.unmount();
@@ -74,6 +77,7 @@ describe('EmojiPickerPanel', () => {
         maxPerLine: 8,
         showPreview: true,
         showSkinTones: false,
+        showCategories: false,
       },
       attachTo: document.body,
     });
@@ -81,6 +85,7 @@ describe('EmojiPickerPanel', () => {
     expect(picker.props('emojiSize')).toBe(28);
     expect(picker.props('showPreview')).toBe(true);
     expect(picker.props('showSkinTones')).toBe(false);
+    expect(picker.props('showCategories')).toBe(false);
     expect(picker.props('native')).toBe('');
     wrapper.unmount();
   });

@@ -65,7 +65,7 @@ function openPanel(name: 'notes' | 'whiteboard') {
       </IconButton>
       <div v-if="features.panel === 'reactions'" class="toolPop reactionsPop" @pointerdown.stop>
         <p class="popTitle">Pick a reaction</p>
-        <EmojiPickerPanel layout="popover" @select="sendReaction" />
+        <EmojiPickerPanel layout="popover" :show-categories="false" @select="sendReaction" />
       </div>
     </div>
     <IconButton

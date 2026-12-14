@@ -12,6 +12,7 @@ const props = withDefaults(
     maxPerLine?: number;
     showPreview?: boolean;
     showSkinTones?: boolean;
+    showCategories?: boolean;
     /** Popover/dock uses a shorter grid; inline/chat can be taller. */
     layout?: 'inline' | 'popover';
   }>(),
@@ -22,6 +23,7 @@ const props = withDefaults(
     maxPerLine: 11,
     showPreview: false,
     showSkinTones: true,
+    showCategories: true,
     layout: 'inline',
   },
 );
@@ -70,6 +72,7 @@ function onSelect(emoji: { native: string }) {
       :emoji-size="emojiSize"
       :show-preview="showPreview"
       :show-skin-tones="showSkinTones"
+      :show-categories="showCategories"
       title="Pick an emoji"
       :picker-styles="{ width: '100%', maxWidth: '100%' }"
       @select="onSelect"

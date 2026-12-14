@@ -6,8 +6,19 @@ import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import HomePage from './HomePage.vue';
 
+const { getFullEmojiIndexSpy } = vi.hoisted(() => ({
+  getFullEmojiIndexSpy: vi.fn(),
+}));
+
+vi.mock('@/utils/emojiMart', () => ({
+  getFullEmojiIndex: getFullEmojiIndexSpy,
+}));
+
 describe('HomePage', () => {
-  beforeEach(() => setActivePinia(createPinia()));
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    getFullEmojiIndexSpy.mockClear();
+  });
 
   it('releases local media on mount', async () => {
     const local = useLocalStore();
@@ -32,5 +43,19 @@ describe('HomePage', () => {
     expect(useConferenceStore().displayName).toBe("Alex's Sphere");
     expect(push).toHaveBeenCalledWith('/session/my-room');
     wrapper.unmount();
+  });
+
+  it('preloads the chat-only full emoji index after 2000 ms', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+    try {
+      expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getFullEmojiIndexSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      wrapper.unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });

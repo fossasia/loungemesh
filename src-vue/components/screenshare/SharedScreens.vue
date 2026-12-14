@@ -254,7 +254,7 @@ function toggleScreenshareAudio(item: any) {
   top: 104px;
   width: 300px;
   max-height: calc(100vh - 200px);
-  z-index: 5600;
+  z-index: 4300;
   background: rgba(245, 247, 255, 0.85);
   backdrop-filter: blur(12px);
   border: 1px solid var(--line-light);
@@ -268,7 +268,7 @@ function toggleScreenshareAudio(item: any) {
 
 @media (max-width: 768px) {
   .sharedScreensBox {
-    left: 8px;
+    left: 64px;
     right: 8px;
     top: auto;
     bottom: 112px;
