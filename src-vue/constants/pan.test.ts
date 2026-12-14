@@ -65,11 +65,17 @@ describe('pan constants', () => {
     expect(spheresOverlap(a, { x: 150, y: 0 }, 100)).toBe(false);
   });
 
-  it('sizes the avatar from the hearing radius inside a fixed band', () => {
+  it('sizes the avatar smoothly from the hearing radius across 60%–220%', () => {
     expect(avatarSizeFromRadius(500)).toBe(200);
     expect(avatarSizeFromRadius(300)).toBe(MIN_AVATAR_SIZE);
     expect(avatarSizeFromRadius(1100)).toBe(MAX_AVATAR_SIZE);
     expect(avatarSizeFromRadius(Number.NaN)).toBe(200);
+
+    const steps = [300, 350, 400, 450, 500, 600, 700, 900, 1100];
+    const sizes = steps.map((r) => avatarSizeFromRadius(r));
+    for (let i = 1; i < sizes.length; i++) {
+      expect(sizes[i]).toBeGreaterThan(sizes[i - 1]);
+    }
   });
 
   it('uses default bounds when no finite positions are provided', () => {

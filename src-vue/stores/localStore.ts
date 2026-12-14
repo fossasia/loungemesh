@@ -164,20 +164,7 @@ export const useLocalStore = defineStore('local', {
         this.backgroundBounds,
         nextSize,
       );
-      if (this.backgroundBounds) {
-        if (this.isFittedToBackground) this.fitViewportToBackground();
-        else {
-          const scale = clampScale(
-            this.scale,
-            this.minAllowedScale(),
-            this.maxAllowedScale(),
-          );
-          this.setPanZoom({ pan: this.pan, scale });
-        }
-      } else {
-        const scale = clampScale(this.scale, this.minAllowedScale(), this.maxAllowedScale());
-        this.setPanZoom({ pan: this.pan, scale });
-      }
+      this.ensureRoomBounds();
       if (this.id) this.publishLocalPosition();
     },
     resetAudioRadius() {
@@ -192,13 +179,13 @@ export const useLocalStore = defineStore('local', {
     },
     minAllowedScale(): number {
       if (!this.backgroundBounds) return minScale;
-      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
+      return backgroundZoomLimits(this.backgroundBounds, userSize.x).minZoom;
     },
     maxAllowedScale(): number {
       if (!this.backgroundBounds) {
-        return Math.max(minScale, avatarScreenZoomCap(this.avatarSize));
+        return Math.max(minScale, avatarScreenZoomCap(userSize.x));
       }
-      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
+      return backgroundZoomLimits(this.backgroundBounds, userSize.x).maxZoom;
     },
     ensureRoomBounds() {
       const conference = useConferenceStore();
@@ -236,7 +223,7 @@ export const useLocalStore = defineStore('local', {
         this.backgroundBounds,
         window.innerWidth,
         window.innerHeight,
-        this.avatarSize,
+        userSize.x,
       );
       this.setPanZoom(next, { fitted: true });
     },

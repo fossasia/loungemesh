@@ -269,13 +269,52 @@ test.describe('Platform spatial — host floorplan', () => {
     for (let i = 0; i < 8; i++) {
       await page.getByRole('button', { name: 'Zoom out' }).click();
     }
-    const cover = await page.evaluate(() => {
-      const board = document.querySelector('.roomBackgroundBoard') as HTMLElement;
-      const r = board.getBoundingClientRect();
-      return { w: r.width, h: r.height, winW: window.innerWidth, winH: window.innerHeight };
-    });
-    expect(cover.w).toBeGreaterThanOrEqual(cover.winW - 4);
-    expect(cover.h).toBeGreaterThanOrEqual(cover.winH - 4);
+    await expect
+      .poll(async () => {
+        return page.evaluate(() => {
+          const board = document.querySelector('.roomBackgroundBoard') as HTMLElement | null;
+          if (!board) return { ok: false };
+          const r = board.getBoundingClientRect();
+          return {
+            ok: r.width >= window.innerWidth - 4 && r.height >= window.innerHeight - 4,
+          };
+        });
+      })
+      .toEqual({ ok: true });
+  });
+
+  test('5.2 hearing sphere changes resize avatar and ring smoothly without changing floorplan zoom', async ({ page }) => {
+    const input = page.locator('input[type="file"]').first();
+    const valid = await canvasPngBuffer(page, 1920, 1080);
+    await input.setInputFiles({ name: 'valid.png', mimeType: 'image/png', buffer: valid });
+    await expect(page.locator('.previewWrap img')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.roomBackgroundBoard')).toBeVisible({ timeout: 10000 });
+    await page.locator('.footer').getByRole('button', { name: 'Moderator' }).click();
+    await page.waitForTimeout(300);
+
+    const scaleBefore = await panScale(page);
+    await page.getByRole('button', { name: 'Hearing sphere' }).click();
+    const slider = page.locator('#hearing-sphere-popover .sphereSlider');
+
+    await slider.fill('60');
+    await expect.poll(() => avatarWorldSize(page)).toBe(160);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+
+    await slider.fill('70');
+    await expect.poll(() => avatarWorldSize(page)).toBe(170);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+
+    await slider.fill('170');
+    await expect.poll(() => avatarWorldSize(page)).toBe(247);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+
+    await slider.fill('220');
+    await expect.poll(() => avatarWorldSize(page)).toBe(280);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
   });
 });
 
@@ -353,10 +392,13 @@ for (const vp of viewports) {
 }
 
 test.describe('Platform spatial — two clients', () => {
-  test('3.6 sets world size 280 at 170% hearing (170% of default radius)', async ({ page }) => {
+  test('3.6 sets world size 247 at 170% and 280 at 220% hearing', async ({ page }) => {
     await openSession(page, 'platform-sync-e2e');
     await page.getByRole('button', { name: 'Hearing sphere' }).click();
-    await page.locator('#hearing-sphere-popover .sphereSlider').fill('170');
+    const slider = page.locator('#hearing-sphere-popover .sphereSlider');
+    await slider.fill('170');
+    await expect.poll(() => avatarWorldSize(page)).toBe(247);
+    await slider.fill('220');
     await expect.poll(() => avatarWorldSize(page)).toBe(280);
   });
 });
