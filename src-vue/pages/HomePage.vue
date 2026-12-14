@@ -1672,11 +1672,12 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
   background: #f0f4ff;
 }
 
-.cardJoinError {
+.actionCard .cardJoinError {
   margin: 8px 0 0;
   color: #fa5252;
   font-size: 0.75rem;
   font-weight: 600;
+  flex-grow: 0;
 }
 
 .cardJoinBtn:disabled {
