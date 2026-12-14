@@ -12,7 +12,7 @@ vi.mock('../src/config/redis.js', () => ({ redisClient }));
 vi.mock('../src/utils/crypto.js', () => ({}));
 vi.mock('../src/utils/mailer.js', () => ({}));
 
-import { createMeeting, ensureRoomTiming, getRoomTiming, updateMeeting } from '../src/controllers/meetingController.js';
+import { createMeeting, ensureRoomTiming, getRoomInitialState, getRoomTiming, updateMeeting } from '../src/controllers/meetingController.js';
 import { MAX_MEETING_DURATION_MS } from '../src/utils/meetingLimit.js';
 
 async function run(fn: (req: never, res: never) => unknown, req: Record<string, unknown>) {
@@ -72,6 +72,7 @@ describe('meetingController', () => {
     vi.setSystemTime(t0);
     redisClient.get.mockResolvedValue(null);
     expect((await run(getRoomTiming, { params: { roomName: 'r' } })).body).toEqual({ serverNowMs: t0, endsAtMs: null, enforceLimit: false });
+    expect((await run(getRoomInitialState, { params: { roomName: 'r' } })).body).toMatchObject({ timing: { serverNowMs: t0, endsAtMs: null, enforceLimit: false } });
     expect(redisClient.set).not.toHaveBeenCalled();
 
     redisClient.set.mockRejectedValueOnce(new Error('down'));

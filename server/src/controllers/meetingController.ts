@@ -123,7 +123,7 @@ async function getOrInitLiveStartMs(
   nowMs: number,
   occStartMs: number | null,
   meetingId?: string | null,
-  createIfMissing = true,
+  createIfMissing = false,
 ): Promise<number | null> {
   if (occStartMs !== null && nowMs <= occStartMs - MAX_MEETING_DURATION_MS) return occStartMs;
 
@@ -158,7 +158,7 @@ async function computeMeetingTiming(
   meeting: { id: string; isScheduled: boolean; startTime: Date | null; endTime: Date | null; recurrence: string | null; enforceLimit: boolean } | null,
   roomName: string,
   nowMs: number,
-  createIfMissing = true,
+  createIfMissing = false,
 ): Promise<{ serverNowMs: number; endsAtMs: number | null; enforceLimit: boolean }> {
   const occStartMs =
     meeting?.isScheduled && meeting.startTime && meeting.endTime
@@ -1579,7 +1579,7 @@ export async function getRoomInitialState(req: Request, res: Response) {
     const config = sanitizeMeetingConfig(meeting?.configs, meeting?.enforceLimit);
 
     const nowMs = Date.now();
-    const timing = await computeMeetingTiming(meeting, roomName, nowMs);
+    const timing = await computeMeetingTiming(meeting, roomName, nowMs, false);
     const strokes = rawWb ? JSON.parse(rawWb) : [];
     let notes = rawNotes;
     if (notes === null) {

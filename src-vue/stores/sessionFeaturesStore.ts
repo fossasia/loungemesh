@@ -1145,6 +1145,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     async fetchRoomConfigAndRole(roomName: string, engine?: any) {
       this.currentRoomName = roomName;
       this.isFetchingConfig = true;
+      this.needsLiveStartInit = true;
       try {
         let initialized = false;
         try {
@@ -1201,7 +1202,6 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
                 this.gridBackgroundUrl = data.background.gridBackgroundUrl || '';
               }
               initialized = true;
-              this.needsLiveStartInit = false;
             }
           }
         } catch {
@@ -1209,7 +1209,6 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
 
         if (!initialized) {
-          this.needsLiveStartInit = true;
           let timingReceivedAtMs = 0;
           const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingSample] = await Promise.all([
             fetch(`/api/meetings/role/${roomName}`),

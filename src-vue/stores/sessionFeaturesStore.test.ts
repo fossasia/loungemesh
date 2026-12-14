@@ -1617,6 +1617,25 @@ describe('sessionFeaturesStore', () => {
     await stalePost;
     expect(features.needsLiveStartInit).toBe(false);
 
+    // /init with unknown start (endsAtMs: null) also waits until joined to POST /timing
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/init')) return { ok: true, json: async () => ({ role: { role: 'host' }, timing: { serverNowMs: 1_000, endsAtMs: null, enforceLimit: false } }) };
+        if (url.includes('/timing') && init?.method === 'POST') return { ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: 29_800, enforceLimit: false }) };
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+    conference.isJoined = false;
+    features.resetHostForJoin();
+    await features.fetchRoomConfigAndRole('room-init');
+    expect(features.needsLiveStartInit).toBe(true);
+    expect(features.meetingDeadlineMs).toBeNull();
+    conference.isJoined = true;
+    await features.ensureMeetingTiming('room-init');
+    expect(features.needsLiveStartInit).toBe(false);
+    expect(features.meetingDeadlineMs).toBe(30_800);
+
     vi.useRealTimers();
   });
 });
