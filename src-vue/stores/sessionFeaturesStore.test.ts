@@ -1536,6 +1536,87 @@ describe('sessionFeaturesStore', () => {
     features.resetForLeave();
     expect(features.meetingEnforceLimit).toBe(false);
     expect(features.meetingDeadlineMs).toBeNull();
+    expect(features.needsLiveStartInit).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('establishes fallback live start only after joining and retries if POST fails', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000);
+    setActivePinia(createPinia());
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+
+    // Early returns when room is missing, init is not needed, or participant has not joined
+    await features.ensureMeetingTiming();
+    features.currentRoomName = 'room-fb';
+    await features.ensureMeetingTiming();
+    features.needsLiveStartInit = true;
+    await features.ensureMeetingTiming();
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/init')) return { ok: false };
+      if (url.includes('/timing') && init?.method === 'POST') {
+        return { ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: 29_800, enforceLimit: false }) };
+      }
+      if (url.includes('/timing')) {
+        return { ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: null, enforceLimit: false }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Fallback when not yet joined keeps deadline null and never POSTs /timing
+    await features.fetchRoomConfigAndRole('room-fb');
+    expect(features.needsLiveStartInit).toBe(true);
+    expect(features.meetingDeadlineMs).toBeNull();
+    await features.refreshMeetingTiming('room-fb');
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+
+    // Joining triggers POST /timing and fixes the deadline
+    conference.isJoined = true;
+    await features.refreshMeetingTiming('room-fb');
+    expect(features.needsLiveStartInit).toBe(false);
+    expect(features.meetingDeadlineMs).toBe(30_800);
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+
+    // Subsequent refresh uses read-only GET /timing
+    await features.refreshMeetingTiming('room-fb');
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+
+    // Failed POST restores needsLiveStartInit so refresh retries POST
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/init')) return { ok: false };
+        if (url.includes('/timing') && init?.method === 'POST') return { ok: false };
+        if (url.includes('/timing')) return { ok: true, json: async () => ({ serverNowMs: 1_000, endsAtMs: null, enforceLimit: false }) };
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+    features.resetHostForJoin();
+    await features.fetchRoomConfigAndRole('room-retry');
+    await Promise.resolve();
+    expect(features.needsLiveStartInit).toBe(true);
+
+    // Stale room during failed POST does not mutate the new room's needsLiveStartInit
+    let rejectPost!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            rejectPost = () => reject(new Error('offline'));
+          }),
+      ),
+    );
+    const stalePost = features.ensureMeetingTiming('room-retry');
+    features.currentRoomName = 'room-next';
+    features.needsLiveStartInit = false;
+    rejectPost();
+    await stalePost;
+    expect(features.needsLiveStartInit).toBe(false);
+
     vi.useRealTimers();
   });
 });

@@ -88,15 +88,20 @@ export function resolveOccurrenceWindow(
   return { occStartMs, occEndMs: occStartMs + durationMs };
 }
 
-/** Compute the effective room close timestamp in epoch milliseconds. */
+/** Compute the effective room close timestamp in epoch milliseconds, or null when unscheduled and not yet live. */
 export function computeRoomEndsAtMs(
   meeting: { isScheduled: boolean; startTime: Date | null; endTime: Date | null; recurrence: string | null; enforceLimit: boolean } | null,
-  liveStartedAtMs: number,
+  liveStartedAtMs: number | null,
   nowMs: number,
-): number {
-  const liveCapMs = liveStartedAtMs + MAX_MEETING_DURATION_MS;
-  if (!meeting?.isScheduled || !meeting.startTime || !meeting.endTime) return liveCapMs;
+): number | null {
+  if (!meeting?.isScheduled || !meeting.startTime || !meeting.endTime) {
+    return liveStartedAtMs === null ? null : liveStartedAtMs + MAX_MEETING_DURATION_MS;
+  }
   const { occStartMs, occEndMs } = resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs);
-  const hardCapMs = Math.min(liveCapMs, occStartMs + MAX_MEETING_DURATION_MS);
+  const scheduleCapMs = occStartMs + MAX_MEETING_DURATION_MS;
+  const hardCapMs =
+    liveStartedAtMs === null
+      ? scheduleCapMs
+      : Math.min(liveStartedAtMs + MAX_MEETING_DURATION_MS, scheduleCapMs);
   return meeting.enforceLimit ? Math.min(hardCapMs, occEndMs) : hardCapMs;
 }

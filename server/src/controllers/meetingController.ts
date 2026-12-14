@@ -124,7 +124,7 @@ async function getOrInitLiveStartMs(
   occStartMs: number | null,
   meetingId?: string | null,
   createIfMissing = true,
-): Promise<number> {
+): Promise<number | null> {
   if (occStartMs !== null && nowMs <= occStartMs - MAX_MEETING_DURATION_MS) return occStartMs;
 
   const scope = meetingId ? `${roomName}:${meetingId}` : roomName;
@@ -144,9 +144,10 @@ async function getOrInitLiveStartMs(
   }
   const cached = liveStartFallback.get(key);
   if (cached && cached.expiresAtMs > nowMs) return cached.value;
-  if (createIfMissing) {
-    setLiveStartFallback(key, nowMs, nowMs);
+  if (!createIfMissing) {
+    return null;
   }
+  setLiveStartFallback(key, nowMs, nowMs);
   return nowMs;
 }
 
@@ -155,7 +156,7 @@ async function computeMeetingTiming(
   roomName: string,
   nowMs: number,
   createIfMissing = true,
-): Promise<{ serverNowMs: number; endsAtMs: number; enforceLimit: boolean }> {
+): Promise<{ serverNowMs: number; endsAtMs: number | null; enforceLimit: boolean }> {
   const occStartMs =
     meeting?.isScheduled && meeting.startTime && meeting.endTime
       ? resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs).occStartMs
@@ -1633,16 +1634,24 @@ export async function getRoomInitialState(req: Request, res: Response) {
   }
 }
 
-export async function getRoomTiming(req: Request, res: Response) {
+async function respondWithRoomTiming(req: Request, res: Response, createIfMissing: boolean, label: string) {
   const roomName = req.params.roomName as string;
   try {
     const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    const timing = await computeMeetingTiming(meeting, roomName, Date.now(), false);
+    const timing = await computeMeetingTiming(meeting, roomName, Date.now(), createIfMissing);
     return res.json(timing);
   } catch (err) {
-    console.error('getRoomTiming error:', err);
+    console.error(`${label} error:`, err);
     return res.status(500).json({ error: 'Internal server error' });
   }
+}
+
+export function getRoomTiming(req: Request, res: Response) {
+  return respondWithRoomTiming(req, res, false, 'getRoomTiming');
+}
+
+export function ensureRoomTiming(req: Request, res: Response) {
+  return respondWithRoomTiming(req, res, true, 'ensureRoomTiming');
 }
 
 

@@ -170,6 +170,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     mediaLocks: {} as Record<string, { mic?: boolean; camera?: boolean }>,
     meetingEnforceLimit: false,
     meetingDeadlineMs: null as number | null,
+    needsLiveStartInit: false,
   }),
   getters: {
     canModerate(): boolean {
@@ -851,6 +852,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.lobbyRejected = false;
       this.meetingEnforceLimit = false;
       this.meetingDeadlineMs = null;
+      this.needsLiveStartInit = false;
     },
     setStageMessage(message: string) {
       this.stageMessage = message;
@@ -909,6 +911,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.isInvited = false;
       this.meetingEnforceLimit = false;
       this.meetingDeadlineMs = null;
+      this.needsLiveStartInit = false;
       this.clearAllModerationTimers();
     },
     addModerationChange(change: Omit<ModerationChange, 'autoApproveTimer'>, engine?: any) {
@@ -1106,19 +1109,38 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         this.meetingEnforceLimit = !!timing.enforceLimit;
       }
     },
+    async fetchTimingEndpoint(roomName: string, method: 'GET' | 'POST'): Promise<boolean> {
+      try {
+        const url = `/api/meetings/state/${roomName}/timing`;
+        const res = await (method === 'POST' ? fetch(url, { method: 'POST' }) : fetch(url));
+        const receivedAtMs = Date.now();
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (this.currentRoomName !== roomName) return false;
+        this.applyMeetingTiming(data, receivedAtMs);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async ensureMeetingTiming(roomName?: string) {
+      const targetRoom = roomName || this.currentRoomName;
+      if (!targetRoom || !this.needsLiveStartInit) return;
+      if (!useConferenceStore().isJoined) return;
+      this.needsLiveStartInit = false;
+      const ok = await this.fetchTimingEndpoint(targetRoom, 'POST');
+      if (!ok && this.currentRoomName === targetRoom) {
+        this.needsLiveStartInit = true;
+      }
+    },
     async refreshMeetingTiming(roomName?: string) {
       const targetRoom = roomName || this.currentRoomName;
       if (!targetRoom) return;
-      try {
-        const res = await fetch(`/api/meetings/state/${targetRoom}/timing`);
-        const receivedAtMs = Date.now();
-        if (!res.ok) return;
-        const data = await res.json();
-        if (this.currentRoomName !== targetRoom) return;
-        this.applyMeetingTiming(data, receivedAtMs);
-      } catch {
-        /* Keep existing deadline if refresh fails */
+      if (this.needsLiveStartInit && useConferenceStore().isJoined) {
+        await this.ensureMeetingTiming(targetRoom);
+        return;
       }
+      await this.fetchTimingEndpoint(targetRoom, 'GET');
     },
     async fetchRoomConfigAndRole(roomName: string, engine?: any) {
       this.currentRoomName = roomName;
@@ -1179,6 +1201,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
                 this.gridBackgroundUrl = data.background.gridBackgroundUrl || '';
               }
               initialized = true;
+              this.needsLiveStartInit = false;
             }
           }
         } catch {
@@ -1186,6 +1209,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         }
 
         if (!initialized) {
+          this.needsLiveStartInit = true;
           let timingReceivedAtMs = 0;
           const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingSample] = await Promise.all([
             fetch(`/api/meetings/role/${roomName}`),
@@ -1274,12 +1298,17 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         this.configLoaded = true;
         this.seedNotesDocumentIfEmpty();
         const conferenceStore = useConferenceStore();
-        if (engine && conferenceStore.isJoined) {
-          this.syncOrClaimHostOnLoaded(engine);
-          this.resendSessionIdentity(engine);
-          this.setupYjsSync(engine);
-          if (Object.keys(conferenceStore.users).length > 0) {
-            engine.sendCommand('notes', JSON.stringify({ action: 'yjs_request' }));
+        if (conferenceStore.isJoined) {
+          if (this.needsLiveStartInit) {
+            void this.ensureMeetingTiming(roomName);
+          }
+          if (engine) {
+            this.syncOrClaimHostOnLoaded(engine);
+            this.resendSessionIdentity(engine);
+            this.setupYjsSync(engine);
+            if (Object.keys(conferenceStore.users).length > 0) {
+              engine.sendCommand('notes', JSON.stringify({ action: 'yjs_request' }));
+            }
           }
         }
       }
