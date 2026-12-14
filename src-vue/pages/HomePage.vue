@@ -50,6 +50,8 @@ watch(
   { deep: true }
 );
 
+let emojiPreloadTimer: ReturnType<typeof setTimeout> | null = null;
+
 onMounted(() => {
   local.stopAllLocalMedia();
   
@@ -95,7 +97,8 @@ onMounted(() => {
   }
   
   // Background preloader for chat full emoji picker index
-  setTimeout(() => {
+  emojiPreloadTimer = setTimeout(() => {
+    emojiPreloadTimer = null;
     void import('@/utils/emojiMart').then(({ getFullEmojiIndex }) => {
       try {
         getFullEmojiIndex();
@@ -128,6 +131,10 @@ watch(
 );
 
 onUnmounted(() => {
+  if (emojiPreloadTimer) {
+    clearTimeout(emojiPreloadTimer);
+    emojiPreloadTimer = null;
+  }
   if (pollInterval) {
     clearInterval(pollInterval);
   }

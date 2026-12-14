@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
 import { useConferenceStore } from '@/stores/conferenceStore';
@@ -18,6 +18,12 @@ describe('HomePage', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     getFullEmojiIndexSpy.mockClear();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it('releases local media on mount', async () => {
@@ -46,16 +52,17 @@ describe('HomePage', () => {
   });
 
   it('preloads the chat-only full emoji index after 2000 ms', async () => {
-    vi.useFakeTimers();
     const { wrapper } = await mountWithApp(HomePage, { route: '/' });
-    try {
-      expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(getFullEmojiIndexSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      wrapper.unmount();
-      vi.clearAllTimers();
-      vi.useRealTimers();
-    }
+    expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getFullEmojiIndexSpy).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it('cancels the emoji preloader timer when unmounted', async () => {
+    const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
   });
 });

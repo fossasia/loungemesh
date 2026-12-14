@@ -254,7 +254,7 @@ function toggleScreenshareAudio(item: any) {
   top: 104px;
   width: 300px;
   max-height: calc(100vh - 200px);
-  z-index: 4300;
+  z-index: 4600;
   background: rgba(245, 247, 255, 0.85);
   backdrop-filter: blur(12px);
   border: 1px solid var(--line-light);
