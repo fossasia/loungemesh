@@ -189,7 +189,7 @@ export function wireStoreSync(engine: MediaService): void {
   engine.on('userJoined', (id, user) => {
     conferenceStore.addUser(id, user);
     const props = sanitizeParticipantProperties(
-      (user as { _properties?: Record<string, unknown> })._properties,
+      (user as { _properties?: Record<string, unknown> | Map<string, unknown> })._properties,
     );
     if ('handRaised' in props) {
       applyParticipantHandRaised(id, parseHandRaised(props.handRaised));
