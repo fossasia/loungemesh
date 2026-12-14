@@ -134,9 +134,7 @@ export function wireStoreSync(engine: MediaService): void {
       local.setMyID(id);
       const auth = useAuthStore();
       const avatarUrl = resolveLocalAvatarUrl(auth, conferenceStore.conferenceName);
-      if (avatarUrl) {
-        engine.setLocalParticipantProperty('avatarUrl', avatarUrl);
-      }
+      engine.setLocalParticipantProperty('avatarUrl', avatarUrl || '');
       /* v8 ignore start */
       if (features.isVerifiedHost) {
         engine.setLocalParticipantProperty('role', 'host');

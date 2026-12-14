@@ -30,6 +30,7 @@ export type AccessState =
 
 const SESSION_KEY = 'loungemesh:access';
 const accessEpoch = ref(0);
+let memoryAccess: StoredAccess | null = null;
 
 function parseAvatar(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -57,10 +58,11 @@ export interface StoredAccess {
 function getStoredAccess(): StoredAccess | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed: StoredAccess = JSON.parse(raw);
+    const parsed: StoredAccess | null = raw ? JSON.parse(raw) : memoryAccess;
+    if (!parsed) return null;
     if (new Date(parsed.expiresAt) < new Date()) {
       sessionStorage.removeItem(SESSION_KEY);
+      memoryAccess = null;
       return null;
     }
     return parsed;
@@ -72,14 +74,17 @@ function getStoredAccess(): StoredAccess | null {
 function storeAccess(data: StoredAccess): void {
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
-    accessEpoch.value += 1;
+    memoryAccess = null;
   } catch {
-    /* storage full or private mode */
+    /* storage full or private mode — keep in-memory fallback for current tab */
+    memoryAccess = data;
   }
+  accessEpoch.value += 1;
 }
 
 export function clearStoredAccess(): void {
   sessionStorage.removeItem(SESSION_KEY);
+  memoryAccess = null;
   accessEpoch.value += 1;
 }
 

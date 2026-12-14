@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { routes } from '@/router/routes';
 import {
   clearStoredAccess,
+  getStoredAvatar,
   getStoredJwt,
   getStoredOpaqueToken,
   refreshJwt,
@@ -411,11 +412,17 @@ describe('useAccessGuard.check', () => {
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ jwt: 'j', display_name: 'A', expires_at: new Date(Date.now() + 1000).toISOString() }),
+        json: async () => ({
+          jwt: 'j',
+          display_name: 'A',
+          avatar: 'https://eventyay.test/fallback.png',
+          expires_at: new Date(Date.now() + 1000).toISOString(),
+        }),
       }),
     );
     const result = await withRouter('/join/room-a?token=t', (guard) => guard.check('room-a'));
     expect(result.status).toBe('granted');
+    expect(getStoredAvatar('room-a')).toBe('https://eventyay.test/fallback.png');
   });
 
   it('exchanges signed grant via integration API', async () => {

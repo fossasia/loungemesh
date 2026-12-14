@@ -1189,6 +1189,12 @@ describe('wireStoreSync', () => {
     );
     jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
     expect(propSpy).toHaveBeenCalledWith('avatarUrl', 'https://eventyay.test/ey.png');
+
+    auth.isAuthenticated = false;
+    auth.user = null;
+    conference.setConferenceName('room-no-avatar');
+    jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
+    expect(propSpy).toHaveBeenCalledWith('avatarUrl', '');
   });
 });
 
