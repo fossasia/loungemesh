@@ -165,6 +165,20 @@ export async function inviteAttendeesToSession(
         ...(email ? { email } : {}),
       }),
     );
+
+    const validSet = new Set(valid);
+    for (const waiter of [...features.lobbyWaiting]) {
+      const waiterEmail = (waiter.email || conference.users[waiter.id]?.email || '')
+        .trim()
+        .toLowerCase();
+      if (waiterEmail && validSet.has(waiterEmail)) {
+        engine.sendCommand(
+          'lobby',
+          JSON.stringify({ action: 'approve', id: waiter.id, ...(email ? { email } : {}) }),
+        );
+        features.approveLobby(waiter.id);
+      }
+    }
   };
 
   if (
@@ -173,27 +187,35 @@ export async function inviteAttendeesToSession(
     typeof engine.on === 'function' &&
     typeof engine.off === 'function'
   ) {
-    const onJoined = () => {
+    const targetRoom = roomName.trim();
+    let active = true;
+    const cancel = () => {
+      active = false;
       engine.off!('conferenceJoined', onJoined);
+      stopFeatures();
+      stopConference();
+    };
+    const onJoined = () => {
+      if (!active) return;
+      cancel();
+      const currentRoom = (features.currentRoomName || conference.conferenceName).trim();
+      if (targetRoom && currentRoom !== targetRoom) return;
       sendLobbyInvite();
     };
+    const stopFeatures = features.$onAction(({ name }) => {
+      if (name === 'resetForLeave') cancel();
+    });
+    const stopConference = conference.$onAction(({ name, args }) => {
+      if (
+        name === 'leaveConference' ||
+        (name === 'setConferenceName' && String(args[0]).trim() !== targetRoom)
+      ) {
+        cancel();
+      }
+    });
     engine.on('conferenceJoined', onJoined);
   } else {
     sendLobbyInvite();
-  }
-
-  const validSet = new Set(valid);
-  for (const waiter of [...features.lobbyWaiting]) {
-    const waiterEmail = (waiter.email || conference.users[waiter.id]?.email || '')
-      .trim()
-      .toLowerCase();
-    if (waiterEmail && validSet.has(waiterEmail)) {
-      engine.sendCommand(
-        'lobby',
-        JSON.stringify({ action: 'approve', id: waiter.id, ...(email ? { email } : {}) }),
-      );
-      features.approveLobby(waiter.id);
-    }
   }
 
   let emailSent = false;

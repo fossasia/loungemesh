@@ -171,10 +171,12 @@ describe('sessionInviteShare', () => {
     expect(empty.ok).toBe(false);
     expect(empty.message).toContain('Enter at least one');
 
-    // Disconnected / not yet joined conference queues invite until conferenceJoined
+    // Disconnected / not yet joined conference queues invite + waiter approvals until conferenceJoined
     let onJoinedCb: (() => void) | undefined;
     const queuedSendCommand = vi.fn();
     const offMock = vi.fn();
+    conference.setConferenceName('room-1');
+    features.lobbyWaiting = [{ id: 'w-queued', name: 'Queued', email: 'queued@example.com' }];
     const queuedRes = await inviteAttendeesToSession('room-1', 'queued@example.com', {
       sendCommand: queuedSendCommand,
       isJoined: () => false,
@@ -185,12 +187,23 @@ describe('sessionInviteShare', () => {
     });
     expect(queuedRes.ok).toBe(true);
     expect(queuedSendCommand).not.toHaveBeenCalled();
+    expect(features.lobbyWaiting.map((w) => w.id)).toEqual(['w-queued']);
+    // Same-room conference name update preserves pending invite; unrelated actions do not cancel
+    conference.setConferenceName('room-1');
+    features.addLobbyWaiter({ id: 'w-other', name: 'Other' });
     onJoinedCb?.();
     expect(offMock).toHaveBeenCalledWith('conferenceJoined', onJoinedCb);
     expect(queuedSendCommand).toHaveBeenCalledWith(
       'lobby',
       expect.stringContaining('"action":"invite"'),
     );
+    expect(queuedSendCommand).toHaveBeenCalledWith(
+      'lobby',
+      expect.stringContaining('"action":"approve"'),
+    );
+    expect(features.lobbyApproved['w-queued']).toBe(true);
+    expect(features.lobbyWaiting.map((w) => w.id)).toEqual(['w-other']);
+    features.lobbyWaiting = [];
 
     // Waiters: one with direct waiter.email, one via conference.users[id].email, one unrelated
     conference.addUser('w2');
@@ -258,5 +271,78 @@ describe('sessionInviteShare', () => {
     // Blank room name skips fetch cleanly
     const noRoom = await inviteAttendeesToSession('   ', 'frank@example.com', engine);
     expect(noRoom.ok).toBe(true);
+  });
+
+  it('cancels queued invites when leaving or switching rooms and verifies room identity on join', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    features.isVerifiedModerator = true;
+
+    // 1. Leaving room-a cancels pending listener and blocks late callback invocation
+    const listenersA = new Set<() => void>();
+    const sendA = vi.fn();
+    conference.setConferenceName('room-a');
+    await inviteAttendeesToSession('room-a', 'a@example.com', {
+      sendCommand: sendA,
+      isJoined: () => false,
+      on: (_event, fn) => listenersA.add(fn),
+      off: (_event, fn) => listenersA.delete(fn),
+    });
+    expect(listenersA.size).toBe(1);
+    const retainedCb = [...listenersA][0];
+
+    conference.leaveConference();
+    expect(listenersA.size).toBe(0);
+
+    // Simulate joining room-b even if a retained callback were somehow fired
+    features.isVerifiedModerator = true;
+    conference.setConferenceName('room-b');
+    retainedCb();
+    expect(sendA).not.toHaveBeenCalled();
+
+    // 2. Calling features.resetForLeave() directly (e.g. LobbyOverlay exit) cancels pending listener
+    const listenersReset = new Set<() => void>();
+    const sendReset = vi.fn();
+    conference.setConferenceName('room-a');
+    await inviteAttendeesToSession('room-a', 'r@example.com', {
+      sendCommand: sendReset,
+      isJoined: () => false,
+      on: (_event, fn) => listenersReset.add(fn),
+      off: (_event, fn) => listenersReset.delete(fn),
+    });
+    expect(listenersReset.size).toBe(1);
+    features.resetForLeave();
+    expect(listenersReset.size).toBe(0);
+
+    // 3. Switching conferenceName cancels pending listener
+    features.isVerifiedModerator = true;
+    const listenersSwitch = new Set<() => void>();
+    const sendSwitch = vi.fn();
+    conference.setConferenceName('room-a');
+    await inviteAttendeesToSession('room-a', 'b@example.com', {
+      sendCommand: sendSwitch,
+      isJoined: () => false,
+      on: (_event, fn) => listenersSwitch.add(fn),
+      off: (_event, fn) => listenersSwitch.delete(fn),
+    });
+    expect(listenersSwitch.size).toBe(1);
+    conference.setConferenceName('room-b');
+    expect(listenersSwitch.size).toBe(0);
+
+    // 4. Mismatched currentRoomName on join does not deliver invite for room-a
+    let mismatchCb: (() => void) | undefined;
+    const sendMismatch = vi.fn();
+    conference.setConferenceName('room-a');
+    await inviteAttendeesToSession('room-a', 'c@example.com', {
+      sendCommand: sendMismatch,
+      isJoined: () => false,
+      on: (_event, fn) => {
+        mismatchCb = fn;
+      },
+      off: vi.fn(),
+    });
+    features.currentRoomName = 'room-b';
+    mismatchCb?.();
+    expect(sendMismatch).not.toHaveBeenCalled();
   });
 });
