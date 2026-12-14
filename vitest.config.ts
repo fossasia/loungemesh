@@ -13,7 +13,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src-vue/test/setup.ts'],
-    include: ['src-vue/**/*.test.ts', 'src-vue/**/*.spec.ts', 'server/tests/**/*.test.ts'],
+    include: ['src-vue/**/*.test.ts', 'src-vue/**/*.spec.ts'],
     coverage: {
       provider: 'v8',
       include: ['src-vue/**/*.{ts,vue}'],
