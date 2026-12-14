@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
+import { MAX_MEETING_DURATION_MINUTES } from '@/utils/meetingLimit';
 
 export interface ScheduledMeeting {
   id: string;
@@ -9,6 +10,7 @@ export interface ScheduledMeeting {
   roomName: string;
   startTime: string | null;
   endTime: string | null;
+  enforceLimit?: boolean;
   recurrence: string | null;
   googleEventId?: string | null;
   guestEmails?: string[];
@@ -35,7 +37,31 @@ const description = ref('');
 const date = ref('');
 const time = ref('');
 const duration = ref(30); // default 30 mins
+const enforceLimit = ref(false);
 const recurrence = ref('NONE');
+
+const baseDurationOptions = [
+  { value: 15, label: '15 Minutes' },
+  { value: 30, label: '30 Minutes' },
+  { value: 45, label: '45 Minutes' },
+  { value: 60, label: '1 Hour' },
+  { value: 90, label: '1.5 Hours' },
+  { value: 120, label: '2 Hours' },
+  { value: 180, label: '3 Hours' },
+  { value: 240, label: '4 Hours' },
+  { value: 300, label: '5 Hours' },
+  { value: 360, label: '6 Hours' },
+  { value: 420, label: '7 Hours' },
+  { value: 480, label: '8 Hours' },
+];
+
+const durationOptions = computed(() => {
+  const val = duration.value;
+  if (val > 0 && val <= MAX_MEETING_DURATION_MINUTES && !baseDurationOptions.some((o) => o.value === val)) {
+    return [...baseDurationOptions, { value: val, label: `${val} Minutes` }].sort((a, b) => a.value - b.value);
+  }
+  return baseDurationOptions;
+});
 const syncGoogleCal = ref(true);
 const errorMsg = ref('');
 const loading = ref(false);
@@ -161,6 +187,7 @@ onMounted(() => {
     title.value = props.meeting.title;
     description.value = props.meeting.description || '';
     recurrence.value = props.meeting.recurrence || 'NONE';
+    enforceLimit.value = !!props.meeting.enforceLimit;
     syncGoogleCal.value = !!props.meeting.googleEventId;
     guestEmails.value = (props.meeting as any).guestEmails ? [...(props.meeting as any).guestEmails] : [];
     moderatorEmails.value = (props.meeting as any).moderatorEmails ? [...(props.meeting as any).moderatorEmails] : [];
@@ -211,6 +238,11 @@ async function handleSubmit() {
     return;
   }
 
+  if (!Number.isFinite(duration.value) || duration.value <= 0 || duration.value > MAX_MEETING_DURATION_MINUTES) {
+    errorMsg.value = 'Meeting duration cannot exceed 8 hours.';
+    return;
+  }
+
   errorMsg.value = '';
   loading.value = true;
 
@@ -257,6 +289,7 @@ async function handleSubmit() {
       isScheduled: true,
       startTime: startDateTime.toISOString(),
       endTime: endDateTime.toISOString(),
+      enforceLimit: enforceLimit.value,
       recurrence: recurrence.value,
       syncGoogleCal: syncGoogleCal.value && auth.isGoogleLinked,
       guestEmails: guestEmails.value,
@@ -380,13 +413,10 @@ async function handleSubmit() {
         <div class="row">
           <div class="inputGroup half">
             <label for="meetDuration">Duration</label>
-            <select id="meetDuration" v-model="duration">
-              <option :value="15">15 Minutes</option>
-              <option :value="30">30 Minutes</option>
-              <option :value="45">45 Minutes</option>
-              <option :value="60">1 Hour</option>
-              <option :value="90">1.5 Hours</option>
-              <option :value="120">2 Hours</option>
+            <select id="meetDuration" v-model.number="duration">
+              <option v-for="opt in durationOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
             </select>
           </div>
 
@@ -399,6 +429,20 @@ async function handleSubmit() {
               <option value="MONTHLY">Monthly</option>
             </select>
           </div>
+        </div>
+
+        <div class="checkboxGroup">
+          <label class="checkboxLabel">
+            <input
+              id="meetEnforceLimit"
+              type="checkbox"
+              v-model="enforceLimit"
+            />
+            <span class="labelText">Enforce limit</span>
+          </label>
+          <span class="linkPrompt">
+            Close the room at the scheduled end time (otherwise the 8-hour cap applies).
+          </span>
         </div>
 
         <div class="checkboxGroup">
