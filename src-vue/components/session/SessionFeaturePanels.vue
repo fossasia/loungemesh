@@ -217,24 +217,6 @@ function onUserGrantChange(userId: string, key: FeatureKey, event: Event) {
   syncUserGrants(userId);
 }
 
-function approve(entryId: string) {
-  const email = controlEmail();
-  engine.sendCommand(
-    'lobby',
-    JSON.stringify({ action: 'approve', id: entryId, ...(email ? { email } : {}) }),
-  );
-  features.approveLobby(entryId);
-}
-
-function reject(entryId: string) {
-  const email = controlEmail();
-  engine.sendCommand(
-    'lobby',
-    JSON.stringify({ action: 'reject', id: entryId, ...(email ? { email } : {}) }),
-  );
-  features.rejectLobby(entryId);
-}
-
 function kickUser(id: string) {
   kickParticipant(conference, engine, id);
 }
@@ -481,17 +463,6 @@ const featureCardStyle = computed(() => {
             <span class="stageStatus">
               Presenter: <strong>{{ stageStatusLabel }}</strong>
             </span>
-          </div>
-          <div v-if="features.lobbyWaiting.length" class="lobbyBlock">
-            <p class="sectionHint">Waiting to join ({{ features.lobbyWaiting.length }})</p>
-            <div v-for="w in features.lobbyWaiting" :key="w.id" class="lobbyRow">
-              <span class="name" :title="w.email">{{ w.name }}</span>
-              <span v-if="w.reason" class="reason" :title="w.reason">"{{ w.reason }}"</span>
-              <div class="lobbyRowBtns">
-                <button type="button" class="pill" @click="approve(w.id)">Admit</button>
-                <button type="button" class="pill warn" @click="reject(w.id)">Deny</button>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -1205,28 +1176,6 @@ const featureCardStyle = computed(() => {
   background: rgba(239, 68, 68, 0.1);
   border-color: rgba(239, 68, 68, 0.45);
   color: #b91c1c;
-}
-.lobbyBlock {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-light, #eef2f6);
-}
-.lobbyRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
-.lobbyRowBtns {
-  display: flex;
-  gap: 6px;
-}
-.reason {
-  font-size: 12px;
-  color: #64748b;
-  font-style: italic;
 }
 .name {
   font-weight: 600;
