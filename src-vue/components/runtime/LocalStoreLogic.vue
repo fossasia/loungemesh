@@ -7,6 +7,7 @@ import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { ensureLocalTracks } from '@/composables/ensureLocalTracks';
 import { throttle } from '@/utils/throttle';
+import { sphereCenter, userSize } from '@/constants/pan';
 import { getVolumeByDistance } from '@/utils/vector';
 import { playbackGainForUser } from '@/utils/participantPlaybackGain';
 import { applyWorkerVolume } from '@/components/runtime/applyWorkerVolume';
@@ -46,9 +47,14 @@ function bindSpeakingMonitor() {
 }
 
 function applyVolumes(myPos: { x: number; y: number }) {
+  const myCenter = sphereCenter(myPos, localStore.avatarSize);
   for (const key of Object.keys(conferenceStore.users)) {
     const u = conferenceStore.users[key];
-    const proximity = getVolumeByDistance(myPos, u.pos);
+    const proximity = getVolumeByDistance(
+      myCenter,
+      sphereCenter(u.pos, u.avatarSize ?? userSize.x),
+      localStore.audioRadius,
+    );
     const gain = playbackGainForUser(u, proximity, key === features.stageOccupantId);
     if (u.volume !== proximity) {
       conferenceStore.patchUser(key, { volume: proximity }, false);
@@ -59,11 +65,28 @@ function applyVolumes(myPos: { x: number; y: number }) {
 
 // Callers gate this on `worker && workerReady`, so the worker is always present here.
 function postWorkerUpdate(myPos: { x: number; y: number }) {
-  const users = Object.values(conferenceStore.users).map((u) => ({
-    id: u.id,
-    pos: { x: u.pos.x, y: u.pos.y },
-  }));
-  worker!.postMessage({ myPos: { x: myPos.x, y: myPos.y }, users });
+  const mine = sphereCenter(myPos, localStore.avatarSize);
+  const users = Object.values(conferenceStore.users).map((u) => {
+    const center = sphereCenter(u.pos, u.avatarSize ?? userSize.x);
+    return {
+      id: u.id,
+      pos: { x: center.x, y: center.y },
+    };
+  });
+  worker!.postMessage({
+    myPos: { x: mine.x, y: mine.y },
+    users,
+    audioRadius: localStore.audioRadius,
+  });
+}
+
+function syncProximityVolumes(pos: { x: number; y: number }) {
+  if (worker && workerReady) {
+    postWorkerUpdate(pos);
+  } else {
+    applyVolumes(pos);
+    localStore.calculateUsersOnScreen();
+  }
 }
 
 function initProximityWorker() {
@@ -189,7 +212,7 @@ async function addLocalTracksToConference() {
 }
 
 function onResize() {
-  localStore.resetViewportForRoom();
+  localStore.handleViewportResize();
 }
 
 onMounted(() => {
@@ -259,12 +282,7 @@ watch(
   () => {
     localStore.ensureRoomBounds();
     if (!localStore.id) return;
-    if (worker && workerReady) {
-      postWorkerUpdate(localStore.pos);
-    } else {
-      applyVolumes(localStore.pos);
-      localStore.calculateUsersOnScreen();
-    }
+    syncProximityVolumes(localStore.pos);
   },
 );
 
@@ -273,15 +291,17 @@ watch(
   ({ pos, id }) => {
     if (!id) return;
     throttledSendPos(JSON.stringify({ ...pos, id }));
-
-    if (worker && workerReady) {
-      postWorkerUpdate(pos);
-    } else {
-      applyVolumes(pos);
-      localStore.calculateUsersOnScreen();
-    }
+    syncProximityVolumes(pos);
   },
   { deep: true },
+);
+
+watch(
+  () => localStore.audioRadius,
+  () => {
+    if (!localStore.id) return;
+    syncProximityVolumes(localStore.pos);
+  },
 );
 </script>
 

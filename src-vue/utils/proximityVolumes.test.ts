@@ -15,4 +15,21 @@ describe('computeProximityVolumes', () => {
     const [row] = computeProximityVolumes(myPos, [{ id: 'b', pos: far }]);
     expect(row.volume).toBe(0);
   });
+
+  it('4.x uses sphere-center distance with configurable hearing radius', () => {
+    const overlap = { x: 100, y: 100 };
+    const beyond = { x: 900, y: 100 };
+    const [inSphere] = computeProximityVolumes(
+      overlap,
+      [{ id: 'in', pos: overlap }],
+      500,
+    );
+    const [outSphere] = computeProximityVolumes(
+      { x: 0, y: 100 },
+      [{ id: 'out', pos: beyond }],
+      500,
+    );
+    expect(inSphere.volume).toBe(1);
+    expect(outSphere.volume).toBe(0);
+  });
 });
