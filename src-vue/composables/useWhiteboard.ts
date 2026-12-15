@@ -16,7 +16,7 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
   const canvasEl = ref<HTMLCanvasElement | null>(null);
   const penColor = ref(WHITEBOARD_DEFAULT_PEN.color);
   const penWidth = ref(WHITEBOARD_DEFAULT_PEN.width);
-  let drawing = false;
+  let drawingPointerId: number | null = null;
   let currentStroke: WhiteboardStroke | null = null;
   let resizeObserver: ResizeObserver | undefined;
 
@@ -38,10 +38,10 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
 
   function onCanvasDown(e: PointerEvent) {
     e.stopPropagation();
-    if (!canDraw()) return;
+    if (!canDraw() || currentStroke) return;
     const point = clientToCanvasPoint(canvasEl.value, e.clientX, e.clientY);
     if (!point) return;
-    drawing = true;
+    drawingPointerId = e.pointerId;
     currentStroke = {
       id: `wb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       color: penColor.value,
@@ -54,7 +54,7 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
 
   function onCanvasMove(e: PointerEvent) {
     e.stopPropagation();
-    if (!drawing || !currentStroke) return;
+    if (!currentStroke || e.pointerId !== drawingPointerId) return;
     const point = clientToCanvasPoint(canvasEl.value, e.clientX, e.clientY);
     if (!point) return;
     currentStroke.points.push(point);
@@ -63,8 +63,8 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
 
   function onCanvasUp(e: PointerEvent) {
     e.stopPropagation();
-    if (!drawing || !currentStroke) return;
-    drawing = false;
+    if (!currentStroke || e.pointerId !== drawingPointerId) return;
+    drawingPointerId = null;
     try {
       canvasEl.value?.releasePointerCapture(e.pointerId);
     } catch {
