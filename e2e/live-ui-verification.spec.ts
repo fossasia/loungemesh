@@ -125,9 +125,8 @@ test.describe('End-to-End Live UI and Permissions Verification', () => {
     const roleBadge = page.getByTestId('header-role-badge');
     await expect(roleBadge).toContainText('Host', { timeout: 10000 });
 
-    // Verify Host quick action buttons
-    await expect(page.getByTestId('quick-add-attendee-btn')).toBeVisible();
-    await expect(page.getByTestId('quick-share-link-btn')).toBeVisible();
+    // Verify Host lobby menu button
+    await expect(page.locator('.lobbyMenuBtn')).toBeVisible();
 
     // Verify footer bar is rendered
     const footer = page.locator('.footer, [data-testid="footer-bar"]');
@@ -208,9 +207,8 @@ test.describe('End-to-End Live UI and Permissions Verification', () => {
     await expect(roleBadge).not.toContainText('Host');
     await expect(roleBadge).not.toContainText('Moderator');
 
-    // Host-only quick buttons must NOT be visible
-    await expect(page.getByTestId('quick-add-attendee-btn')).not.toBeVisible();
-    await expect(page.getByTestId('quick-share-link-btn')).not.toBeVisible();
+    // Host-only lobby menu button must NOT be visible
+    await expect(page.locator('.lobbyMenuBtn')).not.toBeVisible();
 
     const footer = page.locator('.footer, [data-testid="footer-bar"]');
     // Moderator / Host Controls button must NOT be visible to attendee

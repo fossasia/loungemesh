@@ -195,4 +195,16 @@ describe('handleSessionConnectionWatch', () => {
     expect(deps.joinRoom).toHaveBeenCalledWith('room-a', 'Alice', {});
     expect(conferenceStore.conferenceName).toBe('room-a');
   });
+
+  it('cancels pending join if shouldCancel becomes true during the join delay', async () => {
+    let cancelled = false;
+    const { deps } = makeDeps({
+      shouldCancel: () => cancelled,
+    });
+    const p = handleSessionConnectionWatch('room-a', true, deps);
+    cancelled = true;
+    await vi.advanceTimersByTimeAsync(800);
+    await p;
+    expect(deps.joinRoom).not.toHaveBeenCalled();
+  });
 });
