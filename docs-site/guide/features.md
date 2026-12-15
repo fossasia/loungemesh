@@ -111,7 +111,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ### Host Room Settings
 Hosts can open the **Room Settings Modal** to configure:
-- **Room features**: enable/disable Chat, Whiteboard, Notes, Polls, or Stage for the whole room. This is the only room-wide feature control. Outside Eventyay meetings, a feature that is on can be used by every attendee, and an explicit revoke for one person is the only way to turn it off for them. In Eventyay meetings, an attendee can use a feature only when the host has it on and the attendee has the matching Eventyay capability.
+- Room features: enable/disable Chat, Whiteboard, Notes, Polls, or Stage for the whole room. A feature that is on can be used by every attendee. An explicit revoke for one person is the only way to turn it off for them.
 - Per-person revoke and restore. Moderators get the same per-person controls, not the room-wide switches. They also cannot assign another moderator. The change appears on that person's screen as soon as the command arrives, and the host repeats current grants on the session heartbeat.
 - Lobby is on by default. The host is the meeting owner's email. Other people enter only when their email is invited, or after the host admits them from the lobby.
 - Lobby form: name only, or name and email.
