@@ -88,7 +88,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 ### Collaborative Whiteboard
 1. Click the **Whiteboard Icon** in the sidebar.
 2. Select pen, line, rectangle, circle, or eraser tools.
-3. Pick stroke colors and stroke widths from the palette. When drawing with the pen, only the finger or stylus that started a stroke can continue or finish it. Lift it before starting another stroke.
+3. Pick stroke colors and stroke widths from the palette. Only the finger or stylus that started a pen stroke can continue it. Lift it to share the stroke. If your device cancels the gesture, the unfinished stroke disappears and you can draw again.
 4. Strokes are sent as live JSON messages and shown on the other participant's canvas. The API keeps a durable copy in Redis.
 5. Hosts can clear the whiteboard for everyone; participants can export drawings as PNG.
 
