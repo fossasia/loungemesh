@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
 import { triggerLastResizeObserver } from '@/test/setup';
+import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useWhiteboard } from './useWhiteboard';
@@ -149,6 +150,61 @@ describe('useWhiteboard', () => {
       new PointerEvent('pointerup', { clientX: 1, clientY: 1, pointerId: 2, bubbles: true }),
     );
     expect(features.whiteboardStrokes.length).toBe(1);
+    wrapper.unmount();
+  });
+
+  async function mountDrawingSurface() {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx() as never);
+    const errorHandler = vi.fn();
+    const { wrapper } = await mountWithApp(Harness, { global: { config: { errorHandler } } });
+    const canvas = wrapper.get('canvas').element as HTMLCanvasElement;
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1280, 720));
+    const pointer = (type: string, pointerId: number, clientX: number) => {
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId, clientX, clientY: 20 }));
+    };
+    return { wrapper, pointer, errorHandler };
+  }
+
+  it('keeps the stroke with the pointer that started it until release', async () => {
+    const { wrapper, pointer, errorHandler } = await mountDrawingSurface();
+    const features = useSessionFeaturesStore();
+
+    pointer('pointerdown', 1, 10);
+    pointer('pointermove', 1, 15);
+    pointer('pointerdown', 2, 90);
+    pointer('pointermove', 2, 95);
+    pointer('pointerup', 2, 95);
+    expect(features.whiteboardStrokes).toHaveLength(0);
+
+    pointer('pointermove', 1, 20);
+    pointer('pointerup', 1, 20);
+    expect(features.whiteboardStrokes).toHaveLength(1);
+    expect(features.whiteboardStrokes[0].points.map((p) => p.x)).toEqual([10, 15, 20]);
+
+    pointer('pointerdown', 2, 30);
+    pointer('pointermove', 2, 40);
+    pointer('pointerup', 2, 40);
+    expect(features.whiteboardStrokes).toHaveLength(2);
+    expect(errorHandler).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('accepts a new stroke if sending the previous one threw', async () => {
+    const { wrapper, pointer, errorHandler } = await mountDrawingSurface();
+    const error = new Error('send failed');
+    const send = vi.spyOn(getMediaEngineInstance(), 'sendCommand').mockImplementationOnce(() => {
+      throw error;
+    });
+    pointer('pointerdown', 1, 10);
+    pointer('pointermove', 1, 20);
+    pointer('pointerup', 1, 20);
+    expect(errorHandler.mock.calls[0][0]).toBe(error);
+
+    pointer('pointerdown', 2, 30);
+    pointer('pointermove', 2, 40);
+    pointer('pointerup', 2, 40);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(errorHandler).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 
