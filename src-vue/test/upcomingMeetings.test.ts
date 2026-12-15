@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import bcrypt from 'bcrypt';
-import { Prisma } from '@prisma/client';
-import { OAuth2Client } from 'google-auth-library';
+import bcrypt from '../../server/node_modules/bcrypt';
+import { Prisma } from '../../server/node_modules/@prisma/client';
+import { OAuth2Client } from '../../server/node_modules/google-auth-library';
 
 process.env.ENCRYPTION_KEY ||= '0'.repeat(64);
 process.env.DATABASE_URL =
@@ -9,7 +9,7 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL ||
   'postgresql://loungemesh:loungemesh@127.0.0.1:5432/loungemesh?schema=public';
 
-vi.mock('../src/config/redis.js', () => ({
+vi.mock('../../server/src/config/redis.js', () => ({
   redisClient: {
     isOpen: false,
     get: vi.fn(async () => null),
@@ -20,10 +20,10 @@ vi.mock('../src/config/redis.js', () => ({
   },
 }));
 
-const { prisma } = await import('../src/config/db.js');
-const { redisClient } = await import('../src/config/redis.js');
-const { createMeeting, getUpcomingMeetings } = await import('../src/controllers/meetingController.js');
-const { googleCallback, login, signup } = await import('../src/controllers/authController.js');
+const { prisma } = await import('../../server/src/config/db.js');
+const { redisClient } = await import('../../server/src/config/redis.js');
+const { createMeeting, getUpcomingMeetings } = await import('../../server/src/controllers/meetingController.js');
+const { googleCallback, login, signup } = await import('../../server/src/controllers/authController.js');
 
 let pgAvailable = false;
 try {
@@ -163,21 +163,24 @@ describe('upcomingMeetings & auth email normalization', () => {
     const host = await prisma.user.create({
       data: { email: `host-${suffix}@example.com`, displayName: 'Host' },
     });
-    const meeting = await prisma.meeting.create({
-      data: {
-        title: `PG Case Test ${suffix}`,
-        roomName: `pg-case-${suffix}`,
-        hostId: host.id,
-        isScheduled: true,
-        startTime: new Date(Date.now() + 3600_000),
-        endTime: new Date(Date.now() + 7200_000),
-        recurrence: 'NONE',
-        guestEmails: [`\tLegacy.Guest-${suffix}@Example.com\n`],
-        moderatorEmails: [],
-      },
-    });
+    let meetingId: string | undefined;
 
     try {
+      const meeting = await prisma.meeting.create({
+        data: {
+          title: `PG Case Test ${suffix}`,
+          roomName: `pg-case-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(Date.now() + 3600_000),
+          endTime: new Date(Date.now() + 7200_000),
+          recurrence: 'NONE',
+          guestEmails: [`\tLegacy.Guest-${suffix}@Example.com\n`],
+          moderatorEmails: [],
+        },
+      });
+      meetingId = meeting.id;
+
       const matchingRes = makeRes();
       await getUpcomingMeetings(
         { user: { id: `guest-${suffix}`, email: `legacy.guest-${suffix}@example.com` } } as any,
@@ -194,7 +197,9 @@ describe('upcomingMeetings & auth email normalization', () => {
       expect(unrelatedRes.statusCode).toBe(200);
       expect((unrelatedRes.body as any[]).some((m) => m.id === meeting.id)).toBe(false);
     } finally {
-      await prisma.meeting.deleteMany({ where: { id: meeting.id } });
+      if (meetingId) {
+        await prisma.meeting.deleteMany({ where: { id: meetingId } });
+      }
       await prisma.user.deleteMany({ where: { id: host.id } });
     }
   });
