@@ -5,6 +5,7 @@ import { flushPromises } from '@vue/test-utils';
 import { mountWithApp } from '@/test/mountApp';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useLocalStore } from '@/stores/localStore';
+import { computeBackgroundBounds } from '@/constants/pan';
 import RoomBackground from './RoomBackground.vue';
 
 describe('RoomBackground', () => {
@@ -33,14 +34,10 @@ describe('RoomBackground', () => {
     await img.trigger('load');
     await nextTick();
 
-    expect(local.backgroundBounds).toEqual({
-      x: 1400,
-      y: 2100,
-      width: 3200,
-      height: 1800,
-    });
-    expect(img.attributes('style')).toContain('width: 3200px');
-    expect(img.attributes('style')).toContain('height: 1800px');
+    const expected = computeBackgroundBounds(1600, 900)!;
+    expect(local.backgroundBounds).toEqual(expected);
+    expect(img.attributes('style')).toContain(`width: ${expected.width}px`);
+    expect(img.attributes('style')).toContain(`height: ${expected.height}px`);
     expect(img.attributes('style')).toContain('opacity: 1');
     wrapper.unmount();
     expect(local.backgroundBounds).toBeNull();

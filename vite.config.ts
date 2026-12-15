@@ -50,6 +50,9 @@ export default defineConfig({
           ) {
             return 'vendor-vue';
           }
+          if (id.includes('node_modules/emoji-mart-vue-fast/data/')) {
+            return 'vendor-emoji-data';
+          }
           if (id.includes('node_modules/emoji-mart-vue-fast')) {
             return 'vendor-emoji';
           }
