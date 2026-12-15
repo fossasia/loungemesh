@@ -177,16 +177,6 @@ function syncLobby() {
   void features.updateRoomConfig(roomId.value, { lobbyEnabled: features.lobbyEnabled }, engine);
 }
 
-function syncRoomDefaults() {
-  engine.sendCommand(
-    'access',
-    JSON.stringify({
-      defaults: features.roomDefaults,
-      email: controlEmail(),
-    }),
-  );
-}
-
 function syncUserGrants(userId: string) {
   engine.sendCommand(
     'access',
@@ -196,18 +186,6 @@ function syncUserGrants(userId: string) {
       email: controlEmail(),
     }),
   );
-}
-
-function onRoomDefaultChange(key: FeatureKey, event: Event) {
-  if (features.eventyayMeet && (key === 'chat' || key === 'poll')) return;
-  const checked = (event.target as HTMLInputElement).checked;
-  features.setRoomDefault(key, checked);
-  for (const uid of participantIds.value) {
-    if (isHostUser(uid)) continue;
-    features.setUserGrant(uid, key, checked);
-    syncUserGrants(uid);
-  }
-  syncRoomDefaults();
 }
 
 function onUserGrantChange(userId: string, key: FeatureKey, event: Event) {
@@ -463,31 +441,6 @@ const featureCardStyle = computed(() => {
             <span class="stageStatus">
               Presenter: <strong>{{ stageStatusLabel }}</strong>
             </span>
-          </div>
-        </section>
-
-        <section v-if="features.isHost" class="section">
-          <div class="sectionHead">
-            <h3 class="sectionTitle">Feature access</h3>
-            <p class="sectionHint">Default permissions for new participants.</p>
-          </div>
-          <div class="grantTable" role="group" aria-label="Default permissions">
-            <label
-              v-for="key in grantKeys"
-              :key="`room-${key}`"
-              class="grantCheck"
-              :class="{ checked: features.roomDefaults[key] }"
-            >
-              <input
-                type="checkbox"
-                :checked="features.roomDefaults[key]"
-                @change="onRoomDefaultChange(key, $event)"
-              />
-              <span class="chipCheckIcon" aria-hidden="true">
-                {{ features.roomDefaults[key] ? '✓' : '' }}
-              </span>
-              <span class="chipLabel">{{ featureLabels[key] }}</span>
-            </label>
           </div>
         </section>
 
