@@ -6,8 +6,25 @@ import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import HomePage from './HomePage.vue';
 
+const { getFullEmojiIndexSpy } = vi.hoisted(() => ({
+  getFullEmojiIndexSpy: vi.fn(),
+}));
+
+vi.mock('@/utils/emojiMart', () => ({
+  getFullEmojiIndex: getFullEmojiIndexSpy,
+}));
+
 describe('HomePage', () => {
-  beforeEach(() => setActivePinia(createPinia()));
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    getFullEmojiIndexSpy.mockClear();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
 
   it('releases local media on mount', async () => {
     const local = useLocalStore();
@@ -94,5 +111,20 @@ describe('HomePage', () => {
     expect(push).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Session name can't contain /");
     wrapper.unmount();
+  });
+
+  it('preloads the chat-only full emoji index after 2000 ms', async () => {
+    const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+    expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getFullEmojiIndexSpy).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it('cancels the emoji preloader timer when unmounted', async () => {
+    const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
   });
 });

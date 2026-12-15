@@ -164,20 +164,15 @@ export const useLocalStore = defineStore('local', {
         this.backgroundBounds,
         nextSize,
       );
-      if (this.backgroundBounds) {
-        if (this.isFittedToBackground) this.fitViewportToBackground();
-        else {
-          const scale = clampScale(
-            this.scale,
-            this.minAllowedScale(),
-            this.maxAllowedScale(),
-          );
-          this.setPanZoom({ pan: this.pan, scale });
-        }
-      } else {
-        const scale = clampScale(this.scale, this.minAllowedScale(), this.maxAllowedScale());
-        this.setPanZoom({ pan: this.pan, scale });
-      }
+      this.ensureRoomBounds();
+      const preserveFitted = this.isFittedToBackground;
+      const pan = { ...this.pan };
+      const scale = clampScale(
+        this.scale,
+        this.minAllowedScale(),
+        this.maxAllowedScale(),
+      );
+      this.setPanZoom({ pan, scale }, preserveFitted ? { fitted: true } : undefined);
       if (this.id) this.publishLocalPosition();
     },
     resetAudioRadius() {

@@ -32,6 +32,12 @@ export const BACKGROUND_WORLD_SPAN = 3200;
 /** Minimum short edge (in world units) so extreme aspect-ratio diagrams still fit 200x200 avatars. */
 export const BACKGROUND_MIN_SHORT_EDGE = 400;
 
+/** Typical booth lane width on a 1920px-wide hall diagram. */
+export const FLOORPLAN_BOOTH_IMAGE_WIDTH_PX = 200;
+export const FLOORPLAN_REFERENCE_WIDTH_PX = 1920;
+/** How many default (200px) discs fit across one booth at cover zoom. */
+export const FLOORPLAN_BOOTH_CAPACITY = 5;
+
 export const NOTES_TEMPLATE_REQUIREMENTS = {
   maxFileBytes: 256 * 1024,
   extensions: ['.md', '.markdown', '.txt'] as const,
