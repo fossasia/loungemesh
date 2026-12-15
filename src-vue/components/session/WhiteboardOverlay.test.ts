@@ -234,23 +234,37 @@ describe('WhiteboardOverlay', () => {
     wrapper.unmount();
   });
 
-  it('ends stroke on pointercancel', async () => {
+  it('discards a canceled stroke and lets the next pointer draw', async () => {
     const features = useSessionFeaturesStore();
     features.panel = 'whiteboard';
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCanvas() as never);
+    const send = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
     const { wrapper } = await mountWithApp(WhiteboardOverlay, {
       props: { onClose: () => {} },
     });
     await flushPromises();
     const canvas = wrapper.find('.wbCanvas').element as HTMLCanvasElement;
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1280, 720));
     canvas.setPointerCapture = vi.fn();
     canvas.releasePointerCapture = vi.fn();
-    canvas.dispatchEvent(
-      new PointerEvent('pointerdown', { clientX: 5, clientY: 5, pointerId: 7, bubbles: true }),
-    );
-    canvas.dispatchEvent(
-      new PointerEvent('pointercancel', { clientX: 5, clientY: 5, pointerId: 7, bubbles: true }),
-    );
+    const pointer = (type: string, pointerId: number, clientX: number) => {
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId, clientX, clientY: 5, bubbles: true }));
+    };
+
+    pointer('pointerdown', 7, 5);
+    pointer('pointermove', 7, 15);
+    pointer('pointercancel', 7, 15);
+    expect(canvas.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(features.whiteboardStrokes).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+
+    pointer('pointerdown', 8, 20);
+    pointer('pointercancel', 9, 40);
+    pointer('pointermove', 8, 30);
+    pointer('pointerup', 8, 30);
+    expect(features.whiteboardStrokes).toHaveLength(1);
+    expect(features.whiteboardStrokes[0].points.map((p) => p.x)).toEqual([20, 30]);
+    expect(send).toHaveBeenCalledExactlyOnceWith('wb', expect.stringContaining('stroke'));
     wrapper.unmount();
   });
 
