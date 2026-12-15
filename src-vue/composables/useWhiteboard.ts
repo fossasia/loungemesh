@@ -71,7 +71,7 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
       /* ignore */
     }
     try {
-      if (currentStroke.points.length > 1) {
+      if (e.type === 'pointerup' && currentStroke.points.length > 1) {
         publishStroke(currentStroke, true);
       }
     } finally {
