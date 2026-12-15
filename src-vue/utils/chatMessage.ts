@@ -13,10 +13,9 @@ export function chatAuthorStyle(userId: string): { color: string } {
   return { color: `hsl(${chatAuthorHue(userId)}, 55%, 38%)` };
 }
 
-/** Format edited timestamp in the viewer's local timezone. */
+/** Format edited timestamp (time only) in the viewer's local timezone. */
 export function formatEditedAt(editedAt: number): string {
   return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(editedAt));
 }

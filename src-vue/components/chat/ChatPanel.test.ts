@@ -260,6 +260,49 @@ describe('ChatPanel', () => {
     wrapper.unmount();
   });
 
+  it('inserts emoji while editing a message and closes edit picker on cancel', async () => {
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('me');
+    conference.conferenceObject = {} as never;
+    conference.isJoined = true;
+    conference.messages = [chatMsg('me', 'hello', 1)];
+    const { wrapper } = await mountWithApp(ChatPanel, {
+      global: {
+        stubs: {
+          EmojiPickerPanel: {
+            template:
+              '<button type="button" class="emojiPickStub" @click="$emit(\'select\', \'🎉\')">pick</button>',
+          },
+        },
+      },
+    });
+    await wrapper.find('button.ibtn').trigger('click');
+    await wrapper.find('.msgActions .linkBtn').trigger('click');
+
+    const editToggle = wrapper.find('.editEmojiToggle');
+    expect(editToggle.attributes('aria-expanded')).toBe('false');
+    await editToggle.trigger('click');
+    expect(editToggle.attributes('aria-expanded')).toBe('true');
+    expect(wrapper.find('.emojiPickerWrap').exists()).toBe(true);
+
+    await wrapper.find('.emojiPickStub').trigger('click');
+    expect((wrapper.find('.editTa').element as HTMLTextAreaElement).value).toBe('hello🎉');
+    expect(wrapper.find('.emojiPickerWrap').exists()).toBe(false);
+
+    await wrapper.find('.editActions .linkBtn').trigger('click');
+    expect(conference.messages[0]?.text).toBe('hello🎉');
+
+    // Re-open edit and picker, then cancel edit to ensure picker closes cleanly
+    await wrapper.find('.msgActions .linkBtn').trigger('click');
+    await wrapper.find('.editEmojiToggle').trigger('click');
+    expect(wrapper.find('.emojiPickerWrap').exists()).toBe(true);
+    await wrapper.find('.editActions .subtle').trigger('click');
+    expect(wrapper.find('.emojiPickerWrap').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
   it('uses an empty sender id when neither local nor engine ids exist', async () => {
     const { conference } = await connectAndJoinTestConference();
     const local = useLocalStore();
@@ -389,7 +432,13 @@ describe('ChatPanel', () => {
     await wrapper.find('button.ibtn').trigger('click');
     const edits = wrapper.findAll('.msgActions .linkBtn');
     expect(edits).toHaveLength(1);
-    expect(edits[0]!.text()).toBe('Edit');
+    expect(edits[0]!.attributes('aria-label')).toBe('Edit message');
+    expect(edits[0]!.find('svg').exists()).toBe(true);
+    const deletes = wrapper.findAll('.msgActions .delBtn');
+    expect(deletes).toHaveLength(2);
+    expect(wrapper.findAll('.msgActions .actionDivider')).toHaveLength(1);
+    expect(deletes[0]!.attributes('aria-label')).toBe('Delete message');
+    expect(deletes[0]!.find('svg').exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -409,7 +458,9 @@ describe('ChatPanel', () => {
     const { wrapper } = await mountWithApp(ChatPanel);
     await wrapper.find('button.ibtn').trigger('click');
     expect(wrapper.find('.chatEl.mine').exists()).toBe(true);
-    const editBtn = wrapper.findAll('.linkBtn.subtle').find((b) => b.text() === 'Edit');
+    const editBtn = wrapper
+      .findAll('.linkBtn.subtle')
+      .find((b) => b.attributes('aria-label') === 'Edit message');
     expect(editBtn).toBeTruthy();
     await editBtn!.trigger('click');
     await wrapper.find('.editTa').setValue('updated text');

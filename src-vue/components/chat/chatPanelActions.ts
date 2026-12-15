@@ -6,8 +6,12 @@ import { insertEmojiAtCaret } from './insertEmoji';
 export function addEmojiToInput(
   input: HTMLTextAreaElement | null | undefined,
   emoji: string,
+  onUpdate?: (value: string) => void,
 ): void {
-  if (input) insertEmojiAtCaret(input, emoji);
+  if (input) {
+    insertEmojiAtCaret(input, emoji);
+    onUpdate?.(input.value);
+  }
 }
 
 /** Handle chat textarea key events. Returns true when the event was consumed. */

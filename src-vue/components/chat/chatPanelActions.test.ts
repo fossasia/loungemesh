@@ -87,8 +87,10 @@ describe('chatPanelActions', () => {
   it('adds emoji when input exists', () => {
     const el = document.createElement('textarea');
     el.value = 'hi';
-    addEmojiToInput(el, '👍');
+    const onUpdate = vi.fn();
+    addEmojiToInput(el, '👍', onUpdate);
     expect(el.value).toBe('hi👍');
+    expect(onUpdate).toHaveBeenCalledWith('hi👍');
   });
 
   it('skips emoji when input is missing', () => {

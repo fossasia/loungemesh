@@ -26,10 +26,11 @@ describe('chatMessage', () => {
   });
 
   it('formats edited time and author styling', () => {
-    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function MockDateTimeFormat() {
-      return { format: () => 'Jan 1, 2025, 3:00 PM' } as Intl.DateTimeFormat;
+    const dtfSpy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function MockDateTimeFormat() {
+      return { format: () => '3:00 PM' } as Intl.DateTimeFormat;
     });
-    expect(formatEditedAt(0)).toBe('Jan 1, 2025, 3:00 PM');
+    expect(formatEditedAt(0)).toBe('3:00 PM');
+    expect(dtfSpy).toHaveBeenCalledWith(undefined, { timeStyle: 'short' });
     expect(chatAuthorHue('abc')).toBeGreaterThanOrEqual(0);
     expect(chatAuthorStyle('abc')).toEqual({ color: expect.stringContaining('hsl') });
     expect(canEditChatMessage(createChatMessage('u1', 'x', 1), 'u1')).toBe(true);

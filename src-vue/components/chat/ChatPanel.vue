@@ -47,11 +47,12 @@ const open = computed({
 const chatSeenCount = ref(0);
 const chatRoot = ref<HTMLElement | null>(null);
 const inputEl = ref<HTMLTextAreaElement | null>(null);
+const editInputEl = ref<HTMLTextAreaElement | null>(null);
 const chatError = ref('');
 const editingId = ref<string | null>(null);
 const editDraft = ref('');
 const chatSoundOn = ref(isChatNotificationSoundEnabled());
-const emojiPickerOpen = ref(false);
+const emojiPickerTarget = ref<'composer' | 'edit' | null>(null);
 onUnmounted(bindKeyboardInset(document.documentElement));
 
 const localUserId = computed(() => local.id || engine.getLocalUserId() || '');
@@ -85,7 +86,7 @@ function sendMessage() {
       conference.appendChatMessage(createChatMessage(senderId, text, -Date.now(), messageId));
       el.value = '';
       chatError.value = '';
-      emojiPickerOpen.value = false;
+      emojiPickerTarget.value = null;
       playUiSound('send');
     },
   );
@@ -100,11 +101,15 @@ function sendMessage() {
 function startEdit(messageId: string, text: string) {
   editingId.value = messageId;
   editDraft.value = text;
+  emojiPickerTarget.value = null;
 }
 
 function cancelEdit() {
   editingId.value = null;
   editDraft.value = '';
+  if (emojiPickerTarget.value === 'edit') {
+    emojiPickerTarget.value = null;
+  }
 }
 
 function saveEdit(messageId: string) {
@@ -183,9 +188,19 @@ function onKeydown(e: KeyboardEvent) {
   handleChatKeydown(e, el, sendMessage);
 }
 
+function toggleEmojiPicker(target: 'composer' | 'edit') {
+  emojiPickerTarget.value = emojiPickerTarget.value === target ? null : target;
+}
+
 function onEmojiPick(emoji: string) {
-  addEmojiToInput(inputEl.value, emoji);
-  emojiPickerOpen.value = false;
+  if (emojiPickerTarget.value === 'edit') {
+    addEmojiToInput(editInputEl.value, emoji, (next) => {
+      editDraft.value = next;
+    });
+  } else {
+    addEmojiToInput(inputEl.value, emoji);
+  }
+  emojiPickerTarget.value = null;
 }
 
 function toggleChatSound() {
@@ -202,7 +217,7 @@ async function scrollChatIfOpen() {
 async function onChatPanelOpen(isOpen: boolean) {
   if (!isOpen) {
     cancelEdit();
-    emojiPickerOpen.value = false;
+    emojiPickerTarget.value = null;
     return;
   }
   markChatSeen();
@@ -293,6 +308,11 @@ defineExpose({ open, deleteMessage });
 
             <div v-if="editingId === message.messageId" class="editBox">
               <textarea
+                :ref="
+                  (el) => {
+                    editInputEl = el as HTMLTextAreaElement | null;
+                  }
+                "
                 v-model="editDraft"
                 class="editTa"
                 aria-label="Edit message"
@@ -304,6 +324,16 @@ defineExpose({ open, deleteMessage });
                   Save
                 </button>
                 <button type="button" class="linkBtn subtle" @click="cancelEdit">Cancel</button>
+                <button
+                  type="button"
+                  class="editEmojiToggle"
+                  title="Insert emoji"
+                  aria-label="Insert emoji for edit"
+                  :aria-expanded="emojiPickerTarget === 'edit'"
+                  @click="toggleEmojiPicker('edit')"
+                >
+                  <AppIcon name="smile" :size="16" aria-hidden="true" />
+                </button>
               </div>
             </div>
 
@@ -323,7 +353,6 @@ defineExpose({ open, deleteMessage });
               <div
                 v-if="
                   message.editedAt ||
-                  canEditChatMessage(message, localUserId) ||
                   canDeleteChatMessage(message, localUserId, features.canModerate)
                 "
                 class="bubbleMeta"
@@ -332,29 +361,29 @@ defineExpose({ open, deleteMessage });
                   Edited {{ formatEditedAt(message.editedAt) }}
                 </p>
                 <div
-                  v-if="
-                    canEditChatMessage(message, localUserId) ||
-                    canDeleteChatMessage(message, localUserId, features.canModerate)
-                  "
+                  v-if="canDeleteChatMessage(message, localUserId, features.canModerate)"
                   class="msgActions"
                 >
+                  <template v-if="canEditChatMessage(message, localUserId)">
+                    <button
+                      type="button"
+                      class="linkBtn subtle iconAction"
+                      title="Edit message"
+                      aria-label="Edit message"
+                      @click="startEdit(message.messageId, message.text)"
+                    >
+                      <AppIcon name="pencil" :size="14" aria-hidden="true" />
+                    </button>
+                    <span class="actionDivider" aria-hidden="true" />
+                  </template>
                   <button
-                    v-if="canEditChatMessage(message, localUserId)"
                     type="button"
-                    class="linkBtn subtle"
-                    aria-label="Edit message"
-                    @click="startEdit(message.messageId, message.text)"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    v-if="canDeleteChatMessage(message, localUserId, features.canModerate)"
-                    type="button"
-                    class="delBtn"
+                    class="delBtn iconAction"
+                    title="Delete message"
                     aria-label="Delete message"
                     @click="deleteMessage(message.messageId, message.nr)"
                   >
-                    Delete
+                    <AppIcon name="trash" :size="14" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -363,7 +392,7 @@ defineExpose({ open, deleteMessage });
         </div>
       </div>
 
-      <div v-if="emojiPickerOpen" class="emojiPickerWrap" @pointerdown.stop>
+      <div v-if="emojiPickerTarget !== null" class="emojiPickerWrap" @pointerdown.stop>
         <EmojiPickerPanel @select="onEmojiPick" />
       </div>
 
@@ -375,8 +404,8 @@ defineExpose({ open, deleteMessage });
           class="emojiToggle"
           title="Insert emoji"
           aria-label="Insert emoji"
-          :aria-expanded="emojiPickerOpen"
-          @click="emojiPickerOpen = !emojiPickerOpen"
+          :aria-expanded="emojiPickerTarget === 'composer'"
+          @click="toggleEmojiPicker('composer')"
         >
           <AppIcon name="smile" :size="19" />
         </button>
@@ -524,8 +553,8 @@ defineExpose({ open, deleteMessage });
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 4px 8px;
-  margin-top: 1px;
+  gap: 4px 10px;
+  margin-top: 2px;
 }
 .edited {
   margin: 0;
@@ -536,20 +565,15 @@ defineExpose({ open, deleteMessage });
 .msgActions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.edited + .msgActions {
+  gap: 5px;
+  flex-shrink: 0;
   margin-left: auto;
 }
-@media (hover: hover) {
-  .msgActions {
-    opacity: 0.65;
-    transition: opacity 0.15s ease;
-  }
-  .bubble:hover .msgActions,
-  .bubble:focus-within .msgActions {
-    opacity: 1;
-  }
+.actionDivider {
+  width: 1px;
+  height: 12px;
+  background: var(--color-mono60);
+  flex-shrink: 0;
 }
 .linkBtn,
 .delBtn {
@@ -568,7 +592,7 @@ defineExpose({ open, deleteMessage });
   color: var(--color-text-primary);
 }
 .linkBtn.subtle {
-  color: var(--color-mono40);
+  color: var(--color-mono30);
   font-weight: var(--fw-medium);
 }
 .linkBtn:hover {
@@ -579,15 +603,24 @@ defineExpose({ open, deleteMessage });
   color: var(--color-text-warning);
   font-weight: var(--fw-medium);
 }
+.iconAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+}
 .delBtn:hover {
   background: color-mix(in srgb, var(--color-red100) 12%, transparent);
-  text-decoration: underline;
 }
 @media (pointer: coarse) {
   .linkBtn,
   .delBtn {
     min-height: 28px;
     padding: 3px 6px;
+  }
+  .iconAction {
+    min-width: 28px;
+    min-height: 28px;
   }
 }
 .editBox {
@@ -619,7 +652,36 @@ defineExpose({ open, deleteMessage });
 }
 .editActions {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+.editEmojiToggle {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  cursor: pointer;
+  color: var(--color-mono40);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.editEmojiToggle:hover {
+  background: var(--btn-default-bg-hover);
+  color: var(--color-blue100);
+}
+.editEmojiToggle[aria-expanded='true'] {
+  color: var(--color-blue100);
+  background: color-mix(in srgb, var(--color-blue100) 14%, transparent);
+}
+.editEmojiToggle:focus-visible {
+  outline: 2px solid var(--color-blue100);
+  outline-offset: 2px;
 }
 .emojiPickerWrap {
   width: 100%;
