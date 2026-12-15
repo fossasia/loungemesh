@@ -16,7 +16,7 @@ This skill documents all critical user flows in LoungeMesh and outlines testing 
 When developing or modifying features, verify that the following user flows function correctly:
 
 1. **Room Entry & Access Control**:
-   - Direct Join: Name input & avatar selection.
+   - Direct Join: Name input & avatar selection. When camera video is off, local and remote spheres (`avatarUrl` participant property) show the room's Eventyay grant `avatar` if present, otherwise the signed-in user's platform avatar (`auth.userAvatarUrl`), falling back to Dicebear `initials` only when neither exists.
    - Eventyay Gated Entry: Opaque token exchange, Jitsi JWT generation, capability assignment.
    - PIN Protection: Modal challenge, verification against backend, rejection on invalid PIN without leaking `joinPin`.
    - Lobby & Admission: invited emails enter directly. Everyone else waits. The default form asks only for a name; the details form also requires an email. Nothing is prefilled. A waiting client does not publish camera or microphone, and people already inside do not see or hear them. Cancel and leave clear the host's knock list. Only the host or a moderator can deny entry. Admit and deny apply as the command arrives.

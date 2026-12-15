@@ -9,7 +9,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 ### Direct Join Flow
 1. User navigates to `/` or directly to `/session/<roomName>`.
 2. If no name or avatar is saved in `localStorage`, the user is presented with the **Name Input & Avatar Picker**.
-3. Once submitted, the user enters the spatial room and joins the WebRTC conference.
+3. Once submitted, the user enters the spatial room and joins the WebRTC conference. With camera off, spheres render the Eventyay grant `avatar` (when present) or the signed-in platform avatar (`auth.userAvatarUrl`) locally and for remote participants, falling back to Dicebear initials when neither exists.
 
 ### Eventyay Gated Entry Flow
 1. Ticket holder clicks "Enter Lounge" on an Eventyay event page.

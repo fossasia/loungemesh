@@ -55,20 +55,31 @@ export interface StoredAccess {
   grant?: string;
 }
 
-function getStoredAccess(): StoredAccess | null {
+function removeStoredKey(): void {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    const parsed: StoredAccess | null = raw ? JSON.parse(raw) : memoryAccess;
-    if (!parsed) return null;
-    if (new Date(parsed.expiresAt) < new Date()) {
-      sessionStorage.removeItem(SESSION_KEY);
-      memoryAccess = null;
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+function getStoredAccess(): StoredAccess | null {
+  let parsed: StoredAccess | null = memoryAccess;
+  if (!parsed) {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch {
       return null;
     }
-    return parsed;
-  } catch {
+  }
+  if (!parsed) return null;
+  if (new Date(parsed.expiresAt) < new Date()) {
+    removeStoredKey();
+    memoryAccess = null;
     return null;
   }
+  return parsed;
 }
 
 function storeAccess(data: StoredAccess): void {
@@ -83,7 +94,7 @@ function storeAccess(data: StoredAccess): void {
 }
 
 export function clearStoredAccess(): void {
-  sessionStorage.removeItem(SESSION_KEY);
+  removeStoredKey();
   memoryAccess = null;
   accessEpoch.value += 1;
 }
@@ -103,6 +114,18 @@ export function getStoredOpaqueToken(): string | null {
   return getStoredAccess()?.opaqueToken ?? null;
 }
 
+function commitRefreshedJwt(
+  snapshot: StoredAccess,
+  jwt: string,
+  expiresAt = snapshot.expiresAt,
+): string {
+  const latest = getStoredAccess();
+  if (latest && latest.jitsiRoom === snapshot.jitsiRoom && latest.grant === snapshot.grant) {
+    storeAccess({ ...latest, jwt, expiresAt });
+  }
+  return jwt;
+}
+
 /** Refresh JWT using session claims or legacy endpoint */
 export async function refreshJwt(): Promise<string | null> {
   const stored = getStoredAccess();
@@ -114,8 +137,7 @@ export async function refreshJwt(): Promise<string | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        storeAccess({ ...stored, jwt: data.jwt });
-        return data.jwt;
+        return commitRefreshedJwt(stored, data.jwt);
       }
     }
   } catch {
@@ -136,8 +158,7 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
-        storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
-        return data.jwt as string;
+        return commitRefreshedJwt(stored, data.jwt as string, data.expires_at ?? stored.expiresAt);
       }
     } catch {
       /* ignore */
@@ -264,7 +285,7 @@ export function useAccessGuard() {
         const data = await res.json();
         const jwt: string | null = data.jwt || null;
         const displayName: string = data.display_name || '';
-        const avatar = parseAvatar(data.avatar);
+        const avatar = parseAvatar(data.avatar ?? data.user?.avatar);
         const expiresAt: string = data.expires_at || new Date(Date.now() + 7200_000).toISOString();
 
         storeAccess({ jwt, displayName, jitsiRoom, avatar, opaqueToken: token, expiresAt });
