@@ -3,17 +3,31 @@ import vue from '@vitejs/plugin-vue';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
-  plugins: [vue()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src-vue', import.meta.url)),
-    },
-  },
   test: {
-    environment: 'jsdom',
-    globals: true,
-    setupFiles: ['./src-vue/test/setup.ts'],
-    include: ['src-vue/**/*.test.ts', 'src-vue/**/*.spec.ts'],
+    projects: [
+      {
+        plugins: [vue()],
+        resolve: {
+          alias: {
+            '@': fileURLToPath(new URL('./src-vue', import.meta.url)),
+          },
+        },
+        test: {
+          name: 'client',
+          environment: 'jsdom',
+          globals: true,
+          setupFiles: ['./src-vue/test/setup.ts'],
+          include: ['src-vue/**/*.test.ts', 'src-vue/**/*.spec.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'server',
+          environment: 'node',
+          include: ['server/tests/**/*.test.ts'],
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       include: ['src-vue/**/*.{ts,vue}'],
