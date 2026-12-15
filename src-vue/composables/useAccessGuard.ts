@@ -63,16 +63,18 @@ function removeStoredKey(): void {
   }
 }
 
-function getStoredAccess(): StoredAccess | null {
-  let parsed: StoredAccess | null = memoryAccess;
-  if (!parsed) {
-    try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
-      parsed = raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+function readStoredAccess(): StoredAccess | null {
+  if (memoryAccess) return memoryAccess;
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
   }
+}
+
+function getStoredAccess(): StoredAccess | null {
+  const parsed = readStoredAccess();
   if (!parsed) return null;
   if (new Date(parsed.expiresAt) < new Date()) {
     removeStoredKey();
@@ -119,7 +121,7 @@ function commitRefreshedJwt(
   jwt: string,
   expiresAt = snapshot.expiresAt,
 ): string {
-  const latest = getStoredAccess();
+  const latest = readStoredAccess();
   if (latest && latest.jitsiRoom === snapshot.jitsiRoom && latest.grant === snapshot.grant) {
     storeAccess({ ...latest, jwt, expiresAt });
   }

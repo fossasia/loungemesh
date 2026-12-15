@@ -527,6 +527,87 @@ describe('useAccessGuard.check', () => {
     expect(getStoredJwt()).toBe('room-b-jwt');
   });
 
+  it('persists refreshed jwt and later expires_at even if old expiry elapses in flight', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-15T10:00:00Z').getTime();
+    vi.setSystemTime(now);
+    vi.stubEnv('VITE_EVENTYAY_JWT_ENDPOINT', 'https://eventyay.com/api/v1/loungemesh/token/');
+
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'expiring-jwt',
+        displayName: 'Alice',
+        jitsiRoom: 'room-exp',
+        opaqueToken: 'opaque-exp',
+        expiresAt: new Date(now + 1000).toISOString(),
+      }),
+    );
+
+    const laterExpiry = new Date(now + 3600_000).toISOString();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/integration/session') return { ok: false, status: 401 };
+        vi.setSystemTime(now + 2000);
+        const body = JSON.parse(String(init?.body || '{}'));
+        if (body.token === 'opaque-exp') {
+          return {
+            ok: true,
+            json: async () => ({ jwt: 'extended-jwt', expires_at: laterExpiry }),
+          };
+        }
+        return { ok: false, status: 401 };
+      }),
+    );
+
+    expect(await refreshJwt()).toBe('extended-jwt');
+    expect(getStoredJwt()).toBe('extended-jwt');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ jwt: 'second-refresh' }),
+      }),
+    );
+    expect(await refreshJwt()).toBe('second-refresh');
+    vi.useRealTimers();
+  });
+
+  it('does not overwrite when a new grant for the same room is stored in flight', async () => {
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'old-grant-jwt',
+        displayName: 'A',
+        jitsiRoom: 'room-same',
+        grant: 'grant-1',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        sessionStorage.setItem(
+          'loungemesh:access',
+          JSON.stringify({
+            jwt: 'grant-2-jwt',
+            displayName: 'A',
+            jitsiRoom: 'room-same',
+            grant: 'grant-2',
+            avatar: 'https://eventyay.test/g2.png',
+            expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          }),
+        );
+        return { ok: true, json: async () => ({ jwt: 'stale-refreshed' }) };
+      }),
+    );
+    expect(await refreshJwt()).toBe('stale-refreshed');
+    expect(getStoredJwt()).toBe('grant-2-jwt');
+    expect(getStoredAvatar('room-same')).toBe('https://eventyay.test/g2.png');
+  });
+
   it('exchanges signed grant via integration API', async () => {
     vi.stubGlobal(
       'fetch',

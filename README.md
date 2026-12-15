@@ -8,7 +8,7 @@ Spatial video lounge for informal online and hybrid events — move freely in a 
 
 ## Features
 
-- **Spatial Video & Audio**: Move freely as an avatar in a 2D room with real-time audio attenuation computed off-thread via Web Audio API and Web Workers.
+- **Spatial Video & Audio**: Move freely as an avatar in a 2D room with real-time audio attenuation computed off-thread via Web Audio API and Web Workers. When camera video is off, local and remote spheres display the room-matched Eventyay grant `avatar` (if present) or the signed-in user's platform avatar (`auth.userAvatarUrl`), falling back to Dicebear `initials` only when neither exists, published via the Jitsi `avatarUrl` participant property.
 - **Collaborative Whiteboard**: Infinite canvas with pen, eraser, shapes, color palettes, pan/zoom navigation, and live multi-user synchronization.
 - **Shared Session Notes**: Live collaborative markdown notes. A host template is written into the shared document and reaches everyone already in the room.
 - **Live Polling**: Create instant single/multi-choice polls, collect anonymous votes, and publish real-time results.
