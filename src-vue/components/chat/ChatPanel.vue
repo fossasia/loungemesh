@@ -24,9 +24,9 @@ import {
   handleChatKeydown,
   scrollChatToBottom,
 } from './chatPanelActions';
-import { loadEmojiPickerPanel } from '@/components/ui/loadEmojiPickerPanel';
+import { loadFullEmojiPickerPanel } from '@/components/ui/loadEmojiPickerPanel';
 
-const EmojiPickerPanel = defineAsyncComponent(loadEmojiPickerPanel);
+const EmojiPickerPanel = defineAsyncComponent(loadFullEmojiPickerPanel);
 import { chatPanelWidth, sessionPanelLayout } from '@/constants/sessionPanels';
 import {
   isChatNotificationSoundEnabled,
