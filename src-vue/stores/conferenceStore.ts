@@ -42,6 +42,8 @@ export type ChatMessage = {
   messageId: string;
   editedAt?: number;
   history?: string[];
+  userKey?: string;
+  senderName?: string;
 };
 
 export type ConferenceState = {
@@ -249,13 +251,34 @@ export const useConferenceStore = defineStore('conference', {
       this.messages = [...this.messages, msg];
     },
     ingestChatMessage(id: string, text: string, nr: number) {
-      const { messageId: wireId, text: displayText } = decodeChatWireText(text);
+      const {
+        messageId: wireId,
+        userKey: wireUserKey,
+        senderName: wireSenderName,
+        text: displayText,
+      } = decodeChatWireText(text);
+      const knownUser = this.users[id];
+      const userKey = wireUserKey || knownUser?.userKey;
+      const senderName = wireSenderName || knownUser?.user?._displayName?.trim() || undefined;
       if (wireId) {
         const existing = this.messages.findIndex((m) => m.messageId === wireId);
         if (existing >= 0) {
-          if (this.messages[existing].nr < 0 && nr >= 0) {
+          const prev = this.messages[existing];
+          const shouldUpdateNr = prev.nr < 0 && nr >= 0;
+          const nextUserKey = prev.userKey || userKey;
+          const nextSenderName = prev.senderName || senderName;
+          if (
+            shouldUpdateNr ||
+            nextUserKey !== prev.userKey ||
+            nextSenderName !== prev.senderName
+          ) {
             const next = [...this.messages];
-            next[existing] = { ...next[existing], id, nr };
+            next[existing] = {
+              ...prev,
+              ...(shouldUpdateNr ? { id, nr } : {}),
+              ...(nextUserKey ? { userKey: nextUserKey } : {}),
+              ...(nextSenderName ? { senderName: nextSenderName } : {}),
+            };
             this.messages = next;
           }
           return;
@@ -270,17 +293,24 @@ export const useConferenceStore = defineStore('conference', {
       if (pending >= 0) {
         const next = [...this.messages];
         const prev = next[pending];
+        const nextUserKey = prev.userKey || userKey;
+        const nextSenderName = prev.senderName || senderName;
         next[pending] = {
           ...prev,
           id,
           text: displayText,
           nr,
           messageId: wireId ?? prev.messageId,
+          ...(nextUserKey ? { userKey: nextUserKey } : {}),
+          ...(nextSenderName ? { senderName: nextSenderName } : {}),
         };
         this.messages = next;
         return;
       }
-      this.messages = [...this.messages, createChatMessage(id, displayText, nr, wireId)];
+      this.messages = [
+        ...this.messages,
+        createChatMessage(id, displayText, nr, wireId, { userKey, senderName }),
+      ];
     },
     editChatMessage(
       messageId: string,
@@ -288,10 +318,11 @@ export const useConferenceStore = defineStore('conference', {
       editedAt: number,
       nr?: number,
       authorId?: string,
+      authorUserKey?: string,
     ) {
       this.messages = applyChatEdit(
         this.messages,
-        { messageId, nr, authorId },
+        { messageId, nr, authorId, authorUserKey },
         text,
         editedAt,
       );

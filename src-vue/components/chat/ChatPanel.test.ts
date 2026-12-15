@@ -848,4 +848,88 @@ describe('ChatPanel', () => {
     expect(wrapper.find('button.ibtn').exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it('attributes replayed pre-refresh messages to You and author display names', async () => {
+    const soundSpy = vi.spyOn(uiSounds, 'playUiSound').mockImplementation(() => {});
+    const { jitsi, conference } = await connectAndJoinTestConference();
+    const local = useLocalStore();
+    const features = useSessionFeaturesStore();
+
+    // Non-moderator rejoined with a NEW Jitsi participant id, but same persistent userKey
+    local.setMyID('new-local-id');
+    local.userKey = 'uk_alice';
+    conference.setDisplayName('Alice');
+    features.setHost('someone-else');
+
+    const { wrapper } = await mountWithApp(ChatPanel);
+    soundSpy.mockClear();
+
+    // Replayed history: own message from old id + departed peer message from old id
+    conference.messages = [
+      createChatMessage('old-local-id', 'my pre-refresh msg', 1, 'm-own', {
+        userKey: 'uk_alice',
+        senderName: 'Alice',
+      }),
+    ];
+    await flushPromises();
+
+    // Replayed own message should not play incoming notification sound
+    conference.messages.push(
+      createChatMessage('old-local-id', 'second pre-refresh msg', 2, 'm-own-2', {
+        userKey: 'uk_alice',
+        senderName: 'Alice',
+      }),
+    );
+    await flushPromises();
+    expect(soundSpy).not.toHaveBeenCalledWith('chatMessage');
+
+    // Remote peer message from old id with wire senderName
+    conference.messages.push(
+      createChatMessage('old-bob-id', 'bob pre-refresh msg', 3, 'm-bob', {
+        userKey: 'uk_bob',
+        senderName: 'Bob',
+      }),
+    );
+    await flushPromises();
+
+    await wrapper.find('button.ibtn').trigger('click');
+    const items = wrapper.findAll('.chatEl');
+    expect(items).toHaveLength(3);
+
+    // Own pre-refresh messages keep .mine styling, "You" label, Edit and Delete
+    expect(items[0]!.classes()).toContain('mine');
+    expect(items[0]!.find('.userName').text()).toBe('You');
+    expect(items[0]!.find('.msgActions .linkBtn').exists()).toBe(true);
+    expect(items[0]!.find('.msgDeleteActions .delBtn').exists()).toBe(true);
+
+    // Other participant's pre-refresh message keeps their display name (not Guest) and no Edit/Delete
+    expect(items[2]!.classes()).not.toContain('mine');
+    expect(items[2]!.find('.userName').text()).toBe('Bob');
+    expect(items[2]!.find('.msgActions').exists()).toBe(false);
+    expect(items[2]!.find('.msgDeleteActions').exists()).toBe(false);
+
+    // Sending a new message embeds userKey and senderName on the wire
+    const textarea = wrapper.find('textarea');
+    await textarea.setValue('after refresh');
+    await wrapper.find('.send').trigger('click');
+    const lastWire = jitsi.conference.sendTextMessage.mock.calls.at(-1)?.[0] as string;
+    expect(decodeChatWireText(lastWire)).toMatchObject({
+      userKey: 'uk_alice',
+      senderName: 'Alice',
+      text: 'after refresh',
+    });
+
+    // Editing own pre-refresh message succeeds
+    await items[0]!.find('.msgActions .linkBtn').trigger('click');
+    await wrapper.find('.editTa').setValue('edited after refresh');
+    await wrapper.find('.editActions .linkBtn').trigger('click');
+    expect(conference.messages[0]!.text).toBe('edited after refresh');
+
+    // Deleting own pre-refresh message succeeds as non-moderator
+    await wrapper.findAll('.chatEl')[0]!.find('.msgDeleteActions .delBtn').trigger('click');
+    expect(conference.messages.some((m) => m.messageId === 'm-own')).toBe(false);
+
+    soundSpy.mockRestore();
+    wrapper.unmount();
+  });
 });
