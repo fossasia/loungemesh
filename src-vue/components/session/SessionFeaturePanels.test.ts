@@ -129,7 +129,7 @@ describe('SessionFeaturePanels', () => {
     expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"enabled":true'));
     await roomToggles[1].setValue(true);
     expect(cmdSpy).toHaveBeenCalledWith('stage', expect.stringContaining('"stagePromotionEnabled":true'));
-    await wrapper.find('.lobbyRow .pill').trigger('click');
+    expect(wrapper.find('.lobbyBlock').exists()).toBe(false);
     const peerCard = wrapper
       .findAll('.participantCard')
       .find((row) => row.text().includes('Peer'));
