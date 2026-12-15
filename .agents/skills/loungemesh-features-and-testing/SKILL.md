@@ -36,6 +36,7 @@ When developing or modifying features, verify that the following user flows func
    - Screensharing with system audio captured at 720p @ 15–30 fps via headless multi-stream flags (`sourceNameSignaling`, `sendMultipleVideoStreams`, `receiveMultipleVideoStreams`) so toggling camera never tears down an active screenshare.
 5. **In-Room Collaborative Tools**:
    - Collaborative Whiteboard: Freehand pen, lines, rectangles, circles, eraser, palette, stroke sync, clear/reset.
+     - In `useWhiteboard`, keep each pen stroke with its initiating pointer. Test that a second touch cannot publish the stroke and that a failed send leaves the next gesture usable.
    - Shared Notes: Real-time debounced markdown editing. A host template is written into the Y.Doc and broadcast immediately. Attendees publish notes without a moderation queue. Markdown export.
    - Live Polling: Create poll, anonymous voting, real-time vote tally, reveal/close.
 6. **Moderation & Room Administration**:

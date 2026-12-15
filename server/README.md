@@ -139,7 +139,7 @@ DATABASE_URL="postgresql://<db_user>:<db_password>@postgres:5432/loungemesh?sche
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/meetings/state/:roomName/whiteboard` | Read collaborative whiteboard state. |
-| `POST` | `/api/meetings/state/:roomName/whiteboard/stroke` | Add a collaborative whiteboard stroke. |
+| `POST` | `/api/meetings/state/:roomName/whiteboard/stroke` | Add a collaborative whiteboard stroke. The client tracks the drawing pointer locally and sends only the completed stroke. |
 | `POST` | `/api/meetings/state/:roomName/whiteboard/clear` | Clear collaborative whiteboard state. |
 | `GET` / `POST` | `/api/meetings/state/:roomName/notes` | Read or update synchronized shared notes. |
 | `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/poll` | Fetch, update, or clear active poll state. |
