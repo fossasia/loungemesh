@@ -229,7 +229,6 @@ test.describe('Platform spatial — host floorplan', () => {
             coversW: r.width >= winW - 2,
             coversH: r.height >= winH - 2,
             objectFit: cs.objectFit,
-            scaleX: getComputedStyle(document.querySelector('.panScale')!).transform,
           };
         });
       })

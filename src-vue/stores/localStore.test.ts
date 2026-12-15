@@ -843,18 +843,19 @@ describe('localStore', () => {
     vi.useRealTimers();
   });
 
-  it('keeps zoom limits invariant when hearing radius changes in empty rooms', () => {
+  it('reclamps zoom to avatar-linked limits when hearing radius changes in empty rooms', () => {
     const store = useLocalStore();
     Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
-    const expectedMax = (0.28 * 800) / 200;
-    expect(store.maxAllowedScale()).toBeCloseTo(expectedMax, 5);
-    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: expectedMax });
+    const maxAtDefault = (0.28 * 800) / 200;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtDefault, 5);
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: maxAtDefault });
     const panBefore = { ...store.pan };
     store.setAudioRadius(1100);
     expect(store.avatarSize).toBe(280);
-    expect(store.maxAllowedScale()).toBeCloseTo(expectedMax, 5);
-    expect(store.scale).toBeCloseTo(expectedMax, 5);
+    const maxAtLarge = (0.28 * 800) / 280;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtLarge, 5);
+    expect(store.scale).toBeCloseTo(maxAtLarge, 5);
     expect(store.pan).toEqual(panBefore);
   });
 

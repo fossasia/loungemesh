@@ -4,7 +4,13 @@ import {
   MAX_AUDIO_RADIUS,
   MIN_AUDIO_RADIUS,
 } from '../utils/vector';
-import { BACKGROUND_MIN_SHORT_EDGE, BACKGROUND_WORLD_SPAN } from './roomBackground';
+import {
+  BACKGROUND_MIN_SHORT_EDGE,
+  BACKGROUND_WORLD_SPAN,
+  FLOORPLAN_BOOTH_CAPACITY,
+  FLOORPLAN_BOOTH_IMAGE_WIDTH_PX,
+  FLOORPLAN_REFERENCE_WIDTH_PX,
+} from './roomBackground';
 
 /** Pan/zoom position in screen pixels. */
 export type PanVec = { x: number; y: number };
@@ -254,6 +260,14 @@ export function computeBackgroundBounds(
       width = BACKGROUND_MIN_SHORT_EDGE;
       height = Math.round(BACKGROUND_MIN_SHORT_EDGE / aspect);
     }
+  }
+  const boothFraction = FLOORPLAN_BOOTH_IMAGE_WIDTH_PX / FLOORPLAN_REFERENCE_WIDTH_PX;
+  const minLongEdge = Math.ceil((FLOORPLAN_BOOTH_CAPACITY * userSize.x) / boothFraction);
+  const longEdge = Math.max(width, height);
+  if (longEdge < minLongEdge) {
+    const grow = minLongEdge / longEdge;
+    width = Math.round(width * grow);
+    height = Math.round(height * grow);
   }
   return {
     x: Math.round(minRoomSize.x / 2 - width / 2),

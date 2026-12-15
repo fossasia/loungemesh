@@ -165,6 +165,14 @@ export const useLocalStore = defineStore('local', {
         nextSize,
       );
       this.ensureRoomBounds();
+      const preserveFitted = this.isFittedToBackground;
+      const pan = { ...this.pan };
+      const scale = clampScale(
+        this.scale,
+        this.minAllowedScale(),
+        this.maxAllowedScale(),
+      );
+      this.setPanZoom({ pan, scale }, preserveFitted ? { fitted: true } : undefined);
       if (this.id) this.publishLocalPosition();
     },
     resetAudioRadius() {
@@ -179,13 +187,13 @@ export const useLocalStore = defineStore('local', {
     },
     minAllowedScale(): number {
       if (!this.backgroundBounds) return minScale;
-      return backgroundZoomLimits(this.backgroundBounds, userSize.x).minZoom;
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
     },
     maxAllowedScale(): number {
       if (!this.backgroundBounds) {
-        return Math.max(minScale, avatarScreenZoomCap(userSize.x));
+        return Math.max(minScale, avatarScreenZoomCap(this.avatarSize));
       }
-      return backgroundZoomLimits(this.backgroundBounds, userSize.x).maxZoom;
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
     },
     ensureRoomBounds() {
       const conference = useConferenceStore();
@@ -223,7 +231,7 @@ export const useLocalStore = defineStore('local', {
         this.backgroundBounds,
         window.innerWidth,
         window.innerHeight,
-        userSize.x,
+        this.avatarSize,
       );
       this.setPanZoom(next, { fitted: true });
     },
