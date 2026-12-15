@@ -37,6 +37,27 @@ describe('splitMessage', () => {
     expect(splitMessage(url)).toEqual([{ text: url, href: url }]);
   });
 
+  it('keeps a balanced suffix after an unmatched closing parenthesis in the path', () => {
+    const url = 'https://example.org/a)(b)';
+    expect(splitMessage(url)).toEqual([{ text: url, href: url }]);
+    expect(splitMessage(`(${url}).`)).toEqual([
+      { text: '(' },
+      { text: url, href: url },
+      { text: ').' },
+    ]);
+  });
+
+  it('separates closing quotes and punctuation from the link', () => {
+    const url = "https://example.org/O'Connor";
+    expect(splitMessage(`"${url}." and “${url},”`)).toEqual([
+      { text: '"' },
+      { text: url, href: url },
+      { text: '." and “' },
+      { text: url, href: url },
+      { text: ',”' },
+    ]);
+  });
+
   it('leaves a scheme followed only by punctuation as plain text', () => {
     expect(splitMessage('Try https://...')).toEqual([{ text: 'Try https://...' }]);
   });
