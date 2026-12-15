@@ -70,11 +70,14 @@ export function useWhiteboard(active: () => boolean, canDraw: () => boolean) {
     } catch {
       /* ignore */
     }
-    if (currentStroke.points.length > 1) {
-      publishStroke(currentStroke, true);
+    try {
+      if (currentStroke.points.length > 1) {
+        publishStroke(currentStroke, true);
+      }
+    } finally {
+      currentStroke = null;
+      redrawWhiteboard();
     }
-    currentStroke = null;
-    redrawWhiteboard();
   }
 
   function clearWhiteboard() {
