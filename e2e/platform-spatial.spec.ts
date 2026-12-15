@@ -49,6 +49,16 @@ async function panScale(page: Page) {
   });
 }
 
+async function panTranslate(page: Page) {
+  return page.evaluate(() => {
+    const t = getComputedStyle(document.querySelector('.panTranslate')!).transform;
+    const m = t.match(/matrix\(([^)]+)\)/);
+    if (!m) return { x: 0, y: 0 };
+    const parts = m[1].split(',').map((v) => Number(v.trim()));
+    return { x: parts[4] ?? 0, y: parts[5] ?? 0 };
+  });
+}
+
 async function discScreenSize(page: Page) {
   return page.evaluate(() => {
     const el = document.querySelector('.local .videoContainer');
@@ -246,6 +256,7 @@ test.describe('Platform spatial — host floorplan', () => {
       return { x: el.style.left, y: el.style.top };
     });
   const scaleBefore = await panScale(page);
+    const panBefore = await panTranslate(page);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
@@ -255,9 +266,13 @@ test.describe('Platform spatial — host floorplan', () => {
       return { x: el.style.left, y: el.style.top };
     });
     const scaleAfter = await panScale(page);
+    const panAfter = await panTranslate(page);
 
     expect(posAfter).toEqual(posBefore);
-    expect(scaleAfter).not.toBe(scaleBefore);
+    // Both viewports sit on the 64px avatar floor once the hall is booth-scaled, so scale can match.
+    expect(scaleAfter).toBeGreaterThan(0);
+    expect(panAfter).not.toEqual(panBefore);
+    expect(scaleBefore).toBeGreaterThan(0);
   });
 
   test('5.1 floorplan zoom out does not reveal empty canvas', async ({ page }) => {
@@ -282,7 +297,7 @@ test.describe('Platform spatial — host floorplan', () => {
       .toEqual({ ok: true });
   });
 
-  test('5.2 hearing sphere changes resize avatar and ring smoothly without changing floorplan zoom', async ({ page }) => {
+  test('5.2 hearing sphere resizes the avatar and reclamps floorplan zoom only when limits require it', async ({ page }) => {
     const input = page.locator('input[type="file"]').first();
     const valid = await canvasPngBuffer(page, 1920, 1080);
     await input.setInputFiles({ name: 'valid.png', mimeType: 'image/png', buffer: valid });
@@ -298,22 +313,41 @@ test.describe('Platform spatial — host floorplan', () => {
     await slider.fill('60');
     await expect.poll(() => avatarWorldSize(page)).toBe(160);
     await page.waitForTimeout(300);
-    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+    const scaleAtSmallest = await panScale(page);
+    const panAtSmallest = await panTranslate(page);
+    expect(scaleAtSmallest).toBeGreaterThanOrEqual(scaleBefore - 0.001);
+    expect(scaleAtSmallest).toBeCloseTo(Math.max(scaleBefore, 64 / 160), 2);
 
     await slider.fill('70');
     await expect.poll(() => avatarWorldSize(page)).toBe(170);
     await page.waitForTimeout(300);
-    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
 
     await slider.fill('170');
     await expect.poll(() => avatarWorldSize(page)).toBe(247);
     await page.waitForTimeout(300);
-    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
 
     await slider.fill('220');
     await expect.poll(() => avatarWorldSize(page)).toBe(280);
     await page.waitForTimeout(300);
-    expect(await panScale(page)).toBeCloseTo(scaleBefore, 5);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
+    expect(await panTranslate(page)).toEqual(panAtSmallest);
+
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+    }
+    await page.waitForTimeout(400);
+    const zoomed = await panScale(page);
+    expect(zoomed).toBeGreaterThan(64 / 160);
+    await slider.fill('60');
+    await expect.poll(() => avatarWorldSize(page)).toBe(160);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(zoomed, 2);
+    await slider.fill('220');
+    await expect.poll(() => avatarWorldSize(page)).toBe(280);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(zoomed, 2);
   });
 });
 

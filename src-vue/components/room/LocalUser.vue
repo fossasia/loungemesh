@@ -241,8 +241,8 @@ defineExpose({ attach, videoEl });
 }
 
 .videoContainer {
-  width: var(--avatar-size, 200px);
-  height: var(--avatar-size, 200px);
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   position: relative;
   z-index: 1;
