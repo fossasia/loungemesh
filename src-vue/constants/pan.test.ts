@@ -65,11 +65,17 @@ describe('pan constants', () => {
     expect(spheresOverlap(a, { x: 150, y: 0 }, 100)).toBe(false);
   });
 
-  it('sizes the avatar from the hearing radius inside a fixed band', () => {
+  it('sizes the avatar smoothly from the hearing radius across 60%–220%', () => {
     expect(avatarSizeFromRadius(500)).toBe(200);
     expect(avatarSizeFromRadius(300)).toBe(MIN_AVATAR_SIZE);
     expect(avatarSizeFromRadius(1100)).toBe(MAX_AVATAR_SIZE);
     expect(avatarSizeFromRadius(Number.NaN)).toBe(200);
+
+    const steps = [300, 350, 400, 450, 500, 600, 700, 900, 1100];
+    const sizes = steps.map((r) => avatarSizeFromRadius(r));
+    for (let i = 1; i < sizes.length; i++) {
+      expect(sizes[i]).toBeGreaterThan(sizes[i - 1]);
+    }
   });
 
   it('uses default bounds when no finite positions are provided', () => {
@@ -104,22 +110,23 @@ describe('pan constants', () => {
     expect(computeBackgroundBounds(100, Number.NaN)).toBeNull();
 
     const landscape = computeBackgroundBounds(1600, 900)!;
-    expect(landscape.width).toBe(3200);
-    expect(landscape.height).toBe(1800);
-    expect(landscape.x).toBe(3000 - 1600);
-    expect(landscape.y).toBe(3000 - 900);
+    expect(landscape.width).toBe(9600);
+    expect(landscape.height).toBe(5400);
+    expect(landscape.x).toBe(3000 - 4800);
+    expect(landscape.y).toBe(3000 - 2700);
+    expect((landscape.width * (200 / 1920)) / 200).toBeGreaterThanOrEqual(5);
 
     const portrait = computeBackgroundBounds(900, 1600)!;
-    expect(portrait.height).toBe(3200);
-    expect(portrait.width).toBe(1800);
+    expect(portrait.height).toBe(9600);
+    expect(portrait.width).toBe(5400);
 
     const ultraWide = computeBackgroundBounds(4000, 200)!;
-    expect(ultraWide.height).toBe(400);
-    expect(ultraWide.width).toBe(8000);
+    expect(ultraWide.width).toBe(9600);
+    expect(ultraWide.height).toBe(480);
 
     const ultraTall = computeBackgroundBounds(200, 4000)!;
-    expect(ultraTall.width).toBe(400);
-    expect(ultraTall.height).toBe(8000);
+    expect(ultraTall.height).toBe(9600);
+    expect(ultraTall.width).toBe(480);
 
     const prevW = window.innerWidth;
     const prevH = window.innerHeight;
@@ -133,6 +140,10 @@ describe('pan constants', () => {
     expect(desktop!.width / desktop!.height).toBeCloseTo(1600 / 900, 2);
     Object.defineProperty(window, 'innerWidth', { value: prevW, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: prevH, configurable: true });
+
+    const alreadyWide = computeBackgroundBounds(48000, 200)!;
+    expect(alreadyWide.width).toBe(96000);
+    expect(alreadyWide.height).toBe(400);
   });
 
   it('clampPositionToBounds keeps 200x200 spheres inside active diagram bounds', () => {

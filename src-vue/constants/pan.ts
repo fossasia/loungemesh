@@ -1,5 +1,16 @@
-import { clampAudioRadius, DEFAULT_AUDIO_RADIUS } from '../utils/vector';
-import { BACKGROUND_MIN_SHORT_EDGE, BACKGROUND_WORLD_SPAN } from './roomBackground';
+import {
+  clampAudioRadius,
+  DEFAULT_AUDIO_RADIUS,
+  MAX_AUDIO_RADIUS,
+  MIN_AUDIO_RADIUS,
+} from '../utils/vector';
+import {
+  BACKGROUND_MIN_SHORT_EDGE,
+  BACKGROUND_WORLD_SPAN,
+  FLOORPLAN_BOOTH_CAPACITY,
+  FLOORPLAN_BOOTH_IMAGE_WIDTH_PX,
+  FLOORPLAN_REFERENCE_WIDTH_PX,
+} from './roomBackground';
 
 /** Pan/zoom position in screen pixels. */
 export type PanVec = { x: number; y: number };
@@ -27,11 +38,15 @@ export const MIN_AVATAR_SCREEN_PX = 64;
 /** Zoom-in cap as a fraction of the shorter viewport side. */
 export const MAX_AVATAR_SCREEN_FRACTION = 0.28;
 
-/** World size of an avatar from that person's hearing radius. 100% stays 200. */
+/** World size of an avatar from that person's hearing radius. 100% stays 200; scales smoothly across 60%–220%. */
 export function avatarSizeFromRadius(radius: number): number {
   const safe = clampAudioRadius(radius);
-  const raw = Math.round((safe / DEFAULT_AUDIO_RADIUS) * userSize.x);
-  return Math.max(MIN_AVATAR_SIZE, Math.min(MAX_AVATAR_SIZE, raw));
+  if (safe <= DEFAULT_AUDIO_RADIUS) {
+    const t = (safe - MIN_AUDIO_RADIUS) / (DEFAULT_AUDIO_RADIUS - MIN_AUDIO_RADIUS);
+    return Math.round(MIN_AVATAR_SIZE + t * (userSize.x - MIN_AVATAR_SIZE));
+  }
+  const t = (safe - DEFAULT_AUDIO_RADIUS) / (MAX_AUDIO_RADIUS - DEFAULT_AUDIO_RADIUS);
+  return Math.round(userSize.x + t * (MAX_AVATAR_SIZE - userSize.x));
 }
 
 /** Padding around all spheres when computing the live canvas bounds. */
@@ -245,6 +260,14 @@ export function computeBackgroundBounds(
       width = BACKGROUND_MIN_SHORT_EDGE;
       height = Math.round(BACKGROUND_MIN_SHORT_EDGE / aspect);
     }
+  }
+  const boothFraction = FLOORPLAN_BOOTH_IMAGE_WIDTH_PX / FLOORPLAN_REFERENCE_WIDTH_PX;
+  const minLongEdge = Math.ceil((FLOORPLAN_BOOTH_CAPACITY * userSize.x) / boothFraction);
+  const longEdge = Math.max(width, height);
+  if (longEdge < minLongEdge) {
+    const grow = minLongEdge / longEdge;
+    width = Math.round(width * grow);
+    height = Math.round(height * grow);
   }
   return {
     x: Math.round(minRoomSize.x / 2 - width / 2),
