@@ -8,6 +8,7 @@ import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
+import { useAuthStore } from '@/stores/authStore';
 import { wireStoreSync } from './mediaEngineWiring';
 import { handleSessionCommand } from '@/utils/sessionCommands';
 
@@ -1155,6 +1156,45 @@ describe('wireStoreSync', () => {
     screenTrack.videoType = 'camera';
     emit('trackRemoved', screenTrack);
     expect(conference.users['u-screen-revert'].screenshare).toBeUndefined();
+  });
+
+  it('publishes platform or Eventyay grant avatarUrl on conferenceJoined', async () => {
+    const engine = getMediaEngineInstance();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    const propSpy = vi.spyOn(engine, 'setLocalParticipantProperty');
+    const jitsi = getJitsiTestContext();
+    const ev = jitsi.jsMeet.events;
+
+    wireStoreSync(engine);
+    await engine.connect();
+    jitsi.connection._fire(ev.connection.CONNECTION_ESTABLISHED);
+    await engine.joinRoom('room-av', 'Alice', {});
+
+    auth.isAuthenticated = true;
+    auth.user = { id: 'u1', email: 'a@test.com', displayName: 'Alice', avatarUrl: null };
+    jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
+    expect(propSpy).toHaveBeenCalledWith('avatarUrl', auth.userAvatarUrl);
+
+    conference.setConferenceName('room-ey');
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'j',
+        displayName: 'EY User',
+        jitsiRoom: 'room-ey',
+        avatar: 'https://eventyay.test/ey.png',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
+    expect(propSpy).toHaveBeenCalledWith('avatarUrl', 'https://eventyay.test/ey.png');
+
+    auth.isAuthenticated = false;
+    auth.user = null;
+    conference.setConferenceName('room-no-avatar');
+    jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
+    expect(propSpy).toHaveBeenCalledWith('avatarUrl', '');
   });
 });
 

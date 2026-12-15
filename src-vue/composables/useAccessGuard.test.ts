@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { routes } from '@/router/routes';
 import {
   clearStoredAccess,
+  getStoredAvatar,
   getStoredJwt,
   getStoredOpaqueToken,
   refreshJwt,
@@ -411,11 +412,119 @@ describe('useAccessGuard.check', () => {
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ jwt: 'j', display_name: 'A', expires_at: new Date(Date.now() + 1000).toISOString() }),
+        json: async () => ({
+          jwt: 'j',
+          display_name: 'A',
+          avatar: 'https://eventyay.test/fallback.png',
+          expires_at: new Date(Date.now() + 1000).toISOString(),
+        }),
       }),
     );
     const result = await withRouter('/join/room-a?token=t', (guard) => guard.check('room-a'));
     expect(result.status).toBe('granted');
+    expect(getStoredAvatar('room-a')).toBe('https://eventyay.test/fallback.png');
+  });
+
+  it('prefers memory fallback over stale storage and works when all storage calls throw', async () => {
+    vi.stubEnv('VITE_EVENTYAY_API_BASE', 'https://eventyay.com');
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'stale-jwt',
+        displayName: 'Old',
+        jitsiRoom: 'room-a',
+        grant: 'old-grant',
+        avatar: 'https://eventyay.test/stale.png',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          jwt: 'fresh-jwt',
+          display_name: 'New',
+          avatar: 'https://eventyay.test/new-grant.png',
+          expires_at: new Date(Date.now() + 5000).toISOString(),
+        }),
+      }),
+    );
+    const result = await withRouter('/join/room-a?grant=new-grant', (guard) => guard.check('room-a'));
+    expect(result.status).toBe('granted');
+    expect(getStoredAvatar('room-a')).toBe('https://eventyay.test/new-grant.png');
+
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(getStoredAvatar('room-a')).toBe('https://eventyay.test/new-grant.png');
+
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 10_000);
+    expect(getStoredAvatar('room-a')).toBeNull();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    clearStoredAccess();
+  });
+
+  it('reads nested user.avatar from legacy token endpoint', async () => {
+    vi.stubEnv('VITE_EVENTYAY_API_BASE', 'https://eventyay.com');
+    vi.stubEnv('VITE_EVENTYAY_JWT_ENDPOINT', 'https://eventyay.com/api/v1/loungemesh/token/');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          jwt: 'legacy-jwt',
+          user: { name: 'Alice', avatar: 'https://eventyay.test/legacy-user.png' },
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        }),
+      }),
+    );
+    const result = await withRouter('/join/room-legacy?token=t', (guard) => guard.check('room-legacy'));
+    expect(result.status).toBe('granted');
+    if (result.status === 'granted') {
+      expect(result.avatar).toBe('https://eventyay.test/legacy-user.png');
+    }
+    expect(getStoredAvatar('room-legacy')).toBe('https://eventyay.test/legacy-user.png');
+  });
+
+  it('does not overwrite a newer room access entry when refreshJwt completes late', async () => {
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'room-a-jwt',
+        displayName: 'A',
+        jitsiRoom: 'room-a',
+        avatar: 'https://eventyay.test/a.png',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        sessionStorage.setItem(
+          'loungemesh:access',
+          JSON.stringify({
+            jwt: 'room-b-jwt',
+            displayName: 'B',
+            jitsiRoom: 'room-b',
+            avatar: 'https://eventyay.test/b.png',
+            expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          }),
+        );
+        return { ok: true, json: async () => ({ jwt: 'room-a-refreshed' }) };
+      }),
+    );
+    expect(await refreshJwt()).toBe('room-a-refreshed');
+    expect(getStoredAvatar('room-b')).toBe('https://eventyay.test/b.png');
+    expect(getStoredJwt()).toBe('room-b-jwt');
   });
 
   it('exchanges signed grant via integration API', async () => {

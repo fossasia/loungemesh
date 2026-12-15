@@ -313,7 +313,7 @@ export class JitsiAdapter implements MediaService {
       this.emit('trackRemoved', t);
     });
     conference.on(ev.PARTICIPANT_PROPERTY_CHANGED, (e: unknown) => {
-      const participant = e as { _id?: string; _properties?: Record<string, unknown> };
+      const participant = e as { _id?: string; _properties?: Record<string, unknown> | Map<string, unknown> };
       const id = participant?._id;
       const props = participant?._properties;
       if (id && props) {
