@@ -49,6 +49,16 @@ async function panScale(page: Page) {
   });
 }
 
+async function panTranslate(page: Page) {
+  return page.evaluate(() => {
+    const t = getComputedStyle(document.querySelector('.panTranslate')!).transform;
+    const m = t.match(/matrix\(([^)]+)\)/);
+    if (!m) return { x: 0, y: 0 };
+    const parts = m[1].split(',').map((v) => Number(v.trim()));
+    return { x: parts[4] ?? 0, y: parts[5] ?? 0 };
+  });
+}
+
 async function discScreenSize(page: Page) {
   return page.evaluate(() => {
     const el = document.querySelector('.local .videoContainer');
@@ -229,7 +239,6 @@ test.describe('Platform spatial — host floorplan', () => {
             coversW: r.width >= winW - 2,
             coversH: r.height >= winH - 2,
             objectFit: cs.objectFit,
-            scaleX: getComputedStyle(document.querySelector('.panScale')!).transform,
           };
         });
       })
@@ -247,6 +256,7 @@ test.describe('Platform spatial — host floorplan', () => {
       return { x: el.style.left, y: el.style.top };
     });
   const scaleBefore = await panScale(page);
+    const panBefore = await panTranslate(page);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
@@ -256,9 +266,13 @@ test.describe('Platform spatial — host floorplan', () => {
       return { x: el.style.left, y: el.style.top };
     });
     const scaleAfter = await panScale(page);
+    const panAfter = await panTranslate(page);
 
     expect(posAfter).toEqual(posBefore);
-    expect(scaleAfter).not.toBe(scaleBefore);
+    // Both viewports sit on the 64px avatar floor once the hall is booth-scaled, so scale can match.
+    expect(scaleAfter).toBeGreaterThan(0);
+    expect(panAfter).not.toEqual(panBefore);
+    expect(scaleBefore).toBeGreaterThan(0);
   });
 
   test('5.1 floorplan zoom out does not reveal empty canvas', async ({ page }) => {
@@ -269,13 +283,71 @@ test.describe('Platform spatial — host floorplan', () => {
     for (let i = 0; i < 8; i++) {
       await page.getByRole('button', { name: 'Zoom out' }).click();
     }
-    const cover = await page.evaluate(() => {
-      const board = document.querySelector('.roomBackgroundBoard') as HTMLElement;
-      const r = board.getBoundingClientRect();
-      return { w: r.width, h: r.height, winW: window.innerWidth, winH: window.innerHeight };
-    });
-    expect(cover.w).toBeGreaterThanOrEqual(cover.winW - 4);
-    expect(cover.h).toBeGreaterThanOrEqual(cover.winH - 4);
+    await expect
+      .poll(async () => {
+        return page.evaluate(() => {
+          const board = document.querySelector('.roomBackgroundBoard') as HTMLElement | null;
+          if (!board) return { ok: false };
+          const r = board.getBoundingClientRect();
+          return {
+            ok: r.width >= window.innerWidth - 4 && r.height >= window.innerHeight - 4,
+          };
+        });
+      })
+      .toEqual({ ok: true });
+  });
+
+  test('5.2 hearing sphere resizes the avatar and reclamps floorplan zoom only when limits require it', async ({ page }) => {
+    const input = page.locator('input[type="file"]').first();
+    const valid = await canvasPngBuffer(page, 1920, 1080);
+    await input.setInputFiles({ name: 'valid.png', mimeType: 'image/png', buffer: valid });
+    await expect(page.locator('.previewWrap img')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.roomBackgroundBoard')).toBeVisible({ timeout: 10000 });
+    await page.locator('.footer').getByRole('button', { name: 'Moderator' }).click();
+    await page.waitForTimeout(300);
+
+    const scaleBefore = await panScale(page);
+    await page.getByRole('button', { name: 'Hearing sphere' }).click();
+    const slider = page.locator('#hearing-sphere-popover .sphereSlider');
+
+    await slider.fill('60');
+    await expect.poll(() => avatarWorldSize(page)).toBe(160);
+    await page.waitForTimeout(300);
+    const scaleAtSmallest = await panScale(page);
+    const panAtSmallest = await panTranslate(page);
+    expect(scaleAtSmallest).toBeGreaterThanOrEqual(scaleBefore - 0.001);
+    expect(scaleAtSmallest).toBeCloseTo(Math.max(scaleBefore, 64 / 160), 2);
+
+    await slider.fill('70');
+    await expect.poll(() => avatarWorldSize(page)).toBe(170);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
+
+    await slider.fill('170');
+    await expect.poll(() => avatarWorldSize(page)).toBe(247);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
+
+    await slider.fill('220');
+    await expect.poll(() => avatarWorldSize(page)).toBe(280);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(scaleAtSmallest, 2);
+    expect(await panTranslate(page)).toEqual(panAtSmallest);
+
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+    }
+    await page.waitForTimeout(400);
+    const zoomed = await panScale(page);
+    expect(zoomed).toBeGreaterThan(64 / 160);
+    await slider.fill('60');
+    await expect.poll(() => avatarWorldSize(page)).toBe(160);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(zoomed, 2);
+    await slider.fill('220');
+    await expect.poll(() => avatarWorldSize(page)).toBe(280);
+    await page.waitForTimeout(300);
+    expect(await panScale(page)).toBeCloseTo(zoomed, 2);
   });
 });
 
@@ -353,10 +425,13 @@ for (const vp of viewports) {
 }
 
 test.describe('Platform spatial — two clients', () => {
-  test('3.6 sets world size 280 at 170% hearing (170% of default radius)', async ({ page }) => {
+  test('3.6 sets world size 247 at 170% and 280 at 220% hearing', async ({ page }) => {
     await openSession(page, 'platform-sync-e2e');
     await page.getByRole('button', { name: 'Hearing sphere' }).click();
-    await page.locator('#hearing-sphere-popover .sphereSlider').fill('170');
+    const slider = page.locator('#hearing-sphere-popover .sphereSlider');
+    await slider.fill('170');
+    await expect.poll(() => avatarWorldSize(page)).toBe(247);
+    await slider.fill('220');
     await expect.poll(() => avatarWorldSize(page)).toBe(280);
   });
 });

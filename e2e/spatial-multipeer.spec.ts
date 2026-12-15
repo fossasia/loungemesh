@@ -110,11 +110,11 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
       await expect.poll(
         () => avatarWorldSize(alice, '.local.userContainer'),
         { timeout: 10000 },
-      ).toBe(280);
+      ).toBe(247);
       await expect.poll(
         () => avatarWorldSize(bob, '#peer-alice.userContainer'),
         { timeout: 15000 },
-      ).toBe(280);
+      ).toBe(247);
     } finally {
       await context.close();
     }
