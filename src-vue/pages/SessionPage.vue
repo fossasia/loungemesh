@@ -135,8 +135,6 @@ watch(
   { immediate: true },
 );
 
-const latestLobbyWaiter = computed(() => features.lobbyWaiting[0] || null);
-
 function admitAll() {
   const waiters = [...features.lobbyWaiting];
   for (const w of waiters) {
@@ -284,53 +282,6 @@ onBeforeUnmount(() => {
     mode="audience"
   />
   <p v-if="features.stageMessage" class="stageToast" role="status">{{ features.stageMessage }}</p>
-
-  <!-- Google Meet-Style Floating Admission Banner for Host & Moderator -->
-  <Transition name="slide-down">
-    <div
-      v-if="roomOpen && (features.isHost || features.isModerator) && latestLobbyWaiter"
-      class="gmeetLobbyBanner"
-      role="alert"
-    >
-      <div class="bannerAvatar">
-        {{ (latestLobbyWaiter.name || 'G').slice(0, 2).toUpperCase() }}
-      </div>
-      <div class="bannerText">
-        <strong class="bannerName">{{ latestLobbyWaiter.name }}</strong>
-        <span class="bannerSubtitle">
-          {{ features.lobbyWaiting.length > 1 ? `and ${features.lobbyWaiting.length - 1} other(s) want to join` : 'wants to join this call' }}
-        </span>
-        <span v-if="latestLobbyWaiter.reason" class="bannerReason">"{{ latestLobbyWaiter.reason }}"</span>
-      </div>
-      <div class="bannerActions">
-        <button
-          type="button"
-          class="btnBannerDeny"
-          title="Deny entry"
-          @click="reject(latestLobbyWaiter.id)"
-        >
-          Deny
-        </button>
-        <button
-          type="button"
-          class="btnBannerAdmit"
-          title="Admit to meeting"
-          @click="approve(latestLobbyWaiter.id)"
-        >
-          Admit
-        </button>
-        <button
-          v-if="features.lobbyWaiting.length > 1"
-          type="button"
-          class="btnBannerAdmitAll"
-          title="Admit all waiting participants"
-          @click="admitAll"
-        >
-          Admit all ({{ features.lobbyWaiting.length }})
-        </button>
-      </div>
-    </div>
-  </Transition>
 
   <!-- Top Moderation Changes Banner -->
   <div
@@ -561,14 +512,6 @@ onBeforeUnmount(() => {
     left: 8px;
     right: 8px;
     max-width: none;
-  }
-  .gmeetLobbyBanner {
-    top: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-    border-radius: 16px;
-    padding: 8px;
-    gap: 8px;
   }
   .lobbyMenuContainer {
     top: 8px;
@@ -833,128 +776,6 @@ onBeforeUnmount(() => {
   color: var(--btn-primary-fg) !important;
 }
 
-/* Floating Google Meet Admission Banner */
-.gmeetLobbyBanner {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10003;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--color-bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--line-light);
-  border-radius: 16px;
-  padding: 8px 18px 8px 10px;
-  box-shadow: 0 12px 28px rgba(30, 34, 64, 0.12);
-  animation: bannerEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  max-width: calc(100vw - 32px);
-}
-
-.bannerAvatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 13px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.4);
-}
-
-.bannerText {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-
-.bannerName {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-mono10);
-}
-
-.bannerSubtitle {
-  font-size: 12px;
-  color: var(--color-mono30);
-}
-
-.bannerReason {
-  font-size: 11px;
-  color: var(--color-mono40);
-  font-style: italic;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bannerActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 6px;
-}
-
-.btnBannerDeny {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 9999px;
-  border: 1px solid var(--color-red100);
-  background: transparent;
-  color: var(--color-red100);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.btnBannerDeny:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #ffffff;
-}
-
-.btnBannerAdmit {
-  padding: 6px 16px;
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 9999px;
-  border: none;
-  background: #22c55e;
-  color: #ffffff;
-  cursor: pointer;
-  box-shadow: 0 2px 10px rgba(34, 197, 94, 0.4);
-  transition: all 0.15s ease;
-}
-
-.btnBannerAdmit:hover {
-  background: #16a34a;
-  transform: translateY(-1px);
-}
-
-.btnBannerAdmitAll {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 9999px;
-  border: 1px solid rgba(79, 110, 247, 0.4);
-  background: rgba(79, 110, 247, 0.2);
-  color: #818cf8;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.btnBannerAdmitAll:hover {
-  background: rgba(79, 110, 247, 0.35);
-  color: #ffffff;
-}
-
 .btnDropdownAdmitAll {
   padding: 3px 10px;
   font-size: 11px;
@@ -976,17 +797,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-  transform: translate(-50%, -30px);
-  opacity: 0;
 }
 
 .modPendingBanner {

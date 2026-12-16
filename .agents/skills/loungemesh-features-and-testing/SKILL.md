@@ -19,7 +19,7 @@ When developing or modifying features, verify that the following user flows func
    - Direct Join: Name input & avatar selection. Session names containing `/` are rejected with an inline error (`sessionNameError` in `src-vue/utils/sessionName.ts`), since they would break the `/session/:id` route.
    - Eventyay Gated Entry: Opaque token exchange, Jitsi JWT generation, capability assignment.
    - PIN Protection: Modal challenge, verification against backend, rejection on invalid PIN without leaking `joinPin`.
-   - Lobby & Admission: invited emails enter directly. Everyone else waits. The default form asks only for a name; the details form also requires an email. Nothing is prefilled. A waiting client does not publish camera or microphone, and people already inside do not see or hear them. Cancel and leave clear the host's knock list. Only the host or a moderator can deny entry. Admit and deny apply as the command arrives.
+   - Lobby & Admission: invited emails enter directly. Everyone else waits. The default form asks only for a name; the details form also requires an email. Nothing is prefilled. A waiting client does not publish camera or microphone, and people already inside do not see or hear them. Cancel and leave clear the host's knock list. Only the host or a moderator can deny entry, and waiting-room `Admit`, `Deny`, and `Admit all` controls live solely in the top-right `Lobby` dropdown (`lobbyMenuBtn` / `lobbyDropdownCard`) without a duplicate floating banner or Room-settings queue. Admit and deny apply as the command arrives.
    - Host Key Claim: Unlocking host privileges with host key.
 2. **Media Device Negotiation**:
    - Mic/Camera permission granting or graceful denial.
