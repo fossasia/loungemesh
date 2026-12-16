@@ -29,7 +29,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 1. Lobby is on by default. The host is the account whose email owns the meeting. Invited emails enter directly. Everyone else, including a signed-in account that was not invited, waits.
 2. New meetings use the open lobby form: a required name, with no email field and nothing prefilled. The host can choose the details form when creating the meeting or from in-call settings. That form requires a name and an email, and the message to the host stays optional.
 3. The meeting floor stays hidden until the room knows who is joining. An uninvited person sees the entry form first. While someone is waiting, their camera and microphone are not published, and people already in the room do not see or hear them.
-4. The host sees who is asking to join and can admit or deny them. Cancel, or leaving the page, removes that person from the host's list. A deny can only come from the host or a moderator. Admit, deny, and cancel update every client as the message arrives.
+4. The host and moderators see who is asking to join in the single top-right **Lobby** waiting-room menu and can admit, deny, or admit all from that queue. Cancel, or leaving the page, removes that person from the list. A deny can only come from the host or a moderator. Admit, deny, and cancel update every client as the message arrives.
 
 ### Host Key Claim Flow
 1. In un-moderated rooms without an Eventyay token, any user possessing the secret host key can claim host ownership.

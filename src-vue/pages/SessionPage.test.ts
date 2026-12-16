@@ -755,7 +755,7 @@ describe('SessionPage', () => {
     else delete (HTMLCanvasElement.prototype as { captureStream?: unknown }).captureStream;
   });
 
-  it('renders lobby notification banner for host/moderator and handles admit/deny', async () => {
+  it('renders single lobby waiting-room menu for host/moderator and handles admit/deny', async () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
     local.setMyID('host');
@@ -773,9 +773,14 @@ describe('SessionPage', () => {
     });
     await flushPromises();
 
+    // Floating banner must not duplicate Admit/Deny controls
+    expect(wrapper.find('.gmeetLobbyBanner').exists()).toBe(false);
+
     // Click trigger to open dropdown
     const trigger = wrapper.find('.lobbyMenuBtn');
     expect(trigger.exists()).toBe(true);
+    expect(trigger.classes()).toContain('hasWaiters');
+    expect(wrapper.find('.lobbyBadge').text()).toBe('1');
     await trigger.trigger('click');
 
     // Check dropdown render
@@ -807,6 +812,7 @@ describe('SessionPage', () => {
       { id: 'guest-4', name: 'Dave' },
     ];
     await flushPromises();
+    expect(wrapper.find('.gmeetLobbyBanner').exists()).toBe(false);
     const dropdownAdmitAll = wrapper.find('.btnDropdownAdmitAll');
     expect(dropdownAdmitAll.exists()).toBe(true);
     await dropdownAdmitAll.trigger('click');
@@ -824,59 +830,6 @@ describe('SessionPage', () => {
     features.isVerifiedModerator = true;
     await flushPromises();
     expect(wrapper.find('.headerRoleBadge .badgeInner.mod').exists()).toBe(true);
-
-    wrapper.unmount();
-  });
-
-  it('renders floating Google Meet lobby admission banner and handles admit, deny, and admit all', async () => {
-    const local = useLocalStore();
-    const features = useSessionFeaturesStore();
-    local.setMyID('host');
-    features.setHost('host');
-    features.lobbyWaiting = [
-      { id: 'guest-1', name: 'Bob' },
-      { id: 'guest-2', name: 'Alice' },
-    ];
-
-    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
-
-    const { wrapper } = await mountWithApp(SessionPage, {
-      route: '/session/loungemesh',
-      props: { id: 'loungemesh' },
-      global: { stubs: sessionStubs },
-    });
-    await flushPromises();
-
-    const banner = wrapper.find('.gmeetLobbyBanner');
-    expect(banner.exists()).toBe(true);
-    expect(banner.text()).toContain('Bob');
-    expect(banner.text()).toContain('and 1 other(s) want to join');
-    expect(banner.find('.btnBannerAdmitAll').exists()).toBe(true);
-
-    await banner.find('.btnBannerAdmit').trigger('click');
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"action":"approve"'));
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"id":"guest-1"'));
-
-    // Reset with 2 waiters to test admit all
-    features.lobbyWaiting = [
-      { id: 'guest-1', name: 'Bob' },
-      { id: 'guest-2', name: 'Alice' },
-    ];
-    await flushPromises();
-
-    await banner.find('.btnBannerAdmitAll').trigger('click');
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"id":"guest-1"'));
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"id":"guest-2"'));
-
-    // Test banner deny with fallback name
-    features.lobbyWaiting = [
-      { id: 'guest-1', name: '' },
-    ];
-    await flushPromises();
-
-    await banner.find('.btnBannerDeny').trigger('click');
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"action":"reject"'));
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"id":"guest-1"'));
 
     wrapper.unmount();
   });
@@ -1008,12 +961,13 @@ describe('SessionPage', () => {
     features.hostEmail = 'host@example.com';
     features.lobbyWaiting = [{ id: 'w1', name: 'Waiter 1' }];
     await flushPromises();
-    await wrapper.find('.btnBannerAdmit').trigger('click');
+    await wrapper.find('.lobbyMenuBtn').trigger('click');
+    await wrapper.find('.lobbyDropdownCard .btnAdmit').trigger('click');
     expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"email":"host@example.com"'));
 
     features.lobbyWaiting = [{ id: 'w2', name: 'Waiter 2' }];
     await flushPromises();
-    await wrapper.find('.btnBannerDeny').trigger('click');
+    await wrapper.find('.lobbyDropdownCard .btnDeny').trigger('click');
     expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"id":"w2"'));
 
     wrapper.unmount();
