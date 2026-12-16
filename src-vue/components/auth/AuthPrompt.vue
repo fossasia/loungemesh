@@ -11,25 +11,36 @@ const auth = useAuthStore();
 const isLogin = ref(true);
 const email = ref('');
 const password = ref('');
+const confirmPassword = ref('');
 const displayName = ref('');
 const errorMsg = ref('');
 const loading = ref(false);
 
 const emailError = ref(false);
 const passwordError = ref(false);
+const confirmPasswordError = ref(false);
 const displayNameError = ref(false);
 
 async function handleSubmit() {
   const isEmailEmpty = !email.value.trim();
   const isPasswordEmpty = !password.value.trim();
+  const isConfirmPasswordEmpty = !isLogin.value && !confirmPassword.value.trim();
   const isNameEmpty = !isLogin.value && !displayName.value.trim();
 
   emailError.value = isEmailEmpty;
   passwordError.value = isPasswordEmpty;
+  confirmPasswordError.value = isConfirmPasswordEmpty;
   displayNameError.value = isNameEmpty;
 
-  if (isEmailEmpty || isPasswordEmpty || isNameEmpty) {
+  if (isEmailEmpty || isPasswordEmpty || isNameEmpty || isConfirmPasswordEmpty) {
     errorMsg.value = 'Please fill out all fields.';
+    return;
+  }
+
+  // Check password match for sign-up
+  if (!isLogin.value && password.value !== confirmPassword.value) {
+    confirmPasswordError.value = true;
+    errorMsg.value = 'Passwords do not match.';
     return;
   }
 
@@ -62,6 +73,7 @@ async function handleGoogleLogin() {
 function clearErrors() {
   emailError.value = false;
   passwordError.value = false;
+  confirmPasswordError.value = false;
   displayNameError.value = false;
   errorMsg.value = '';
 }
@@ -146,6 +158,23 @@ function clearErrors() {
           />
           <Transition name="tooltip-fade">
             <div v-if="passwordError" class="custom-tooltip">Password is required</div>
+          </Transition>
+        </div>
+
+        <div v-if="!isLogin" class="inputGroup">
+          <label for="confirmPassword">
+            Confirm Password<span class="required-marker">*</span>
+          </label>
+          <input
+            id="confirmPassword"
+            v-model="confirmPassword"
+            :class="{ 'input-error': confirmPasswordError }"
+            type="password"
+            placeholder="••••••••"
+            @input="confirmPasswordError = false; errorMsg = ''"
+          />
+          <Transition name="tooltip-fade">
+            <div v-if="confirmPasswordError" class="custom-tooltip">{{ errorMsg || 'Please confirm your password' }}</div>
           </Transition>
         </div>
 
