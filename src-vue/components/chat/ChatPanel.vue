@@ -240,6 +240,12 @@ function onIncomingMessages(nextCount: number, prevCount: number) {
 }
 
 watch(() => conference.messages.length, onIncomingMessages);
+watch(
+  () => editingId.value !== null && !conference.messages.some((m) => m.messageId === editingId.value),
+  (removed) => {
+    if (removed) cancelEdit();
+  },
+);
 watch(open, onChatPanelOpen);
 watch(
   () => features.stageOccupantId === local.id,

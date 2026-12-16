@@ -977,4 +977,33 @@ describe('ChatPanel', () => {
     expect(wrapper.find('button.ibtn').exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it('closes the edit picker when the edited message is removed', async () => {
+    const local = useLocalStore();
+    const conference = useConferenceStore();
+    local.id = 'attendee1';
+    conference.conferenceObject = {} as never;
+    conference.isJoined = true;
+    const msg = chatMsg('attendee1', 'hello', 1);
+    conference.messages = [msg];
+
+    const { wrapper } = await mountWithApp(ChatPanel, {
+      global: {
+        stubs: {
+          EmojiPickerPanel: {
+            template: '<div class="emoji-picker-stub" />',
+          },
+        },
+      },
+    });
+    await wrapper.find('button.ibtn').trigger('click');
+    await wrapper.find('.msgActions .linkBtn').trigger('click');
+    await wrapper.find('.editEmojiToggle').trigger('click');
+    expect(wrapper.find('.emoji-picker-stub').exists()).toBe(true);
+
+    conference.removeChatMessage(msg.messageId, msg.nr);
+    await nextTick();
+    expect(wrapper.find('.emoji-picker-stub').exists()).toBe(false);
+    wrapper.unmount();
+  });
 });
