@@ -23,6 +23,7 @@ import {
   Pencil,
   Plus,
   Presentation,
+  Radio,
   Smile,
   Trash2,
   User,
@@ -80,6 +81,7 @@ export type IconName =
   | 'more-vertical'
   | 'pencil'
   | 'plus'
+  | 'radio'
   | 'record'
   | 'smile'
   | 'stage'
@@ -128,6 +130,7 @@ const registry: Record<IconName, Component> = {
   'more-vertical': MoreVertical,
   pencil: Pencil,
   plus: Plus,
+  radio: Radio,
   record: Circle,
   smile: Smile,
   stage: Presentation,

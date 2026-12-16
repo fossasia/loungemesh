@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
     icon="user"
   />
   <LobbyOverlay />
-  <PanWrapper v-if="roomOpen" :event-identifier="identifier">
+  <PanWrapper v-if="roomOpen">
     <Room :identifier="identifier">
       <RemoteUsers />
       <LocalUser />
