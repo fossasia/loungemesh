@@ -30,7 +30,7 @@
     "@vue/test-utils": "^2.6.0",
     "eslint": "^10.16.0",
     "jsdom": "^31.0.1",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typedoc": "^0.28.20",
     "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^6.0.3",
