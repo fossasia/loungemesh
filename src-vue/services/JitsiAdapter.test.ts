@@ -177,6 +177,7 @@ describe('JitsiAdapter', () => {
     mock.conference._fire(ev.CONFERENCE_JOINED);
     mock.conference._fire(ev.USER_JOINED, 'u2', { name: 'Bob' });
     mock.conference._fire(ev.MESSAGE_RECEIVED, 'u2', 'hi', 1);
+    mock.conference._fire(ev.MESSAGE_RECEIVED, 'u2', 'hi-null-nr', null);
     mock.conference._fire(ev.MESSAGE_RECEIVED, 'u2', JSON.stringify({ type: 'lm-cmd', name: 'lobby', value: '{"action":"approve"}' }), 2);
     mock.conference._fire(ev.MESSAGE_RECEIVED, 'u2', { type: 'lm-cmd', name: 'mod', value: '{"action":"mute"}' }, 3);
     mock.conference._fire(ev.MESSAGE_RECEIVED, 'local-1', { type: 'lm-cmd', name: 'lobby', value: '{}' }, 4);
@@ -192,6 +193,7 @@ describe('JitsiAdapter', () => {
     expect(events.joined).toHaveBeenCalled();
     expect(events.userJoined).toHaveBeenCalled();
     expect(events.message).toHaveBeenCalled();
+    expect(events.message).toHaveBeenCalledWith('u2', 'hi-null-nr', -1);
     expect(events.track).toHaveBeenCalled();
     expect(events.props).toHaveBeenCalled();
     expect(events.command).toHaveBeenCalled();
@@ -500,6 +502,13 @@ describe('JitsiAdapter', () => {
     vi.advanceTimersByTime(25);
     expect(mock.conference.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'chat', value: expect.stringContaining('"action":"post"') }),
+    );
+    vi.advanceTimersByTime(25);
+
+    adapter.sendCommand('chat', JSON.stringify({ action: 'delete', messageId: 'm-1', senderId: 'local-1' }));
+    vi.advanceTimersByTime(25);
+    expect(mock.conference.sendTextMessage).toHaveBeenCalledWith(
+      expect.stringContaining('\\"action\\":\\"delete\\"'),
     );
     vi.advanceTimersByTime(25);
 

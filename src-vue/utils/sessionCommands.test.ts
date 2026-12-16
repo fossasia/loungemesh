@@ -315,7 +315,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand('chat', { value: 'not-json' });
     handleSessionCommand('chat', { value: JSON.stringify({ action: 'noop' }) });
@@ -330,7 +329,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand(
       'chat',
@@ -343,6 +341,7 @@ describe('handleSessionCommand', () => {
           editorId: 'u1',
         }),
       },
+      'u1',
     );
     expect(conference.messages[0].text).toBe('new');
     expect(conference.messages[0].editedAt).toBe(500);
@@ -355,7 +354,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 9,
       messageId: 'm-9-u1',
-      history: [],
     });
     handleSessionCommand(
       'chat',
@@ -369,6 +367,7 @@ describe('handleSessionCommand', () => {
           nr: 9,
         }),
       },
+      'u1',
     );
     expect(conference.messages[0].text).toBe('new');
   });
@@ -380,7 +379,6 @@ describe('handleSessionCommand', () => {
       text: 'old',
       nr: 1,
       messageId: 'm1',
-      history: [],
     });
     handleSessionCommand(
       'chat',
@@ -409,6 +407,47 @@ describe('handleSessionCommand', () => {
         }),
       },
       'attacker',
+    );
+    expect(conference.messages[0].text).toBe('old');
+
+    // Empty or missing senderId or blank/non-string text is rejected
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm1',
+          text: 'spoofed-no-sender',
+          editedAt: 500,
+          editorId: 'u1',
+        }),
+      },
+    );
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm1',
+          text: 'spoofed',
+          editedAt: 500,
+          editorId: 'u1',
+        }),
+      },
+      '',
+    );
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'edit',
+          messageId: 'm1',
+          text: '   ',
+          editedAt: 500,
+          editorId: 'u1',
+        }),
+      },
+      'u1',
     );
     expect(conference.messages[0].text).toBe('old');
   });
@@ -447,11 +486,19 @@ describe('handleSessionCommand', () => {
     );
     expect(conference.messages).toHaveLength(0);
 
-    // Delete by nr only using data.senderId without top-level senderId
+    // Delete without top-level transport senderId is rejected; with senderId it succeeds
     conference.messages = [{ id: 'user1', text: 'hello', nr: 5 }];
     handleSessionCommand('chat', {
       value: JSON.stringify({ action: 'delete', nr: 5, senderId: 'user1' }),
     });
+    expect(conference.messages).toHaveLength(1);
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({ action: 'delete', nr: 5, senderId: 'user1' }),
+      },
+      'user1',
+    );
     expect(conference.messages).toHaveLength(0);
 
     // Delete from unauthorized participant is rejected
@@ -462,6 +509,102 @@ describe('handleSessionCommand', () => {
       'user3',
     );
     expect(conference.messages).toHaveLength(1);
+
+    // Duplicate or nr-sharing delete removes only the targeted messageId across roles
+    conference.messages = [
+      { id: 'host', text: 'first', nr: 0, messageId: 'uuid-1' },
+      { id: 'user1', text: 'second', nr: 0, messageId: 'uuid-2' },
+      { id: 'user2', text: 'third', nr: 0, messageId: 'uuid-3' },
+    ];
+    features.userGrants = { ...features.userGrants, mod1: { moderator: true } };
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'uuid-3', nr: 0, senderId: 'mod1' }) },
+      'mod1',
+    );
+    // Duplicate delivery with nr: 0 does not wipe first/second
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'uuid-3', nr: 0, senderId: 'mod1' }) },
+      'mod1',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1', 'uuid-2']);
+
+    // Unverified payload email or missing transport senderId cannot delete others' messages
+    features.moderatorEmails = ['mod-history@example.com'];
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'uuid-2',
+          senderId: 'mod1',
+          email: 'mod-history@example.com',
+        }),
+      },
+    );
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'uuid-2',
+          senderId: 'guest-attacker',
+          email: 'mod-history@example.com',
+        }),
+      },
+      'guest-attacker',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1', 'uuid-2']);
+
+    // Transport-bound moderator (via verified participant email) succeeds
+    conference.addUser('mod-bound-jid', { _displayName: 'Mod' });
+    conference.patchUser('mod-bound-jid', { email: 'mod-history@example.com' }, false);
+    handleSessionCommand(
+      'chat',
+      {
+        value: JSON.stringify({
+          action: 'delete',
+          messageId: 'uuid-2',
+        }),
+      },
+      'mod-bound-jid',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1']);
+
+    // Out-of-order delete before late post/ingest prevents deleted message from reappearing
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'late-mod-del' }) },
+      'mod1',
+    );
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'post', text: encodeChatWireText('late-mod-del', 'ghost'), nr: 9 }) },
+      'user1',
+    );
+    // Author delete before late post blocks their own message, while non-author delete does not
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'late-own-del' }) },
+      'user1',
+    );
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'delete', messageId: 'late-own-keep' }) },
+      'guest-attacker',
+    );
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'post', text: encodeChatWireText('late-own-del', 'retracted'), nr: 10 }) },
+      'user1',
+    );
+    handleSessionCommand(
+      'chat',
+      { value: JSON.stringify({ action: 'post', text: encodeChatWireText('late-own-keep', 'kept'), nr: 11 }) },
+      'user1',
+    );
+    expect(conference.messages.map((m) => m.messageId)).toEqual(['uuid-1', 'late-own-keep']);
   });
 
   it('handles mod_change command for proposing, approving, and rejecting changes', () => {
