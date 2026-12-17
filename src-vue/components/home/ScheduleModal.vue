@@ -14,6 +14,7 @@ export interface ScheduledMeeting {
   guestEmails?: string[];
   hostId: string;
   configs?: {
+    lobbyForm?: 'name' | 'details' | string | null;
     userGrants?: string | null;
   } | null;
   description?: string | null;
@@ -148,15 +149,6 @@ function handleModEmailKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
-  if (savedDefaults) {
-    try {
-      const parsed = JSON.parse(savedDefaults);
-      lobbyForm.value = parsed.lobbyForm === 'details' ? 'details' : 'name';
-    } catch {
-      lobbyForm.value = 'name';
-    }
-  }
   if (props.meeting) {
     title.value = props.meeting.title;
     description.value = props.meeting.description || '';
@@ -164,6 +156,7 @@ onMounted(() => {
     syncGoogleCal.value = !!props.meeting.googleEventId;
     guestEmails.value = (props.meeting as any).guestEmails ? [...(props.meeting as any).guestEmails] : [];
     moderatorEmails.value = (props.meeting as any).moderatorEmails ? [...(props.meeting as any).moderatorEmails] : [];
+    lobbyForm.value = props.meeting.configs?.lobbyForm === 'details' ? 'details' : 'name';
 
     if (props.meeting.startTime) {
       const startDate = new Date(props.meeting.startTime);
@@ -186,6 +179,16 @@ onMounted(() => {
       }
     }
   } else {
+    const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
+    if (savedDefaults) {
+      try {
+        const parsed = JSON.parse(savedDefaults);
+        lobbyForm.value = parsed.lobbyForm === 'details' ? 'details' : 'name';
+      } catch {
+        lobbyForm.value = 'name';
+      }
+    }
+
     // Default: Set date to tomorrow
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -219,38 +222,7 @@ async function handleSubmit() {
     const endDateTime = new Date(startDateTime.getTime() + duration.value * 60 * 1000);
     const roomName = props.meeting?.roomName || `meet-${Math.random().toString(36).substring(2, 9)}`;
 
-    // Load meeting defaults from localStorage
-    let lobbyEnabled = true;
-    let stagePromotionEnabled = true;
-    let allowParticipantRecording = false;
-    let roomDefaults = {
-      notes: false,
-      whiteboard: false,
-      poll: false,
-      moderator: false,
-    };
-
-    const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
-    if (savedDefaults) {
-      try {
-        const parsed = JSON.parse(savedDefaults);
-        lobbyEnabled = parsed.lobbyEnabled ?? true;
-        stagePromotionEnabled = parsed.stagePromotionEnabled ?? true;
-        allowParticipantRecording = parsed.allowParticipantRecording ?? false;
-        if (parsed.roomDefaults) {
-          roomDefaults = {
-            notes: parsed.roomDefaults.notes ?? false,
-            whiteboard: parsed.roomDefaults.whiteboard ?? false,
-            poll: parsed.roomDefaults.poll ?? false,
-            moderator: false,
-          };
-        }
-      } catch (err) {
-        console.error('Failed to parse meeting defaults in ScheduleModal:', err);
-      }
-    }
-
-    const payload = {
+    const basePayload = {
       title: title.value.trim(),
       description: description.value.trim(),
       roomName,
@@ -261,11 +233,7 @@ async function handleSubmit() {
       syncGoogleCal: syncGoogleCal.value && auth.isGoogleLinked,
       guestEmails: guestEmails.value,
       moderatorEmails: moderatorEmails.value,
-      lobbyEnabled,
       lobbyForm: lobbyForm.value,
-      stagePromotionEnabled,
-      allowParticipantRecording,
-      roomDefaults,
     };
 
     if (props.meeting) {
@@ -273,7 +241,7 @@ async function handleSubmit() {
       const response = await fetch(`/api/meetings/${props.meeting.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(basePayload),
       });
 
       if (!response.ok) {
@@ -282,10 +250,48 @@ async function handleSubmit() {
       }
     } else {
       // Create
+      let lobbyEnabled = true;
+      let stagePromotionEnabled = true;
+      let allowParticipantRecording = false;
+      let roomDefaults = {
+        notes: false,
+        whiteboard: false,
+        poll: false,
+        moderator: false,
+      };
+
+      const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
+      if (savedDefaults) {
+        try {
+          const parsed = JSON.parse(savedDefaults);
+          lobbyEnabled = parsed.lobbyEnabled ?? true;
+          stagePromotionEnabled = parsed.stagePromotionEnabled ?? true;
+          allowParticipantRecording = parsed.allowParticipantRecording ?? false;
+          if (parsed.roomDefaults) {
+            roomDefaults = {
+              notes: parsed.roomDefaults.notes ?? false,
+              whiteboard: parsed.roomDefaults.whiteboard ?? false,
+              poll: parsed.roomDefaults.poll ?? false,
+              moderator: false,
+            };
+          }
+        } catch (err) {
+          console.error('Failed to parse meeting defaults in ScheduleModal:', err);
+        }
+      }
+
+      const createPayload = {
+        ...basePayload,
+        lobbyEnabled,
+        stagePromotionEnabled,
+        allowParticipantRecording,
+        roomDefaults,
+      };
+
       const response = await fetch('/api/meetings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(createPayload),
       });
 
       if (!response.ok) {
