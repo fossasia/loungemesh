@@ -65,6 +65,43 @@ describe('ScheduleModal start time', () => {
     wrapper.unmount();
   });
 
+  describe('date picker minimum', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('moves to the next day after local midnight', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date(2099, 4, 10, 23, 59, 30));
+      const wrapper = await mountModal();
+      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-10');
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-11');
+      wrapper.unmount();
+    });
+
+    it('refreshes when a suspended tab becomes visible again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2099, 4, 10, 12, 0));
+      const wrapper = await mountModal();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      vi.setSystemTime(new Date(2099, 4, 12, 9, 0));
+
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-10');
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-12');
+      wrapper.unmount();
+    });
+  });
+
   describe('editing a meeting that already started', () => {
     const started: ScheduledMeeting = {
       id: 'm1',
@@ -82,6 +119,16 @@ describe('ScheduleModal start time', () => {
       await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1));
       expect(meetingCalls()[0][1].method).toBe('PUT');
       expect(wrapper.find('.startError').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('sends the stored start instant, not one rebuilt from the local fields', async () => {
+      // Seconds are not shown in the form, so a rebuilt start would lose them.
+      const storedStart = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 10 * 60_000 + 37_000).toISOString();
+      const wrapper = await mountModal({ ...started, startTime: storedStart });
+      await wrapper.find('form').trigger('submit');
+      await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1));
+      expect(JSON.parse(meetingCalls()[0][1].body).startTime).toBe(storedStart);
       wrapper.unmount();
     });
 

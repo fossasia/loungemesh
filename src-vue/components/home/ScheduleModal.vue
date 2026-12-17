@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
 import {
@@ -50,7 +50,21 @@ const titleError = ref(false);
 const dateError = ref(false);
 const timeError = ref(false);
 const startError = ref('');
-const todayInputValue = localDateInputValue(new Date());
+const todayInputValue = ref(localDateInputValue(new Date()));
+let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Keep the picker's minimum on today's date after local midnight or a suspended tab.
+function refreshToday() {
+  const now = new Date();
+  todayInputValue.value = localDateInputValue(now);
+  clearTimeout(midnightTimer);
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnightTimer = setTimeout(refreshToday, nextMidnight.getTime() - now.getTime());
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshToday();
+}
 const timeZoneName = localTimeZoneName();
 let originalDate = '';
 let originalTime = '';
@@ -158,7 +172,14 @@ function handleModEmailKeydown(e: KeyboardEvent) {
   }
 }
 
+onBeforeUnmount(() => {
+  clearTimeout(midnightTimer);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+});
+
 onMounted(() => {
+  refreshToday();
+  document.addEventListener('visibilitychange', onVisibilityChange);
   const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
   if (savedDefaults) {
     try {
@@ -225,9 +246,11 @@ async function handleSubmit() {
   }
 
   // Only check a changed start, so started or recurring meetings stay editable.
-  const startDateTime = parseLocalDateTime(date.value, time.value);
-  const startChanged = !props.meeting || date.value !== originalDate || time.value !== originalTime;
-  startError.value = startDateTime && !startChanged ? '' : scheduleStartError(startDateTime) || '';
+  // Reuse the stored instant when unchanged: reparsing local fields is ambiguous in a repeated DST hour.
+  const storedStart = props.meeting?.startTime;
+  const startChanged = !storedStart || date.value !== originalDate || time.value !== originalTime;
+  const startDateTime = startChanged ? parseLocalDateTime(date.value, time.value) : new Date(storedStart);
+  startError.value = startChanged ? scheduleStartError(startDateTime) || '' : '';
   if (startError.value || !startDateTime) return;
 
   errorMsg.value = '';
