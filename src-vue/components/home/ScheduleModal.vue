@@ -2,6 +2,12 @@
 import { ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
+import {
+  localDateInputValue,
+  localTimeZoneName,
+  parseLocalDateTime,
+  scheduleStartError,
+} from '@/utils/scheduleTime';
 
 export interface ScheduledMeeting {
   id: string;
@@ -43,6 +49,11 @@ const loading = ref(false);
 const titleError = ref(false);
 const dateError = ref(false);
 const timeError = ref(false);
+const startError = ref('');
+const todayInputValue = localDateInputValue(new Date());
+const timeZoneName = localTimeZoneName();
+let originalDate = '';
+let originalTime = '';
 
 const guestEmails = ref<string[]>([]);
 const emailInput = ref('');
@@ -178,6 +189,8 @@ onMounted(() => {
       const hours = String(startDate.getHours()).padStart(2, '0');
       const minutes = String(startDate.getMinutes()).padStart(2, '0');
       time.value = `${hours}:${minutes}`;
+      originalDate = date.value;
+      originalTime = time.value;
 
       if (props.meeting.endTime) {
         const endDate = new Date(props.meeting.endTime);
@@ -211,11 +224,16 @@ async function handleSubmit() {
     return;
   }
 
+  // Only check a changed start, so started or recurring meetings stay editable.
+  const startDateTime = parseLocalDateTime(date.value, time.value);
+  const startChanged = !props.meeting || date.value !== originalDate || time.value !== originalTime;
+  startError.value = startDateTime && !startChanged ? '' : scheduleStartError(startDateTime) || '';
+  if (startError.value || !startDateTime) return;
+
   errorMsg.value = '';
   loading.value = true;
 
   try {
-    const startDateTime = new Date(`${date.value}T${time.value}`);
     const endDateTime = new Date(startDateTime.getTime() + duration.value * 60 * 1000);
     const roomName = props.meeting?.roomName || `meet-${Math.random().toString(36).substring(2, 9)}`;
 
@@ -351,9 +369,10 @@ async function handleSubmit() {
             <input
               id="meetDate"
               v-model="date"
-              :class="{ 'input-error': dateError }"
+              :class="{ 'input-error': dateError || startError }"
               type="date"
-              @input="dateError = false; errorMsg = ''"
+              :min="todayInputValue"
+              @input="dateError = false; startError = ''; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="dateError" class="custom-tooltip">Date is required</div>
@@ -367,15 +386,17 @@ async function handleSubmit() {
             <input
               id="meetTime"
               v-model="time"
-              :class="{ 'input-error': timeError }"
+              :class="{ 'input-error': timeError || startError }"
               type="time"
-              @input="timeError = false; errorMsg = ''"
+              @input="timeError = false; startError = ''; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="timeError" class="custom-tooltip">Time is required</div>
             </Transition>
           </div>
         </div>
+        <p v-if="startError" class="startError" role="alert">{{ startError }}</p>
+        <p class="timeZoneHint">Times are in your time zone ({{ timeZoneName }}).</p>
 
         <div class="row">
           <div class="inputGroup half">
@@ -575,6 +596,19 @@ async function handleSubmit() {
   font-weight: 500;
 }
  
+.startError {
+  margin: -8px 0 0;
+  color: #fa5252;
+  font-size: var(--fs-small, 13px);
+  font-weight: 600;
+}
+
+.timeZoneHint {
+  margin: -8px 0 0;
+  color: var(--color-mono30, #6970a0);
+  font-size: var(--fs-small, 13px);
+}
+
 .inputGroup {
   display: flex;
   flex-direction: column;

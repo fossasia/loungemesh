@@ -93,6 +93,16 @@ function sanitizeMeetingConfig(configs: any) {
   };
 }
 
+// Allowance for browser/server clock differences.
+const SCHEDULE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+// Helper: Reject a missing, invalid or past start time (ISO 8601, so time zone safe).
+function scheduledStartError(start: Date | null): string | null {
+  if (!start || Number.isNaN(start.getTime())) return 'A valid start time is required';
+  if (start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
+  return null;
+}
+
 // Helper: Sync Event to Google Calendar (Create or Update)
 async function syncGoogleCalendarEvent(
   userId: string,
@@ -226,6 +236,13 @@ export async function createMeeting(req: Request, res: Response) {
 
     const start = startTime ? new Date(startTime) : null;
     const end = endTime ? new Date(endTime) : null;
+
+    if (isScheduled) {
+      const startError = scheduledStartError(start);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
+    }
 
     // Create the meeting and default configurations
     const meeting = await prisma.meeting.create({
@@ -392,6 +409,16 @@ export async function updateMeeting(req: Request, res: Response) {
 
     const start = startTime ? new Date(startTime) : meeting.startTime;
     const end = endTime ? new Date(endTime) : meeting.endTime;
+
+    // Only check a changed start, so started or recurring meetings stay editable.
+    const startChanged =
+      !!startTime && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
+    if (meeting.isScheduled && startChanged) {
+      const startError = scheduledStartError(start);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
+    }
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? attendeeInput : meeting.guestEmails;
