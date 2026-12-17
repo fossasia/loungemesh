@@ -106,7 +106,8 @@ test.describe('Session feature controls', () => {
   });
 
   test('host sees Host header badge and opens clean Room and People controls', async ({ page }) => {
-    // Attendee from beforeEach does not see host/moderator Add or Share quick buttons
+    // Attendee from beforeEach does not see host/moderator Lobby menu or quick buttons
+    await expect(page.locator('.lobbyMenuBtn')).not.toBeVisible();
     await expect(page.getByTestId('quick-add-attendee-btn')).not.toBeVisible();
     await expect(page.getByTestId('quick-share-link-btn')).not.toBeVisible();
 
@@ -154,8 +155,9 @@ test.describe('Session feature controls', () => {
 
     await page.goto('/session/e2e-host-controls');
     await expect(page.getByTestId('header-role-badge')).toContainText('Host');
-    await expect(page.getByTestId('quick-add-attendee-btn')).toBeVisible();
-    await expect(page.getByTestId('quick-share-link-btn')).toBeVisible();
+    await expect(page.locator('.lobbyMenuBtn')).toBeVisible();
+    await expect(page.getByTestId('quick-add-attendee-btn')).not.toBeVisible();
+    await expect(page.getByTestId('quick-share-link-btn')).not.toBeVisible();
 
     const footer = page.locator('.footer');
     await footer.getByRole('button', { name: 'Moderator' }).click();
@@ -165,18 +167,31 @@ test.describe('Session feature controls', () => {
 
     await page.getByRole('tab', { name: 'People' }).click();
     await expect(page.getByRole('heading', { name: 'Participants' })).toBeVisible();
+    await expect(page.getByTestId('people-add-btn')).not.toBeVisible();
+    await expect(page.getByTestId('people-share-btn')).not.toBeVisible();
 
-    // Invite an attendee by email via the Add action
-    await page.getByTestId('people-add-btn').click();
+    // Close Host Controls before using Lobby invite & share controls
+    await footer.getByRole('button', { name: 'Moderator' }).click();
+    await expect(page.getByText('Host Controls & Settings')).not.toBeVisible();
+
+    // Open the Lobby dropdown and verify Add & Share are inside the lobby panel
+    await page.locator('.lobbyMenuBtn').click();
+    await expect(page.getByText('Host Controls & Settings')).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Waiting Room' })).toBeVisible();
+    await expect(page.getByTestId('lobby-add-btn')).toBeVisible();
+    await expect(page.getByTestId('lobby-share-btn')).toBeVisible();
+
+    // Invite an attendee by email inside the lobby panel
+    await page.getByTestId('lobby-add-btn').click();
     await page.locator('#session-invite-emails').fill('newguest@example.com');
     await page.getByRole('button', { name: 'Send invite' }).click();
     await expect(page.getByText('Invitation email sent to newguest@example.com.')).toBeVisible();
     expect(invitedEmailsPayload).toEqual(['newguest@example.com']);
 
-    // Share meeting link via the Share action
-    await page.getByTestId('people-share-btn').click();
+    // Share meeting link inside the lobby panel
+    await page.getByTestId('lobby-share-btn').click();
     await expect(page.locator('#session-share-link')).toHaveValue(/\/session\/e2e-host-controls$/);
-    await page.getByTestId('people-copy-link-btn').click();
+    await page.getByTestId('lobby-copy-link-btn').click();
   });
 
   test('renders screenshare button in footer when stage is not occupied', async ({ page }) => {

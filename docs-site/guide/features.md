@@ -29,7 +29,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 1. Lobby is on by default. The host is the account whose email owns the meeting. Invited emails enter directly. Everyone else, including a signed-in account that was not invited, waits.
 2. New meetings use the open lobby form: a required name, with no email field and nothing prefilled. The host can choose the details form when creating the meeting or from in-call settings. That form requires a name and an email, and the message to the host stays optional.
 3. The meeting floor stays hidden until the room knows who is joining. An uninvited person sees the entry form first. While someone is waiting, their camera and microphone are not published, and people already in the room do not see or hear them.
-4. The host sees who is asking to join and can admit or deny them. Cancel, or leaving the page, removes that person from the host's list. A deny can only come from the host or a moderator. Admit, deny, and cancel update every client as the message arrives.
+4. The host and moderators see who is asking to join in the single top-right **Lobby** waiting-room menu and can admit, deny, or admit all from that queue. Cancel, or leaving the page, removes that person from the list. A deny can only come from the host or a moderator. Admit, deny, and cancel update every client as the message arrives.
 
 ### Host Key Claim Flow
 1. In un-moderated rooms without an Eventyay token, any user possessing the secret host key can claim host ownership.
@@ -55,11 +55,13 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
-- **Canvas Panning & Zooming**: Click and drag the canvas background to pan across large floorplans; use the mouse wheel or pinch-to-zoom to adjust zoom scale.
+- **Canvas Panning & Zooming**: Click and drag the canvas background to pan. Use the mouse wheel or two-finger pinch on the canvas to zoom, or the bottom-left **+** / **−** buttons for click zoom steps. Without a floorplan the scale runs from `0.08×` to `3.6×`. With a floorplan the minimum is the scale that covers the window (and keeps the avatar at least `64px`). The maximum is the larger of that minimum and the scale that keeps the avatar within `28%` of the shorter screen side; only the `28%` term is capped at `3.6×`, but the effective maximum is never below the cover minimum, so both limits can be above `3.6×` on a very large screen. Zoom min/max follow the current hearing-sphere disc size. The floorplan world is scaled so a typical booth lane fits about five default discs. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. The view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
 
-### Proximity Audio Attenuation
+### Proximity Audio Attenuation & Adjustable Hearing Sphere
 - Avatars nearby hear each other at full volume (0 dB).
-- As avatars move further apart, volume attenuates exponentially according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
+- As avatars move further apart, volume attenuates according to inverse-distance curves calculated off-thread in `src-vue/workers/proximityAudio.worker.ts`.
+- Each user can adjust their own hearing sphere from the **Hearing sphere** control in the bottom-left stack. The popover shows the range as a percentage of the default (`100%` = radius `500`; `60%`–`220%`). Smaller percentages isolate booth conversations; larger ones widen group listening. The avatar disc scales smoothly between `160` and `280` world units across the full `60%`–`220%` range (`100%` stays `200`). The disc center stays put; zoom min/max track the current disc size (hearing override), and hearing changes only reclamp scale in place—they never run a full cover refit or recenter the camera. If a larger disc would hang past a floorplan edge, the whole disc is pulled back inside so it stays on the image. The same size is sent to everyone else.
+- Upload a floorplan only when the short side is at least `1080px` and the long side is at most twice the short side. The encoded image is not saved below a `720px` short side.
 - Far-away clusters hear only ambient whispers or complete silence, allowing multiple conversations to occur simultaneously in a single virtual room.
 
 ---
@@ -115,10 +117,10 @@ Hosts can open the **Room Settings Modal** to configure:
 - Lobby form: name only, or name and email.
 - Stage promotion permissions.
 - Notes template. The host or a moderator can save it, and that updates the shared document for everyone still in the room.
-- Custom floorplan background. The host or a moderator can save or clear it. Everyone reloads the image with `cache: 'no-store'` (or assembles chunked XMPP payloads when unpersisted), and that sync is repeated on the session heartbeat.
+- Custom floorplan background. The host or a moderator can save or clear it (preserving PNG/WebP transparency and HiDPI sharpness). It renders in canonical world coordinates (`RoomBackground.vue`) with exact natural aspect ratio across every device, auto-fits on join/upload, and clamps avatars within the active diagram bounds. Everyone reloads the image with `cache: 'no-store'` (or assembles chunked XMPP payloads when unpersisted), and that sync is repeated on the session heartbeat.
 
 ### Moderation Actions
-- **Invite Attendees (`Add`) & Share Link (`Share`)**: Hosts and moderators can invite one or more attendee emails live in-call (persisting to `guestEmails` via `POST /api/meetings/state/:roomName/invite`, sending email/Calendar invites, syncing over XMPP `lobby` `invite`, and auto-admitting matching lobby waiters) and copy or native-share the `/session/<roomName>` meeting link from either the top-right bar or the `People` tab.
+- **Invite Attendees (`Add`) & Share Link (`Share`)**: Hosts and moderators can invite one or more attendee emails live in-call (persisting to `guestEmails` via `POST /api/meetings/state/:roomName/invite`, sending email/Calendar invites, syncing over XMPP `lobby` `invite`, and auto-admitting matching lobby waiters) and copy or native-share the `/session/<roomName>` meeting link from the top-right **Lobby** waiting-room panel.
 - **Mute / Disable Camera**: Soft-mute an attendee's microphone or turn off their camera remotely; the attendee sees a status notice and can re-enable later unless locked.
 - **Lock Mic / Lock Camera**: Force-lock an attendee's microphone and/or camera off so they cannot re-enable it until a host or moderator unlocks it (persisted across re-joins via host/moderator sync).
 - **Kick User**: Eject a participant from the room; the kicked user is routed to `/kicked`. Kicked, access denied, missing routes, the PIN prompt, and the public meeting states use the same light LoungeMesh page and card.

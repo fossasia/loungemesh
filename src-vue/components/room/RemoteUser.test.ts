@@ -28,6 +28,7 @@ describe('RemoteUser', () => {
     u.speaking = true;
     u.mute = false;
     u.pos = { x: 10, y: 20 };
+    u.avatarSize = undefined;
     u.video = makeTrack('video');
 
     const { wrapper } = await mountWithApp(RemoteUser, { props: { id: 'u1' } });
