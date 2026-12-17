@@ -93,6 +93,36 @@ function sanitizeMeetingConfig(configs: any) {
   };
 }
 
+// Allowance for browser/server clock differences.
+const SCHEDULE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+const ISO_START_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+// Helper: Parse an ISO 8601 instant, rejecting impossible calendar values (e.g. Feb 30)
+// that `new Date` would silently roll over into the next month.
+function parseIsoStartTime(raw: unknown): Date | null {
+  if (typeof raw !== 'string') return null;
+  const m = ISO_START_PATTERN.exec(raw);
+  if (!m) return null;
+  const [year, month, day, hours, minutes] = m.slice(1, 6).map(Number);
+  const seconds = m[6] ? Number(m[6]) : 0;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null;
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  if (m[7] && (Number(m[7]) > 14 || Number(m[8]) > 59)) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+// Helper: Reject a missing, invalid or past start time (ISO 8601, so time zone safe).
+function scheduledStartError(rawStart: unknown): string | null {
+  const start = parseIsoStartTime(rawStart);
+  if (!start) return 'A valid start time is required';
+  if (start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
+  return null;
+}
+
 // Helper: Sync Event to Google Calendar (Create or Update)
 async function syncGoogleCalendarEvent(
   userId: string,
@@ -226,6 +256,13 @@ export async function createMeeting(req: Request, res: Response) {
 
     const start = startTime ? new Date(startTime) : null;
     const end = endTime ? new Date(endTime) : null;
+
+    if (isScheduled) {
+      const startError = scheduledStartError(startTime);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
+    }
 
     // Create the meeting and default configurations
     const meeting = await prisma.meeting.create({
@@ -392,6 +429,16 @@ export async function updateMeeting(req: Request, res: Response) {
 
     const start = startTime ? new Date(startTime) : meeting.startTime;
     const end = endTime ? new Date(endTime) : meeting.endTime;
+
+    // Only check a changed start, so started or recurring meetings stay editable.
+    const startChanged =
+      !!startTime && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
+    if (meeting.isScheduled && startChanged) {
+      const startError = scheduledStartError(startTime);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
+    }
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? attendeeInput : meeting.guestEmails;
