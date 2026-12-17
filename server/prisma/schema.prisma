@@ -8,15 +8,16 @@ generator client {
 }
 
 model User {
-  id           String    @id @default(uuid())
-  email        String    @unique
-  passwordHash String?
-  displayName  String
-  avatarUrl    String?
-  googleId     String?   @unique
-  googleToken  String?   // Encrypted AES-256-GCM Google OAuth token payload
-  createdAt    DateTime  @default(now())
-  meetings     Meeting[]
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String?
+  displayName       String
+  avatarUrl         String?
+  googleId          String?   @unique
+  googleToken       String?   // Encrypted AES-256-GCM Google OAuth token payload
+  calendarFeedToken String    @unique @default(uuid())
+  createdAt         DateTime  @default(now())
+  meetings          Meeting[]
 }
 
 model Meeting {

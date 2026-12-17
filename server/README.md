@@ -35,6 +35,7 @@ Key variables required by the server:
 | `JWT_SECRET` | Secret key used to sign HTTP session cookie JSON Web Tokens (JWT). |
 | `ENCRYPTION_KEY` | 32-byte (64 character) hexadecimal encryption key used to encrypt Google OAuth tokens using AES-256-GCM. |
 | `ALLOWED_OAUTH_ORIGINS` | Comma-separated domains whitelisted for dynamic Google OAuth callback redirection. |
+| `LOUNGEMESH_PUBLIC_URL` | Optional canonical public origin (e.g. `https://loungemesh.example.com`) used when generating ICS calendar feed subscription URLs. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Client credentials used to coordinate scheduled call calendars. |
 
 ---
@@ -149,6 +150,14 @@ DATABASE_URL="postgresql://<db_user>:<db_password>@postgres:5432/loungemesh?sche
 | `POST` | `/api/meetings/state/:roomName/invite` | Invite attendee email(s) to a live or scheduled meeting (host/moderator only); persists `guestEmails` in PostgreSQL & Redis, updates Google Calendar or sends SMTP invitation emails, and bypasses lobby for invited accounts. |
 | `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/background` | Get, set, or clear room floorplan background URL (authorized for hosts and `moderate` capability; Express accepts up to `2mb` JSON payloads behind Nginx `5m` body size limit). |
 | `POST` | `/api/meetings/log/:roomName` | Record an audit log event in `SessionLog`. |
+
+### Calendar Feed
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/calendar/feed-url` | Return the authenticated user's tokenized ICS subscription URL (`{ feedUrl, token }`). |
+| `POST` | `/api/calendar/feed-token/rotate` | Rotate the authenticated user's `calendarFeedToken`, immediately invalidating previous subscription URLs. |
+| `GET` | `/api/calendar/feed/:userId.ics` | Serve the user's scheduled meetings as an `.ics` feed; requires a valid `?token=<calendarFeedToken>` query parameter (returns `401` if missing or invalid). |
 
 ---
 
