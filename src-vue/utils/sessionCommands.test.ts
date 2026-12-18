@@ -173,6 +173,11 @@ describe('handleSessionCommand', () => {
       open: true,
     };
     vi.mocked(playUiSound).mockClear();
+    for (const options of [null, [null], [{ label: ' ' }], [poll.options[0], { id: 'b', label: ' Yes ', votes: 0 }]]) {
+      handleSessionCommand('poll', { value: JSON.stringify({ ...poll, options }) });
+      expect(features.activePoll).toBeNull();
+      expect(playUiSound).not.toHaveBeenCalled();
+    }
     handleSessionCommand('poll', { value: JSON.stringify(poll) });
     expect(features.activePoll?.question).toBe('Q?');
     expect(features.hasUnreadPoll).toBe(true);
