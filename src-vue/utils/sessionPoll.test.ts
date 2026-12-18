@@ -93,6 +93,8 @@ describe('sessionPoll', () => {
     expect(canCreatePoll('Lunch?', ['Yes'])).toBe(false);
     expect(canCreatePoll('Lunch?', ['Yes', 'No'])).toBe(true);
     expect(canCreatePoll('Lunch?', [' Yes ', '', 'No'])).toBe(true);
+    expect(canCreatePoll('Lunch?', ['Yes', 'No', ' Yes '])).toBe(false);
+    expect(canCreatePoll('Lunch?', ['Yes', '', '', 'No'])).toBe(true);
   });
 
   it('returns false when chat send fails', () => {
