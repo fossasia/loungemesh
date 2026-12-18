@@ -58,10 +58,12 @@ export async function copyMeetingShareLink(url: string): Promise<boolean> {
   textarea.style.position = 'fixed';
   textarea.style.opacity = '0';
   document.body.appendChild(textarea);
-  textarea.select();
   let copied = false;
   try {
+    textarea.select();
     copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+  } catch {
+    return false;
   } finally {
     textarea.remove();
   }
