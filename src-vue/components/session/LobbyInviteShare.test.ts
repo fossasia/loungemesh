@@ -154,9 +154,9 @@ describe('LobbyInviteShare', () => {
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     await copyBtn.trigger('click');
     await shareBtn.trigger('click');
+    await shareBtn.trigger('click');
     finish();
     await flushPromises();
-    await shareBtn.trigger('click');
     expect(wrapper.get('[data-testid="lobby-copy-link-btn"]').text()).toContain('Copy link');
 
     // Native share button (shared + cancelled)
@@ -179,6 +179,52 @@ describe('LobbyInviteShare', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="lobby-share-card"]').exists()).toBe(false);
 
+    wrapper.unmount();
+  });
+
+  it('orders room copies and skips superseded links waiting for the clipboard', async () => {
+    let finish!: () => void;
+    const writeText = vi.fn().mockResolvedValue(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'first' } });
+    await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
+    const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
+    await copy.trigger('click');
+    await wrapper.setProps({ roomName: 'second' });
+    await copy.trigger('click');
+    await wrapper.setProps({ roomName: 'third' });
+    await copy.trigger('click');
+    const callsBeforeCompletion = writeText.mock.calls.length;
+    finish();
+    await flushPromises();
+    expect(callsBeforeCompletion).toBe(1);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('/session/third'));
+    expect(copy.text()).toContain('Copied!');
+    wrapper.unmount();
+  });
+
+  it('offers manual copying on timeout and skips the fallback after a late rejection', async () => {
+    vi.useFakeTimers();
+    let deny!: (reason: Error) => void;
+    const writeText = vi.fn(() => new Promise<void>((_, reject) => { deny = reject; }));
+    const execCommand = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'room' } });
+    await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
+    const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
+    await copy.trigger('click');
+    await vi.advanceTimersByTimeAsync(5000);
+    const timedOut = wrapper.find('[role="alert"]').exists();
+    deny(new Error('denied'));
+    await flushPromises();
+    expect(timedOut).toBe(true);
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(wrapper.get('[role="alert"]').text()).toContain('manually');
+    const input = wrapper.get('#session-share-link').element as HTMLInputElement;
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(input.value);
     wrapper.unmount();
   });
 

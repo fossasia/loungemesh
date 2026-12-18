@@ -55,7 +55,10 @@ describe('sessionInviteShare', () => {
 
     // Clipboard throws -> fallback to execCommand('copy')
     writeText.mockRejectedValueOnce(new Error('denied'));
-    const execCommand = vi.fn().mockReturnValue(true);
+    const execCommand = vi.fn(() => {
+      const field = document.querySelector('textarea')!;
+      return field.value.slice(field.selectionStart, field.selectionEnd) === 'https://meet.example.com/session/r2';
+    });
     Object.defineProperty(document, 'execCommand', {
       configurable: true,
       value: execCommand,
