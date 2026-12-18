@@ -51,7 +51,7 @@ export function pollOptionPercent(votes: number, totalVotes: number): number {
 
 export function canCreatePoll(question: string, optionDrafts: string[]): boolean {
   const options = optionDrafts.map((line) => line.trim()).filter(Boolean);
-  return !!question.trim() && options.length >= 2;
+  return !!question.trim() && options.length >= 2 && new Set(options).size === options.length;
 }
 
 /** Normalize vote counts from voter lists when present. */
