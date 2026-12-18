@@ -80,7 +80,7 @@ function stripProtocol(host) {
 }
 
 /** @returns {Map<string, string>} */
-function parseEnvLines(text) {
+function parseEnvLines(text, quotes) {
   const map = new Map();
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
@@ -89,10 +89,12 @@ function parseEnvLines(text) {
     if (eq === -1) continue;
     const key = trimmed.slice(0, eq).trim();
     let value = trimmed.slice(eq + 1).trim();
+    quotes?.delete(key);
     if (
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))
     ) {
+      quotes?.set(key, value[0]);
       value = value.slice(1, -1);
     }
     map.set(key, value);
@@ -387,7 +389,10 @@ if (args.mode === 'production') {
 }
 
 const templateMap = parseEnvLines(templateText);
-const existingMap = fs.existsSync(target) ? parseEnvLines(fs.readFileSync(target, 'utf8')) : new Map();
+const existingQuotes = new Map();
+const existingMap = fs.existsSync(target)
+  ? parseEnvLines(fs.readFileSync(target, 'utf8'), existingQuotes)
+  : new Map();
 
 const hadExisting = existingMap.size > 0;
 const { merged, summary } = mergeMaps(existingMap, templateMap, {
@@ -420,6 +425,12 @@ if (args.mode === 'development') {
   }
 }
 
+// Preserve whitespace, literal # characters and single-quote interpolation rules.
+for (const [key, quote] of existingQuotes) {
+  if (merged.get(key) === existingMap.get(key)) {
+    merged.set(key, quote + merged.get(key) + quote);
+  }
+}
 writeEnv(serializeEnv(merged, templateText));
 ensureJitsiDirs();
 
