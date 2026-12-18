@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import type { WhiteboardCommand } from '@/utils/whiteboardSync';
 import { applyParticipantHandRaised, parseHandRaised } from '@/utils/sessionHandRaise';
-import { hasDistinctPollLabels, isPollVoteUpdate, pollActivityChanged } from '@/utils/sessionPoll';
+import { hasDistinctPollLabels, isPollVoteUpdate, mergePolls, pollActivityChanged } from '@/utils/sessionPoll';
 import { playUiSound } from '@/utils/uiSounds';
 import {
   applyStageDemote,
@@ -284,7 +284,14 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       }
       const prev = features.activePoll;
       if (!Array.isArray(data.options)) break;
-      if (!isPollVoteUpdate(prev, data) && !hasDistinctPollLabels(data.options.map((o) => o?.label))) break;
+      if (!isPollVoteUpdate(prev, data)) {
+        if (!hasDistinctPollLabels(data.options.map((o) => o?.label))) break;
+        // A voted poll retains old option IDs that the incoming definition omits.
+        if (prev?.id === data.id) {
+          const merged = mergePolls(data, prev);
+          if (!hasDistinctPollLabels(merged.options.map((o) => o.label))) break;
+        }
+      }
       const panelClosed = features.panel !== 'poll';
       features.applyPoll(data);
       if (pollActivityChanged(prev, features.activePoll)) {
