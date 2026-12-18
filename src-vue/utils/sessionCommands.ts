@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import type { WhiteboardCommand } from '@/utils/whiteboardSync';
 import { applyParticipantHandRaised, parseHandRaised } from '@/utils/sessionHandRaise';
-import { hasDistinctPollLabels, pollActivityChanged } from '@/utils/sessionPoll';
+import { hasDistinctPollLabels, isPollVoteUpdate, pollActivityChanged } from '@/utils/sessionPoll';
 import { playUiSound } from '@/utils/uiSounds';
 import {
   applyStageDemote,
@@ -282,8 +282,9 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
           break;
         }
       }
-      if (!Array.isArray(data.options) || !hasDistinctPollLabels(data.options.map((o) => o?.label))) break;
       const prev = features.activePoll;
+      if (!Array.isArray(data.options)) break;
+      if (!isPollVoteUpdate(prev, data) && !hasDistinctPollLabels(data.options.map((o) => o?.label))) break;
       const panelClosed = features.panel !== 'poll';
       features.applyPoll(data);
       if (pollActivityChanged(prev, features.activePoll)) {

@@ -64,6 +64,18 @@ export function hasDistinctPollLabels(labels: string[]): boolean {
   return true;
 }
 
+/** Restored polls may predate label validation. Only vote data may change. */
+export function isPollVoteUpdate(current: ActivePoll | null, incoming: ActivePoll): boolean {
+  return !!current?.open &&
+    incoming.open === current.open &&
+    incoming.id === current.id &&
+    incoming.question === current.question &&
+    incoming.options.length === current.options.length &&
+    incoming.options.every((option, index) =>
+      option?.id === current.options[index].id && option.label === current.options[index].label,
+    );
+}
+
 export function canCreatePoll(question: string, optionDrafts: string[]): boolean {
   const options = optionDrafts.filter((line) => line.trim());
   return !!question.trim() && options.length >= 2 && hasDistinctPollLabels(options);
