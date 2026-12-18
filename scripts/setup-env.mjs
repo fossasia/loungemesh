@@ -94,7 +94,7 @@ function parseEnvLines(text, quotes) {
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))
     ) {
-      quotes?.set(key, value[0]);
+      quotes?.set(key, value);
       value = value.slice(1, -1);
     }
     map.set(key, value);
@@ -103,7 +103,13 @@ function parseEnvLines(text, quotes) {
 }
 
 /** @param {Map<string, string>} map */
-function serializeEnv(map, templateText) {
+function serializeEnv(map, templateText, quotes) {
+  // Reuse the original spelling only for unchanged values, never replacements.
+  function formatValue(key) {
+    const value = map.get(key);
+    const original = quotes.get(key);
+    return original && original.slice(1, -1) === value ? original : value;
+  }
   const lines = [];
   const written = new Set();
 
@@ -120,16 +126,16 @@ function serializeEnv(map, templateText) {
     }
     const key = trimmed.slice(0, eq).trim();
     if (map.has(key)) {
-      lines.push(`${key}=${map.get(key)}`);
+      lines.push(`${key}=${formatValue(key)}`);
       written.add(key);
     } else {
       lines.push(line);
     }
   }
 
-  for (const [key, value] of map) {
+  for (const key of map.keys()) {
     if (!written.has(key)) {
-      lines.push(`${key}=${value}`);
+      lines.push(`${key}=${formatValue(key)}`);
     }
   }
 
@@ -303,7 +309,8 @@ if (args.rotateOnly) {
     console.error('No .env found. Run: npm run setup');
     process.exit(1);
   }
-  const map = parseEnvLines(fs.readFileSync(target, 'utf8'));
+  const quotes = new Map();
+  const map = parseEnvLines(fs.readFileSync(target, 'utf8'), quotes);
   let rotated = 0;
   for (const key of PASSWORD_KEYS) {
     if (isPlaceholder(map.get(key))) {
@@ -327,7 +334,7 @@ if (args.rotateOnly) {
     ? path.join(root, 'env.production.example')
     : path.join(root, 'env.development.example');
   const template = fs.readFileSync(templatePath, 'utf8');
-  writeEnv(serializeEnv(map, template));
+  writeEnv(serializeEnv(map, template, quotes));
   if (rotated === 0) {
     console.log('Jitsi passwords already set — not rotated');
     console.log('  Use --force-passwords only if you intend to reset Prosody secrets');
@@ -425,13 +432,7 @@ if (args.mode === 'development') {
   }
 }
 
-// Preserve whitespace, literal # characters and single-quote interpolation rules.
-for (const [key, quote] of existingQuotes) {
-  if (merged.get(key) === existingMap.get(key)) {
-    merged.set(key, quote + merged.get(key) + quote);
-  }
-}
-writeEnv(serializeEnv(merged, templateText));
+writeEnv(serializeEnv(merged, templateText, existingQuotes));
 ensureJitsiDirs();
 
 printSummary(hadExisting ? 'Updated' : 'Created', args.mode, summary);
