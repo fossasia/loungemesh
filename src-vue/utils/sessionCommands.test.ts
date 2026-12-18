@@ -49,6 +49,37 @@ describe('handleSessionCommand', () => {
     expect(features.activePoll?.options[0].votes).toBe(0);
   });
 
+  it('checks replacement labels against options retained by the vote merge', () => {
+    const features = useSessionFeaturesStore();
+    features.enabledFeatures.poll = true;
+    const poll = {
+      id: 'p1',
+      question: 'Lunch?',
+      open: true,
+      options: [
+        { id: 'a', label: 'Yes', votes: 1, voters: ['peer'] },
+        { id: 'b', label: 'No', votes: 0, voters: [] },
+      ],
+    };
+    const replacement = {
+      ...poll,
+      options: [
+        { id: 'x', label: 'Yes', votes: 0 },
+        { id: 'y', label: 'No', votes: 0 },
+      ],
+    };
+    features.activePoll = poll;
+    const payload = { value: JSON.stringify(replacement) };
+    handleSessionCommand('poll', payload);
+    expect(features.activePoll).toEqual(poll);
+    expect(features.hasUnreadPoll).toBe(false);
+
+    // Without voters the old options are replaced, so the labels stay distinct.
+    features.activePoll = { ...poll, options: poll.options.map((o) => ({ ...o, votes: 0, voters: [] })) };
+    handleSessionCommand('poll', payload);
+    expect(features.activePoll?.options.map((o) => o.id)).toEqual(['x', 'y']);
+  });
+
   it('updates position and session features', () => {
     const conference = useConferenceStore();
     const features = useSessionFeaturesStore();
