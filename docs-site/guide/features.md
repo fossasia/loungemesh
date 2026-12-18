@@ -100,7 +100,7 @@ This guide documents the comprehensive user flows and feature architectures impl
 5. Notes can be downloaded as `.md` files at any time.
 
 ### Live Polling & Voting
-1. Hosts and moderators enter a question and at least two options. Give each option a different label. The form ignores blank rows and spaces at the start and end of each label.
+1. Hosts and moderators enter a question and at least two options. Give each option a different label. The form ignores blank rows, trims each label and collapses repeated spaces.
 2. A notification alerts all participants, opening the poll panel.
 3. Participants cast anonymous votes.
 4. Real-time tally updates live. The host or a moderator starts and ends the poll. Attendees vote when polls are enabled for them. A control that role cannot use is left off the screen.
