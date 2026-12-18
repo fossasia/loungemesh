@@ -19,6 +19,36 @@ describe('handleSessionCommand', () => {
     vi.clearAllMocks();
   });
 
+  it('accepts votes on a restored duplicate-label poll only when its definition is unchanged', () => {
+    const features = useSessionFeaturesStore();
+    features.enabledFeatures.poll = true;
+    const legacy = {
+      id: 'legacy',
+      question: 'Lunch?',
+      open: true,
+      options: ['a', 'b'].map((id) => ({ id, label: 'Yes', votes: 0 })),
+    };
+    features.activePoll = legacy;
+    const vote = { ...legacy.options[1], votes: 1, voters: ['peer'] };
+    const update = { ...legacy, options: [legacy.options[0], vote] };
+    const apply = vi.spyOn(features, 'applyPoll');
+    for (const changed of [
+      { ...update, id: 'new' },
+      { ...update, question: 'Dinner?' },
+      { ...update, open: false },
+      { ...update, options: [...update.options, { ...vote, id: 'c' }] },
+      { ...update, options: [legacy.options[0], { ...vote, id: 'c' }] },
+      { ...update, options: [legacy.options[0], { ...vote, label: ' Yes ' }] },
+      { ...update, options: [null, vote] },
+    ]) {
+      handleSessionCommand('poll', { value: JSON.stringify(changed) });
+    }
+    expect(apply).not.toHaveBeenCalled();
+    handleSessionCommand('poll', { value: JSON.stringify(update) }, 'peer');
+    expect(features.activePoll?.options[1]).toMatchObject(vote);
+    expect(features.activePoll?.options[0].votes).toBe(0);
+  });
+
   it('updates position and session features', () => {
     const conference = useConferenceStore();
     const features = useSessionFeaturesStore();
