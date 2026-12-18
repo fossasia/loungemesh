@@ -20,8 +20,9 @@ describe('useSessionPollControls', () => {
     const { pollQuestion, pollOptionDrafts, createPoll, vote, closePoll } = useSessionPollControls();
 
     pollQuestion.value = 'Lunch?';
-    pollOptionDrafts.value = ['Yes', 'No'];
+    pollOptionDrafts.value = [' Yes  please ', 'No'];
     createPoll();
+    expect(features.activePoll?.options[0].label).toBe('Yes please');
     expect(features.activePoll?.question).toBe('Lunch?');
     expect(cmdSpy).toHaveBeenCalledWith('poll', expect.any(String));
 
@@ -155,8 +156,9 @@ describe('useSessionPollControls', () => {
 
     // Valid request
     pollQuestion.value = 'What game to play?';
-    pollOptionDrafts.value = ['Trivia', 'Pictionary'];
+    pollOptionDrafts.value = [' Team  Trivia ', 'Pictionary'];
     requestPoll();
+    expect(features.pendingPollRequests[0].options[0]).toBe('Team Trivia');
     expect(features.pendingPollRequests).toHaveLength(1);
     expect(features.myPendingPollRequestId).toBeDefined();
     expect(cmdSpy).toHaveBeenCalledWith('poll_req', expect.stringContaining('"action":"create"'));
@@ -203,6 +205,14 @@ describe('useSessionPollControls', () => {
 
     // Moderator can approve
     features.isVerifiedModerator = true;
+    cmdSpy.mockClear();
+    approvePollRequest({ ...req, options: null as never });
+    approvePollRequest({ ...req, options: [null as never] });
+    approvePollRequest({ ...req, question: null as never });
+    approvePollRequest({ ...req, options: ['Coffee', ' Coffee '] });
+    expect(features.activePoll).toBeNull();
+    expect(features.pendingPollRequests).toHaveLength(1);
+    expect(cmdSpy).not.toHaveBeenCalled();
     approvePollRequest(req);
     expect(features.activePoll?.question).toBe('Coffee or Tea?');
     expect(features.pendingPollRequests).toHaveLength(0);

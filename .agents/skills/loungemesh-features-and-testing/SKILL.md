@@ -37,7 +37,7 @@ When developing or modifying features, verify that the following user flows func
 5. **In-Room Collaborative Tools**:
    - Collaborative Whiteboard: Freehand pen, lines, rectangles, circles, eraser, palette, stroke sync, clear/reset.
    - Shared Notes: Real-time debounced markdown editing. A host template is written into the Y.Doc and broadcast immediately. Attendees publish notes without a moderation queue. Markdown export.
-   - Live Polling: Create poll, anonymous voting, real-time vote tally, reveal/close.
+   - Live Polling: Create poll, anonymous voting, real-time vote tally, reveal/close. Verify that duplicate trimmed labels block creation and blank rows are ignored.
 6. **Moderation & Room Administration**:
    - Top-left header pill (`AppHeader.vue`): Shows `Connecting…` / `In lobby` while joining, and badges only `Host` / `Moderator` once in the room (never `Attendee`).
    - Host room settings modal: Left-aligned grouped cards with accessible switches for feature toggles (chat, notes, whiteboard, poll, stage), lobby policy, and default feature chips.

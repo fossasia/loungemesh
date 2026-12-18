@@ -49,9 +49,36 @@ export function pollOptionPercent(votes: number, totalVotes: number): number {
   return Math.round((votes / totalVotes) * 100);
 }
 
+export function normalizePollLabel(label: string): string {
+  return label.trim().replace(/\s+/g, ' ');
+}
+
+export function hasDistinctPollLabels(labels: string[]): boolean {
+  const seen = new Set<string>();
+  for (const label of labels) {
+    if (typeof label !== 'string') return false;
+    const normalized = normalizePollLabel(label);
+    if (!normalized || seen.has(normalized)) return false;
+    seen.add(normalized);
+  }
+  return true;
+}
+
+/** Restored polls may predate label validation. Only vote data may change. */
+export function isPollVoteUpdate(current: ActivePoll | null, incoming: ActivePoll): boolean {
+  return !!current?.open &&
+    incoming.open === current.open &&
+    incoming.id === current.id &&
+    incoming.question === current.question &&
+    incoming.options.length === current.options.length &&
+    incoming.options.every((option, index) =>
+      option?.id === current.options[index].id && option.label === current.options[index].label,
+    );
+}
+
 export function canCreatePoll(question: string, optionDrafts: string[]): boolean {
-  const options = optionDrafts.map((line) => line.trim()).filter(Boolean);
-  return !!question.trim() && options.length >= 2;
+  const options = optionDrafts.filter((line) => line.trim());
+  return !!question.trim() && options.length >= 2 && hasDistinctPollLabels(options);
 }
 
 /** Normalize vote counts from voter lists when present. */

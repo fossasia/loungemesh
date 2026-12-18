@@ -19,6 +19,67 @@ describe('handleSessionCommand', () => {
     vi.clearAllMocks();
   });
 
+  it('accepts votes on a restored duplicate-label poll only when its definition is unchanged', () => {
+    const features = useSessionFeaturesStore();
+    features.enabledFeatures.poll = true;
+    const legacy = {
+      id: 'legacy',
+      question: 'Lunch?',
+      open: true,
+      options: ['a', 'b'].map((id) => ({ id, label: 'Yes', votes: 0 })),
+    };
+    features.activePoll = legacy;
+    const vote = { ...legacy.options[1], votes: 1, voters: ['peer'] };
+    const update = { ...legacy, options: [legacy.options[0], vote] };
+    const apply = vi.spyOn(features, 'applyPoll');
+    for (const changed of [
+      { ...update, id: 'new' },
+      { ...update, question: 'Dinner?' },
+      { ...update, open: false },
+      { ...update, options: [...update.options, { ...vote, id: 'c' }] },
+      { ...update, options: [legacy.options[0], { ...vote, id: 'c' }] },
+      { ...update, options: [legacy.options[0], { ...vote, label: ' Yes ' }] },
+      { ...update, options: [null, vote] },
+    ]) {
+      handleSessionCommand('poll', { value: JSON.stringify(changed) });
+    }
+    expect(apply).not.toHaveBeenCalled();
+    handleSessionCommand('poll', { value: JSON.stringify(update) }, 'peer');
+    expect(features.activePoll?.options[1]).toMatchObject(vote);
+    expect(features.activePoll?.options[0].votes).toBe(0);
+  });
+
+  it('checks replacement labels against options retained by the vote merge', () => {
+    const features = useSessionFeaturesStore();
+    features.enabledFeatures.poll = true;
+    const poll = {
+      id: 'p1',
+      question: 'Lunch?',
+      open: true,
+      options: [
+        { id: 'a', label: 'Yes', votes: 1, voters: ['peer'] },
+        { id: 'b', label: 'No', votes: 0, voters: [] },
+      ],
+    };
+    const replacement = {
+      ...poll,
+      options: [
+        { id: 'x', label: 'Yes', votes: 0 },
+        { id: 'y', label: 'No', votes: 0 },
+      ],
+    };
+    features.activePoll = poll;
+    const payload = { value: JSON.stringify(replacement) };
+    handleSessionCommand('poll', payload);
+    expect(features.activePoll).toEqual(poll);
+    expect(features.hasUnreadPoll).toBe(false);
+
+    // Without voters the old options are replaced, so the labels stay distinct.
+    features.activePoll = { ...poll, options: poll.options.map((o) => ({ ...o, votes: 0, voters: [] })) };
+    handleSessionCommand('poll', payload);
+    expect(features.activePoll?.options.map((o) => o.id)).toEqual(['x', 'y']);
+  });
+
   it('updates position and session features', () => {
     const conference = useConferenceStore();
     const features = useSessionFeaturesStore();
@@ -173,6 +234,11 @@ describe('handleSessionCommand', () => {
       open: true,
     };
     vi.mocked(playUiSound).mockClear();
+    for (const options of [null, [null], [{ label: ' ' }], [poll.options[0], { id: 'b', label: ' Yes ', votes: 0 }]]) {
+      handleSessionCommand('poll', { value: JSON.stringify({ ...poll, options }) });
+      expect(features.activePoll).toBeNull();
+      expect(playUiSound).not.toHaveBeenCalled();
+    }
     handleSessionCommand('poll', { value: JSON.stringify(poll) });
     expect(features.activePoll?.question).toBe('Q?');
     expect(features.hasUnreadPoll).toBe(true);
