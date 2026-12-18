@@ -125,7 +125,10 @@ describe('LobbyInviteShare', () => {
     await flushPromises();
     expect(copyBtn.text()).toContain('Copy link');
 
-    // Copy failing branch
+    // A failed retry must clear the previous success before its timer expires.
+    await copyBtn.trigger('click');
+    await flushPromises();
+    expect(copyBtn.text()).toContain('Copied!');
     writeText.mockRejectedValueOnce(new Error('denied'));
     Object.defineProperty(document, 'execCommand', {
       configurable: true,
@@ -134,6 +137,27 @@ describe('LobbyInviteShare', () => {
     await copyBtn.trigger('click');
     await flushPromises();
     expect(copyBtn.text()).toContain('Copy link');
+    expect(wrapper.get('[role="alert"]').text()).toContain('manually');
+    const input = shareInput.element as HTMLInputElement;
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+
+    vi.advanceTimersByTime(1000);
+    await copyBtn.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    await flushPromises();
+    expect(copyBtn.text()).toContain('Copied!');
+
+    let finish!: () => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await copyBtn.trigger('click');
+    await shareBtn.trigger('click');
+    finish();
+    await flushPromises();
+    await shareBtn.trigger('click');
+    expect(wrapper.get('[data-testid="lobby-copy-link-btn"]').text()).toContain('Copy link');
 
     // Native share button (shared + cancelled)
     const nativeBtn = wrapper.find('[data-testid="lobby-native-share-btn"]');

@@ -63,6 +63,12 @@ describe('sessionInviteShare', () => {
     await expect(copyMeetingShareLink('https://meet.example.com/session/r2')).resolves.toBe(true);
     expect(execCommand).toHaveBeenCalledWith('copy');
 
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    execCommand.mockImplementationOnce(() => { throw new Error('blocked'); });
+    const count = document.querySelectorAll('textarea').length;
+    await expect(copyMeetingShareLink('https://meet.example.com/session/r2')).resolves.toBe(false);
+    expect(document.querySelectorAll('textarea')).toHaveLength(count);
+
     // No clipboard and no execCommand -> returns false and cleans up textarea
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
