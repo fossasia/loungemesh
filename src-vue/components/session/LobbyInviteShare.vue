@@ -99,19 +99,29 @@ function resetCopyFeedback() {
 watch([activePane, shareMeetingUrl], resetCopyFeedback);
 onBeforeUnmount(resetCopyFeedback);
 
+function showManualCopy() {
+  copyFailed.value = true;
+  shareInput.value?.select();
+}
+
 async function onCopyShareLink() {
   resetCopyFeedback();
   const attempt = copyAttempt;
-  const copied = await copyMeetingShareLink(shareMeetingUrl.value);
-  if (attempt !== copyAttempt) return;
+  const isCurrent = () => attempt === copyAttempt;
+  copyTimer = window.setTimeout(() => {
+    copyAttempt++;
+    showManualCopy();
+  }, 5000);
+  const copied = await copyMeetingShareLink(shareMeetingUrl.value, isCurrent);
+  if (!isCurrent()) return;
+  window.clearTimeout(copyTimer);
   if (copied) {
     shareLinkCopied.value = true;
     copyTimer = window.setTimeout(() => {
       shareLinkCopied.value = false;
     }, 2000);
   } else {
-    copyFailed.value = true;
-    shareInput.value?.select();
+    showManualCopy();
   }
 }
 
@@ -200,7 +210,8 @@ async function onNativeShareLink() {
         <input
           id="session-share-link"
           ref="shareInput"
-          type="url"
+          type="text"
+          inputmode="url"
           name="shareUrl"
           readonly
           :value="shareMeetingUrl"

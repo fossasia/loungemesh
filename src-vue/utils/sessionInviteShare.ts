@@ -42,13 +42,27 @@ export function buildSessionShareUrl(roomName: string, origin = window.location.
     : `${cleanOrigin}/session`;
 }
 
-export async function copyMeetingShareLink(url: string): Promise<boolean> {
+// Keep native writes ordered even across room changes and component remounts.
+// A UI timeout cannot cancel a write already submitted to the browser.
+let clipboardQueue = Promise.resolve(false);
+
+export function copyMeetingShareLink(
+  url: string,
+  isCurrent: () => boolean = () => true,
+): Promise<boolean> {
+  const run = () => isCurrent() && writeMeetingLink(url, isCurrent);
+  clipboardQueue = clipboardQueue.then(run, run);
+  return clipboardQueue;
+}
+
+async function writeMeetingLink(url: string, isCurrent: () => boolean): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(url);
       return true;
     } catch {
-      // Fall back to execCommand copy below.
+      // A stale fallback would disturb the current manual selection.
+      if (!isCurrent()) return false;
     }
   }
 
