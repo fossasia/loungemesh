@@ -157,7 +157,7 @@ function goSessionGuest(payload: { displayName: string; sessionName: string }) {
   localStorage.setItem('loungemesh_guest_name', payload.displayName);
   conference.setDisplayName(name);
   conference.setConferenceName(payload.sessionName);
-  router.push(`/session/${payload.sessionName}`);
+  router.push(`/session/${encodeURIComponent(payload.sessionName)}`);
 }
 
 // Handler for logged-in join
@@ -166,7 +166,7 @@ function goSessionAuth(room: string) {
   const name = formatSphereName(auth.user?.displayName || 'User');
   conference.setDisplayName(name);
   conference.setConferenceName(room.trim());
-  router.push(`/session/${room.trim()}`);
+  router.push(`/session/${encodeURIComponent(room.trim())}`);
 }
 
 // Create an instant meeting
