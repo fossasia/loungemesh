@@ -8,6 +8,8 @@ Spatial video lounge for informal online and hybrid events — move freely in a 
 
 ## Features
 
+- **Sphere names**: When typing with an input method editor (IME), choose a candidate first, then press Enter to save your name.
+
 - **Spatial Video & Audio**: Move freely as an avatar in a 2D room with real-time audio attenuation computed off-thread via Web Audio API and Web Workers. Zoom with the bottom-left **+** / **−** controls, the mouse wheel, or a pinch. The hearing sphere control sets your range as a percentage of the default (`100%`) and sizes your avatar within a fixed band. A floorplan keeps one shape and the same standing positions on every device, and covers the view instead of leaving empty room beside it.
 - **Collaborative Whiteboard**: Infinite canvas with pen, eraser, shapes, color palettes, pan/zoom navigation, and live multi-user synchronization.
 - **Shared Session Notes**: Live collaborative markdown notes. A host template is written into the shared document and reaches everyone already in the room.
