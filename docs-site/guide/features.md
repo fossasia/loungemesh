@@ -53,6 +53,10 @@ This guide documents the comprehensive user flows and feature architectures impl
 
 ## 3. Spatial Navigation & Proximity Audio Flow
 
+### Edit your sphere name
+
+Select the pencil beside your name. If you use an input method editor (IME), you can confirm a candidate with Enter or dismiss the candidate list with Escape while composing. The name field stays open. Once composition ends, press Enter to share the finished name with the room.
+
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
 - **Canvas Panning & Zooming**: Click and drag the canvas background to pan. Use the mouse wheel or two-finger pinch on the canvas to zoom, or the bottom-left **+** / **−** buttons for click zoom steps. Without a floorplan the scale runs from `0.08×` to `3.6×`. With a floorplan the minimum is the scale that covers the window (and keeps the avatar at least `64px`). The maximum is the larger of that minimum and the scale that keeps the avatar within `28%` of the shorter screen side; only the `28%` term is capped at `3.6×`, but the effective maximum is never below the cover minimum, so both limits can be above `3.6×` on a very large screen. Zoom min/max follow the current hearing-sphere disc size. The floorplan world is scaled so a typical booth lane fits about five default discs. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. The view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
