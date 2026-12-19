@@ -53,15 +53,17 @@ export function copyMeetingShareLink(
   isCurrent: () => boolean = () => true,
 ): Promise<boolean> {
   // Don't queue more work behind an expired browser permission prompt.
-  if (performance.now() >= nativeWriteDeadline) return Promise.resolve(false);
-  const run = () => isCurrent() && writeMeetingLink(url, isCurrent);
+  const startedAt = performance.now();
+  if (startedAt >= nativeWriteDeadline) return Promise.resolve(false);
+  const deadline = startedAt + COPY_TIMEOUT_MS;
+  const run = () => isCurrent() && writeMeetingLink(url, isCurrent, deadline);
   clipboardQueue = clipboardQueue.then(run, run);
   return clipboardQueue;
 }
 
-async function writeMeetingLink(url: string, isCurrent: () => boolean): Promise<boolean> {
+async function writeMeetingLink(url: string, isCurrent: () => boolean, deadline: number): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
-    nativeWriteDeadline = performance.now() + COPY_TIMEOUT_MS;
+    nativeWriteDeadline = deadline;
     try {
       await navigator.clipboard.writeText(url);
       return true;

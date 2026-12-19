@@ -110,11 +110,12 @@ async function onCopyShareLink() {
   resetCopyFeedback();
   const attempt = copyAttempt;
   const isCurrent = () => attempt === copyAttempt;
+  const pendingCopy = copyMeetingShareLink(shareMeetingUrl.value, isCurrent);
   copyTimer = window.setTimeout(() => {
     copyAttempt++;
     showManualCopy();
   }, COPY_TIMEOUT_MS);
-  const copied = await copyMeetingShareLink(shareMeetingUrl.value, isCurrent);
+  const copied = await pendingCopy;
   if (!isCurrent()) return;
   window.clearTimeout(copyTimer);
   if (copied) {
