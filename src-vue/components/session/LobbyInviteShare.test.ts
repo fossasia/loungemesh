@@ -205,10 +205,12 @@ describe('LobbyInviteShare', () => {
     wrapper.unmount();
   });
 
-  it('offers manual copying on timeout and skips the fallback after a late rejection', async () => {
+  it('counts queue time toward the copy timeout and skips fallback after a late rejection', async () => {
     vi.useFakeTimers();
+    let finishFirst!: () => void;
     let deny!: (reason: Error) => void;
     const writeText = vi.fn().mockResolvedValue(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }))
       .mockImplementationOnce(() => new Promise<void>((_, reject) => { deny = reject; }));
     const execCommand = vi.fn();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -217,7 +219,16 @@ describe('LobbyInviteShare', () => {
     await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
     const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
     await copy.trigger('click');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await copy.trigger('click');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    finishFirst();
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     const timedOut = wrapper.find('[role="alert"]').exists();
     await wrapper.setProps({ roomName: 'next-room' });
     await copy.trigger('click');
@@ -227,7 +238,7 @@ describe('LobbyInviteShare', () => {
     await flushPromises();
     expect(timedOut).toBe(true);
     expect(immediateRetryHint).toBe(true);
-    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledTimes(2);
     expect(execCommand).not.toHaveBeenCalled();
     expect(wrapper.get('[role="alert"]').text()).toContain('manually');
     const input = wrapper.get('#session-share-link').element as HTMLInputElement;
@@ -235,7 +246,7 @@ describe('LobbyInviteShare', () => {
     expect(input.value).toContain('/session/next-room');
     await copy.trigger('click');
     await flushPromises();
-    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenCalledTimes(3);
     expect(copy.text()).toContain('Copied!');
     wrapper.unmount();
   });
