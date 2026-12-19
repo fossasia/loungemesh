@@ -9,6 +9,40 @@ import LocalNameContainer from './LocalNameContainer.vue';
 describe('LocalNameContainer', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
+  it.each([
+    { key: 'Enter', isComposing: true },
+    { key: 'Escape', isComposing: true },
+    { key: 'NumpadEnter', isComposing: true },
+    { key: 'Enter', isComposing: false },
+  ])('leaves $key to the IME (isComposing=$isComposing)', async ({ key, isComposing }) => {
+    const conference = useConferenceStore();
+    conference.setDisplayName('Alice');
+    conference.isJoined = true;
+    useLocalStore().setMyID('me');
+    conference.addUser('me', { _displayName: 'Alice' });
+    const send = vi.spyOn(getMediaEngineInstance(), 'sendCommand').mockClear();
+    const { wrapper } = await mountWithApp(LocalNameContainer);
+    await wrapper.get('.editBtn').trigger('click');
+    const input = wrapper.get('input');
+    await input.trigger('compositionstart');
+    await input.setValue('せ');
+    const event = new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true });
+    if (!isComposing) Object.defineProperty(event, 'keyCode', { value: 229 });
+    input.element.dispatchEvent(event);
+    await wrapper.vm.$nextTick();
+    expect(event.defaultPrevented).toBe(false);
+    expect(wrapper.find('input').exists()).toBe(true);
+    expect(conference.displayName).toBe('Alice');
+    expect(send).not.toHaveBeenCalledWith('name', expect.any(String));
+
+    await input.setValue('星');
+    await input.trigger('compositionend');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(conference.displayName).toBe('星');
+    expect(send).toHaveBeenCalledWith('name', JSON.stringify({ id: 'me', name: '星' }));
+    wrapper.unmount();
+  });
+
   it('edits display name on enter', async () => {
     const conference = useConferenceStore();
     conference.setDisplayName('Alice');
