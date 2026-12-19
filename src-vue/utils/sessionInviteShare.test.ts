@@ -55,13 +55,22 @@ describe('sessionInviteShare', () => {
 
     // Clipboard throws -> fallback to execCommand('copy')
     writeText.mockRejectedValueOnce(new Error('denied'));
-    const execCommand = vi.fn().mockReturnValue(true);
+    const execCommand = vi.fn(() => {
+      const field = document.querySelector('textarea')!;
+      return field.value.slice(field.selectionStart, field.selectionEnd) === 'https://meet.example.com/session/r2';
+    });
     Object.defineProperty(document, 'execCommand', {
       configurable: true,
       value: execCommand,
     });
     await expect(copyMeetingShareLink('https://meet.example.com/session/r2')).resolves.toBe(true);
     expect(execCommand).toHaveBeenCalledWith('copy');
+
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    execCommand.mockImplementationOnce(() => { throw new Error('blocked'); });
+    const count = document.querySelectorAll('textarea').length;
+    await expect(copyMeetingShareLink('https://meet.example.com/session/r2')).resolves.toBe(false);
+    expect(document.querySelectorAll('textarea')).toHaveLength(count);
 
     // No clipboard and no execCommand -> returns false and cleans up textarea
     Object.defineProperty(navigator, 'clipboard', {
