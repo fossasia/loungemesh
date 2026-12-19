@@ -51,6 +51,21 @@ describe('HomePage', () => {
     wrapper.unmount();
   });
 
+  it('encodes the session name so # and ? stay part of the room', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('team#design?v2');
+    await wrapper.find('form').trigger('submit');
+    expect(push).toHaveBeenCalledWith('/session/team%23design%3Fv2');
+    wrapper.unmount();
+  });
+
   it('preloads the chat-only full emoji index after 2000 ms', async () => {
     const { wrapper } = await mountWithApp(HomePage, { route: '/' });
     expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
