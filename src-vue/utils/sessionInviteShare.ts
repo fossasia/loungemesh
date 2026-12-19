@@ -45,11 +45,15 @@ export function buildSessionShareUrl(roomName: string, origin = window.location.
 // Keep native writes ordered even across room changes and component remounts.
 // A UI timeout cannot cancel a write already submitted to the browser.
 let clipboardQueue = Promise.resolve(false);
+export const COPY_TIMEOUT_MS = 5000;
+let nativeWriteDeadline = Infinity;
 
 export function copyMeetingShareLink(
   url: string,
   isCurrent: () => boolean = () => true,
 ): Promise<boolean> {
+  // Don't queue more work behind an expired browser permission prompt.
+  if (performance.now() >= nativeWriteDeadline) return Promise.resolve(false);
   const run = () => isCurrent() && writeMeetingLink(url, isCurrent);
   clipboardQueue = clipboardQueue.then(run, run);
   return clipboardQueue;
@@ -57,12 +61,15 @@ export function copyMeetingShareLink(
 
 async function writeMeetingLink(url: string, isCurrent: () => boolean): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
+    nativeWriteDeadline = performance.now() + COPY_TIMEOUT_MS;
     try {
       await navigator.clipboard.writeText(url);
       return true;
     } catch {
       // A stale fallback would disturb the current manual selection.
       if (!isCurrent()) return false;
+    } finally {
+      nativeWriteDeadline = Infinity;
     }
   }
 

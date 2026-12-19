@@ -6,6 +6,7 @@ import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import {
   buildSessionShareUrl,
   canNativeShareLink,
+  COPY_TIMEOUT_MS,
   copyMeetingShareLink,
   inviteAttendeesToSession,
   nativeShareMeetingLink,
@@ -101,6 +102,7 @@ onBeforeUnmount(resetCopyFeedback);
 
 function showManualCopy() {
   copyFailed.value = true;
+  shareInput.value?.focus();
   shareInput.value?.select();
 }
 
@@ -111,7 +113,7 @@ async function onCopyShareLink() {
   copyTimer = window.setTimeout(() => {
     copyAttempt++;
     showManualCopy();
-  }, 5000);
+  }, COPY_TIMEOUT_MS);
   const copied = await copyMeetingShareLink(shareMeetingUrl.value, isCurrent);
   if (!isCurrent()) return;
   window.clearTimeout(copyTimer);
