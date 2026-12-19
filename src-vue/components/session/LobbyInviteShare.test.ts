@@ -208,7 +208,8 @@ describe('LobbyInviteShare', () => {
   it('offers manual copying on timeout and skips the fallback after a late rejection', async () => {
     vi.useFakeTimers();
     let deny!: (reason: Error) => void;
-    const writeText = vi.fn(() => new Promise<void>((_, reject) => { deny = reject; }));
+    const writeText = vi.fn().mockResolvedValue(undefined)
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => { deny = reject; }));
     const execCommand = vi.fn();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
@@ -218,13 +219,24 @@ describe('LobbyInviteShare', () => {
     await copy.trigger('click');
     await vi.advanceTimersByTimeAsync(5000);
     const timedOut = wrapper.find('[role="alert"]').exists();
+    await wrapper.setProps({ roomName: 'next-room' });
+    await copy.trigger('click');
+    await flushPromises();
+    const immediateRetryHint = wrapper.find('[role="alert"]').exists();
     deny(new Error('denied'));
     await flushPromises();
     expect(timedOut).toBe(true);
+    expect(immediateRetryHint).toBe(true);
+    expect(writeText).toHaveBeenCalledTimes(1);
     expect(execCommand).not.toHaveBeenCalled();
     expect(wrapper.get('[role="alert"]').text()).toContain('manually');
     const input = wrapper.get('#session-share-link').element as HTMLInputElement;
     expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(input.value);
+    expect(input.value).toContain('/session/next-room');
+    await copy.trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(copy.text()).toContain('Copied!');
     wrapper.unmount();
   });
 
