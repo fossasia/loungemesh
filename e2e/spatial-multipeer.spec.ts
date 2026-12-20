@@ -147,17 +147,25 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
     try {
       await expect(bob.locator('#peer-alice.userContainer')).toBeVisible({ timeout: 20000 });
 
-      // Spawn positions can already be near the edge of hearing range.
-      const remote = await bob.locator('#peer-alice.userContainer').boundingBox();
-      const local = await bob.locator('.local.userContainer').boundingBox();
-      if (!remote || !local) throw new Error('missing participant positions');
-      await dragLocalPeer(bob, remote.x - local.x + remote.width, remote.y - local.y);
+      const aliceTile = '#peer-alice.userContainer';
+      // DOMRects and mouse deltas are both in viewport pixels. One rendered
+      // avatar width corresponds to one sphere diameter at the current zoom.
+      async function placeBob(diameters: number) {
+        const remote = await bob.locator(aliceTile).boundingBox();
+        const local = await bob.locator('.local.userContainer').boundingBox();
+        if (!remote || !local) throw new Error('missing participant positions');
+        await dragLocalPeer(bob, remote.x - local.x + diameters * remote.width, remote.y - local.y);
+      }
+      await placeBob(3);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeLessThan(0.04);
+      await placeBob(1);
       await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeGreaterThan(0.4);
 
       // Move Alice away and wait for both the position and the audio worker.
-      const aliceTile = '#peer-alice.userContainer';
       const before = await worldPosLeft(bob, aliceTile);
-      await dragLocalPeer(alice, -350);
+      const surface = await alice.locator('.local.userContainer').boundingBox();
+      if (!surface) throw new Error('missing local avatar');
+      await dragLocalPeer(alice, -2 * surface.width);
       await expect.poll(() => worldPosLeft(bob, aliceTile)).not.toBe(before);
       await expect.poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 }).toBeLessThan(0.04);
     } finally {
