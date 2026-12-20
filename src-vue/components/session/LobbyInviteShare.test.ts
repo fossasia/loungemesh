@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
+import { mountWithApp } from '@/test/mountApp';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import LobbyInviteShare from './LobbyInviteShare.vue';
+
+// The test router starts at /, but these cases only exercise the lobby panel.
+vi.mock('@/pages/HomePage.vue', () => ({ default: {} }));
 
 describe('LobbyInviteShare', () => {
   beforeEach(() => {
@@ -39,7 +43,7 @@ describe('LobbyInviteShare', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const wrapper = mount(LobbyInviteShare, {
+    const { wrapper } = await mountWithApp(LobbyInviteShare, {
       props: { roomName: 'design-sync' },
     });
     await flushPromises();
@@ -105,7 +109,7 @@ describe('LobbyInviteShare', () => {
       configurable: true,
       value: { writeText },
     });
-    const wrapper = mount(LobbyInviteShare, { props: { roomName: 'design-sync' } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'design-sync' } });
     const shareBtn = wrapper.get('[data-testid="lobby-share-btn"]');
     await shareBtn.trigger('click');
     await flushPromises();
@@ -169,7 +173,7 @@ describe('LobbyInviteShare', () => {
       value: shareMock,
     });
 
-    const wrapper = mount(LobbyInviteShare, { props: { roomName: 'design-sync' } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'design-sync' } });
     const shareBtn = wrapper.get('[data-testid="lobby-share-btn"]');
     await shareBtn.trigger('click');
     const nativeBtn = wrapper.find('[data-testid="lobby-native-share-btn"]');
@@ -199,7 +203,7 @@ describe('LobbyInviteShare', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
       .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    const wrapper = mount(LobbyInviteShare, { props: { roomName: 'first' } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'first' } });
     await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
     const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
     await copy.trigger('click');
@@ -227,7 +231,7 @@ describe('LobbyInviteShare', () => {
     const execCommand = vi.fn();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
-    const wrapper = mount(LobbyInviteShare, { props: { roomName: 'room' } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'room' } });
     await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
     const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
     await copy.trigger('click');
@@ -269,7 +273,7 @@ describe('LobbyInviteShare', () => {
       value: undefined,
     });
 
-    const wrapper = mount(LobbyInviteShare, {
+    const { wrapper } = await mountWithApp(LobbyInviteShare, {
       props: { roomName: '' },
     });
     await flushPromises();
@@ -304,7 +308,7 @@ describe('LobbyInviteShare', () => {
       ),
     );
 
-    const wrapper = mount(LobbyInviteShare, {
+    const { wrapper } = await mountWithApp(LobbyInviteShare, {
       props: { roomName: 'design-sync' },
     });
     await flushPromises();
