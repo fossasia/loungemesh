@@ -54,7 +54,7 @@ async function worldPosLeft(page: Page, selector: string) {
   }, selector);
 }
 
-async function dragLocalPeer(page: Page, deltaX: number) {
+async function dragLocalPeer(page: Page, deltaX: number, deltaY = 0) {
   const surface = page.locator('.local .dragSurface');
   await expect(surface).toBeVisible();
   const box = await surface.boundingBox();
@@ -63,7 +63,7 @@ async function dragLocalPeer(page: Page, deltaX: number) {
   const cy = box.y + box.height / 2;
   await page.mouse.move(cx, cy);
   await page.mouse.down();
-  await page.mouse.move(cx + deltaX, cy, { steps: 12 });
+  await page.mouse.move(cx + deltaX, cy + deltaY, { steps: 12 });
   await page.mouse.up();
 }
 
@@ -147,24 +147,19 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
     try {
       await expect(bob.locator('#peer-alice.userContainer')).toBeVisible({ timeout: 20000 });
 
-      await expect
-        .poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 15000 })
-        .not.toBeNull();
-      const startVol = (await remoteProximityVolume(bob, 'peer-alice'))!;
+      // Spawn positions can already be near the edge of hearing range.
+      const remote = await bob.locator('#peer-alice.userContainer').boundingBox();
+      const local = await bob.locator('.local.userContainer').boundingBox();
+      if (!remote || !local) throw new Error('missing participant positions');
+      await dragLocalPeer(bob, remote.x - local.x + remote.width, remote.y - local.y);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeGreaterThan(0.4);
 
-      let sawChange = false;
-      for (const delta of [350, -500, 750, -900, 1100, -1200]) {
-        await dragLocalPeer(alice, delta);
-        await expect
-          .poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 })
-          .not.toBeNull();
-        const nextVol = await remoteProximityVolume(bob, 'peer-alice');
-        if (nextVol != null && Math.abs(nextVol - startVol) >= 0.04) {
-          sawChange = true;
-          break;
-        }
-      }
-      expect(sawChange).toBe(true);
+      // Move Alice away and wait for both the position and the audio worker.
+      const aliceTile = '#peer-alice.userContainer';
+      const before = await worldPosLeft(bob, aliceTile);
+      await dragLocalPeer(alice, -350);
+      await expect.poll(() => worldPosLeft(bob, aliceTile)).not.toBe(before);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 }).toBeLessThan(0.04);
     } finally {
       await context.close();
     }
