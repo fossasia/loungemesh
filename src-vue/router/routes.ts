@@ -5,7 +5,7 @@ import { conferenceNameDefault } from '@/config/jitsiOptions';
 const lowercaseRoomId: NavigationGuardWithThis<undefined> = (to) => {
   const id = String(to.params.id);
   const lower = id.toLowerCase();
-  return id === lower || { name: to.name!, params: { id: lower }, query: to.query, hash: to.hash, replace: true };
+  return id === lower || { name: to.name!, params: { id: lower }, query: to.query, hash: to.hash };
 };
 
 const defaultRoomRedirect = () =>

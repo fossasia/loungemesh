@@ -239,7 +239,7 @@ export async function upsertMeet(req: Request, res: Response) {
   if (typeof event !== 'string' || !event || typeof room !== 'string' || !room || typeof title !== 'string' || !title.trim()) {
     return res.status(400).json({ error: 'event_room_title_required' });
   }
-  const roomName = `lms-${event}-${room}`;
+  const roomName = `lms-${event}-${room}`.toLowerCase();
   const maxParticipants = resolveMaxParticipants(Number(max_participants));
   const joinPin = typeof pin === 'string' && pin.trim() ? pin.trim() : (pin === '' ? null : undefined);
   try {

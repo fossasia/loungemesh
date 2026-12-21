@@ -187,9 +187,9 @@ async function deleteGoogleCalendarEvent(userId: string, eventId: string, req?: 
 
 export async function createMeeting(req: Request, res: Response) {
   const { 
-    title, 
-    roomName, 
-    isScheduled, 
+    title,
+    roomName: rawRoomName,
+    isScheduled,
     startTime, 
     endTime, 
     recurrence, 
@@ -205,9 +205,11 @@ export async function createMeeting(req: Request, res: Response) {
     lobbyForm,
   } = req.body;
 
-  if (!title || !roomName) {
+  if (!title || !rawRoomName) {
     return res.status(400).json({ error: 'Title and roomName are required' });
   }
+  // Jitsi room names are case-insensitive, so store them lowercase.
+  const roomName = String(rawRoomName).toLowerCase();
 
   const hostId = req.user?.id;
   if (!hostId) {
