@@ -60,7 +60,7 @@ export function verifyGrant(token: string, secret = process.env.EVENTYAY_SERVICE
     avatar: payload.avatar ? String(payload.avatar) : undefined,
     event: String(payload.event),
     room: String(payload.room),
-    jitsiRoom: String(payload.jitsi_room).toLowerCase(),
+    jitsiRoom: String(payload.jitsi_room),
     role: payload.role,
     allowed: payload.allowed === true,
     exp: Number(payload.exp),
