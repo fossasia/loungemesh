@@ -1,5 +1,12 @@
-import type { RouteRecordRaw } from 'vue-router';
+import type { NavigationGuardWithThis, RouteRecordRaw } from 'vue-router';
 import { conferenceNameDefault } from '@/config/jitsiOptions';
+
+// Jitsi room names are case-insensitive, so keep the URL (and API lookups) lowercase too.
+const lowercaseRoomId: NavigationGuardWithThis<undefined> = (to) => {
+  const id = String(to.params.id);
+  const lower = id.toLowerCase();
+  return id === lower || { name: to.name!, params: { id: lower }, query: to.query, hash: to.hash, replace: true };
+};
 
 const defaultRoomRedirect = () =>
   ({ name: 'session' as const, params: { id: conferenceNameDefault } });
@@ -23,6 +30,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'enter',
     component: () => import('@/pages/EnterPage.vue'),
     props: true,
+    beforeEnter: lowercaseRoomId,
   },
   { path: '/session', redirect: defaultRoomRedirect },
   { path: '/session/', redirect: defaultRoomRedirect },
@@ -31,6 +39,7 @@ export const routes: RouteRecordRaw[] = [
     name: 'session',
     component: () => import('@/pages/SessionPage.vue'),
     props: true,
+    beforeEnter: lowercaseRoomId,
   },
   /**
    * /join/:id — Eventyay entry point.

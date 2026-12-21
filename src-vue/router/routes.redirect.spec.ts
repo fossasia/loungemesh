@@ -24,6 +24,16 @@ describe('router bare paths', () => {
     expect(router.currentRoute.value.params.id).toBe(conferenceNameDefault);
   });
 
+  it('lowercases the room id on /session and /enter, keeping query and hash', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/session/MEET-Abc123?x=1#h');
+    await router.isReady();
+    expect(router.currentRoute.value.fullPath).toBe('/session/meet-abc123?x=1#h');
+
+    await router.push('/enter/MEET-Abc123');
+    expect(router.currentRoute.value.fullPath).toBe('/enter/meet-abc123');
+  });
+
   it('redirects /join and /join/ to default join route', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes });
     await router.push('/join/');
