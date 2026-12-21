@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { setupE2EMocks, setE2EPeerId } from './mockJitsi';
+import { addRemoteAudio, setupE2EMocks, setE2EPeerId } from './mockJitsi';
 
 const baseInit = {
   lobbyEnabled: false,
@@ -148,6 +148,8 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
       const aliceTile = '#peer-alice.userContainer';
       const remoteTile = bob.locator(aliceTile);
       await expect(remoteTile).toBeVisible({ timeout: 20000 });
+      const playback = await addRemoteAudio(bob, 'peer-alice');
+      const appliedGain = () => playback.evaluate((node) => node.gain.value);
 
       // DOMRects and mouse deltas are both in viewport pixels. One rendered
       // avatar width corresponds to one sphere diameter at the current zoom.
@@ -163,8 +165,10 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
       }
       await placeBob(3);
       await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeLessThan(0.04);
+      await expect.poll(appliedGain).toBeLessThan(0.04);
       await placeBob(1);
       await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeGreaterThan(0.4);
+      await expect.poll(appliedGain).toBeGreaterThan(0.4);
 
       // Move Alice away and wait for both the position and the audio worker.
       const before = await worldPosLeft(bob, aliceTile);
@@ -173,6 +177,7 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
       await dragLocalPeer(alice, -2 * surface.width);
       await expect.poll(() => worldPosLeft(bob, aliceTile)).not.toBe(before);
       await expect.poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 }).toBeLessThan(0.04);
+      await expect.poll(appliedGain).toBeLessThan(0.04);
     } finally {
       await context.close();
     }
