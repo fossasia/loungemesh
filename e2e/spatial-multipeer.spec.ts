@@ -145,13 +145,18 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
     const bob = await openPeerPair(context, room, 'peer-bob');
 
     try {
-      await expect(bob.locator('#peer-alice.userContainer')).toBeVisible({ timeout: 20000 });
-
       const aliceTile = '#peer-alice.userContainer';
+      const remoteTile = bob.locator(aliceTile);
+      await expect(remoteTile).toBeVisible({ timeout: 20000 });
+
       // DOMRects and mouse deltas are both in viewport pixels. One rendered
       // avatar width corresponds to one sphere diameter at the current zoom.
       async function placeBob(diameters: number) {
-        const remote = await bob.locator(aliceTile).boundingBox();
+        // The tile is visible while its entrance animation still scales its bounds.
+        await expect.poll(() => remoteTile.evaluate((tile) =>
+          tile.getAnimations().every((animation) => animation.playState === 'finished'),
+        )).toBe(true);
+        const remote = await remoteTile.boundingBox();
         const local = await bob.locator('.local.userContainer').boundingBox();
         if (!remote || !local) throw new Error('missing participant positions');
         await dragLocalPeer(bob, remote.x - local.x + diameters * remote.width, remote.y - local.y);
