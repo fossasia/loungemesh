@@ -429,9 +429,9 @@ defineExpose({ open, deleteMessage });
     right: 8px !important;
     width: auto !important;
     top: auto !important;
-    bottom: calc(112px + var(--lm-keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
-    height: min(62dvh, calc(100dvh - 180px)) !important;
-    max-height: calc(100dvh - 180px) !important;
+    bottom: calc(136px + var(--lm-keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
+    height: min(60dvh, calc(100dvh - 196px)) !important;
+    max-height: calc(100dvh - 196px) !important;
     display: flex !important;
     flex-direction: column;
   }

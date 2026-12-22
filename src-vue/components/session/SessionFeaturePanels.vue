@@ -770,10 +770,18 @@ const featureCardStyle = computed(() => {
     left: 8px !important;
     right: 8px !important;
     width: auto !important;
-    bottom: 112px !important;
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important;
     height: auto !important;
     min-height: 0 !important;
-    max-height: calc(100dvh - 140px) !important;
+    max-height: calc(100dvh - 196px) !important;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .featureCard,
+  .featureCard.modCard,
+  .featureCard.notesCard {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    max-height: calc(100dvh - 122px) !important;
   }
 }
 .notesCard :deep(.header) {

@@ -411,6 +411,7 @@ onBeforeUnmount(() => {
   <FooterBar v-if="roomOpen">
     <SessionTools />
     <IconButton
+      class="mobilePrimary"
       :label="features.isLocalCameraLocked ? 'Camera locked' : local.cameraOff ? 'Turn on camera' : 'Turn off camera'"
       :title="features.isLocalCameraLocked ? 'Camera locked by a moderator' : undefined"
       :warning="local.cameraOff || features.isLocalCameraLocked"
@@ -423,6 +424,7 @@ onBeforeUnmount(() => {
       </template>
     </IconButton>
     <IconButton
+      class="mobilePrimary"
       :label="features.isLocalMicLocked ? 'Mic locked' : local.mute ? 'Unmute' : 'Mute'"
       :title="features.isLocalMicLocked ? 'Microphone locked by a moderator' : undefined"
       :warning="local.mute || features.isLocalMicLocked"
@@ -454,7 +456,7 @@ onBeforeUnmount(() => {
       v-model:quality="selectedQuality"
       @toggle="recording.toggleRecording(selectedQuality)"
     />
-    <button type="button" class="btn-leave-call" aria-label="Leave call" title="Leave call" @click="requestLeave">
+    <button type="button" class="btn-leave-call mobilePrimary" aria-label="Leave call" title="Leave call" @click="requestLeave">
       <AppIcon name="log-out" :size="21" class="leaveIcon" />
       <span class="leaveLabel">Leave Call</span>
     </button>

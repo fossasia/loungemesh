@@ -253,6 +253,7 @@ export const useLocalStore = defineStore('local', {
         this.backgroundFitMode(),
       );
       this.setPanZoom(next, { fitted: true });
+      void nextTick(() => this.calculateUsersOnScreen());
     },
     setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
       this.backgroundBounds = bounds;

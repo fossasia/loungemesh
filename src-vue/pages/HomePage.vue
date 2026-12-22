@@ -133,6 +133,7 @@ watch(
 );
 
 onUnmounted(() => {
+  guestSubmitSeq++;
   if (emojiPreloadTimer) {
     clearTimeout(emojiPreloadTimer);
     emojiPreloadTimer = null;
@@ -153,15 +154,20 @@ async function fetchUpcoming() {
   }
 }
 
+let guestSubmitSeq = 0;
+
 // Handler for guest name form submit
 async function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+  const seq = ++guestSubmitSeq;
   const room = payload.sessionName.trim();
   const name = formatSphereName(payload.displayName);
   localStorage.setItem('loungemesh_guest_name', payload.displayName);
   try {
     const res = await fetch(`/api/meetings/role/${encodeURIComponent(room)}`);
+    if (seq !== guestSubmitSeq) return;
     if (res.ok) {
       const data = await res.json();
+      if (seq !== guestSubmitSeq) return;
       if (!data?.hostId) {
         auth.showAuthPrompt = true;
         return;
@@ -169,6 +175,7 @@ async function goSessionGuest(payload: { displayName: string; sessionName: strin
     }
   } catch {
     /* Let session route handle room lookup if the pre-check is unavailable */
+    if (seq !== guestSubmitSeq) return;
   }
   conference.setDisplayName(name);
   conference.setConferenceName(room);

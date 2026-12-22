@@ -150,7 +150,7 @@ watch(canvasRef, (el) => bindCanvas(el), { immediate: true });
   .wbShell {
     top: 56px !important;
     right: 8px !important;
-    bottom: 112px !important;
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important;
     left: 8px !important;
   }
 }

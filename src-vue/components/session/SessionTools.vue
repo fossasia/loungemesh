@@ -166,27 +166,30 @@ function openPanel(name: 'notes' | 'whiteboard') {
     justify-content: center;
     min-width: 0;
   }
+}
+@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
   .pollPop,
   .reactionsPop {
     position: fixed;
     left: 8px;
     right: 8px;
-    bottom: 112px;
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
     width: auto;
     transform: none;
-    max-height: min(70dvh, calc(100dvh - 140px));
+    max-height: min(70dvh, calc(100dvh - 196px));
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .pollPop,
+  .reactionsPop {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 116px);
   }
 }
 .pollPop {
   overflow-x: visible;
   overflow-y: auto;
   padding: 14px;
-}
-@media (max-width: 768px) {
-  .pollPop,
-  .reactionsPop {
-    bottom: 112px;
-  }
 }
 .pollHeading {
   margin: 0 0 10px;

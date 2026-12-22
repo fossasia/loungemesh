@@ -148,8 +148,8 @@ const emit = defineEmits<{
 
 @media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
   .recordBtn {
-    width: 46px;
-    height: 46px;
+    width: 42px;
+    height: 42px;
     padding: 0;
     justify-content: center;
     border-radius: 9999px;
@@ -158,15 +158,15 @@ const emit = defineEmits<{
     display: none;
   }
   .dot {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
     background: #ef4444;
   }
   .qualityPicker {
-    height: 46px;
-    padding: 0 10px;
+    height: 42px;
+    padding: 0 7px;
     border-radius: 9999px;
-    font-size: 0.78rem;
+    font-size: 0.72rem;
   }
 }
 </style>
