@@ -27,6 +27,7 @@ export function buildHelloCommand(id: string): string {
     id,
     userKey: local.userKey,
     pos: local.pos,
+    s: local.avatarSize,
     name: conference.displayName,
     email: auth.user?.email || undefined,
   });
@@ -119,7 +120,14 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
 
   switch (name) {
     case 'hello': {
-      const data = parse<{ id?: string; userKey?: string; pos?: { x: number; y: number }; name?: string; email?: string }>(payload);
+      const data = parse<{
+        id?: string;
+        userKey?: string;
+        pos?: { x: number; y: number };
+        s?: number;
+        name?: string;
+        email?: string;
+      }>(payload);
       if (!data?.id || data.id === local.id || (senderId && data.id !== senderId)) break;
       if (data.userKey) {
         conference.dedupeUserByKey(data.id, data.userKey);
@@ -131,6 +139,9 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       }
       if (data.pos) {
         conference.updateUserPosition(data.id, data.pos);
+      }
+      if (typeof data.s === 'number') {
+        conference.setUserAvatarSize(data.id, data.s);
       }
       if (data.name) {
         conference.updateUserDisplayName(data.id, data.name);
@@ -155,9 +166,10 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       break;
     }
     case 'pos': {
-      const pos = parse<{ id?: string; x?: number; y?: number }>(payload);
+      const pos = parse<{ id?: string; x?: number; y?: number; s?: number }>(payload);
       if (pos?.id != null && pos.x != null && pos.y != null) {
         conference.updateUserPosition(pos.id, { x: pos.x, y: pos.y });
+        if (typeof pos.s === 'number') conference.setUserAvatarSize(pos.id, pos.s);
       }
       break;
     }

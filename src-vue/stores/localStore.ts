@@ -5,12 +5,23 @@ import { isDesktopShareTrack } from '@/utils/screenshareCapture';
 import { isAdmittedParticipant } from '@/utils/lobbyAdmission';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import {
+  avatarScreenZoomCap,
+  avatarSizeFromRadius,
+  backgroundToRoomBounds,
+  backgroundZoomLimits,
   clampPan,
+  clampPositionToBounds,
   clampScale,
+  computeFitViewport,
   computeRoomBounds,
   defaultScale,
   initialPanCenterOnUser,
+  minScale,
+  maxScale,
+  preferredRoomScale,
   spreadInitialUserPosition,
+  userSize,
+  type BackgroundBounds,
   type PanVec,
   type RoomBounds,
 } from '@/constants/pan';
@@ -25,7 +36,7 @@ function initialLocalViewport(): { pos: PanVec; pan: PanVec; scale: number; room
     roomBounds,
   };
 }
-import { isOnScreen } from '@/utils/vector';
+import { clampAudioRadius, DEFAULT_AUDIO_RADIUS, isOnScreen } from '@/utils/vector';
 import { conferenceOptions } from '@/config/jitsiOptions';
 import { buildReceiverConstraints } from '@/utils/receiverConstraints';
 import { disposeJitsiTrack, stopMediaStreamTracks } from '@/utils/disposeJitsiTrack';
@@ -78,6 +89,10 @@ export type LocalState = {
   pan: Vector2;
   scale: number;
   roomBounds: RoomBounds;
+  audioRadius: number;
+  avatarSize: number;
+  backgroundBounds: BackgroundBounds | null;
+  isFittedToBackground: boolean;
   audio?: JitsiTrack;
   video?: JitsiTrack;
   screenshare?: JitsiTrack;
@@ -101,40 +116,84 @@ export const useLocalStore = defineStore('local', {
   state: (): LocalState => {
     const { pos, pan, scale, roomBounds } = initialLocalViewport();
     return {
-    id: '',
-    userKey: getOrCreateSessionUserKey(),
-    mute: false,
-    cameraOff: false,
-    speaking: false,
-    pos,
-    pan,
-    scale,
-    roomBounds,
-    audio: undefined,
-    video: undefined,
-    screenshare: undefined,
-    screenshareAudio: undefined,
-    screenshareAudioMuted: false,
-    mutedRemoteScreenshareAudios: {},
-    videoType: 'camera',
-    onStage: false,
-    stageVisible: true,
-    stageMute: false,
-    visibleUsers: [],
-    usersOnStage: [],
-    selectedUsersOnStage: [],
-    audioError: false,
-    videoError: false,
-    privateNotes: '',
-  };
+      id: '',
+      userKey: getOrCreateSessionUserKey(),
+      mute: false,
+      cameraOff: false,
+      speaking: false,
+      pos,
+      pan,
+      scale,
+      roomBounds,
+      audioRadius: DEFAULT_AUDIO_RADIUS,
+      avatarSize: userSize.x,
+      backgroundBounds: null,
+      isFittedToBackground: false,
+      audio: undefined,
+      video: undefined,
+      screenshare: undefined,
+      screenshareAudio: undefined,
+      screenshareAudioMuted: false,
+      mutedRemoteScreenshareAudios: {},
+      videoType: 'camera',
+      onStage: false,
+      stageVisible: true,
+      stageMute: false,
+      visibleUsers: [],
+      usersOnStage: [],
+      selectedUsersOnStage: [],
+      audioError: false,
+      videoError: false,
+      privateNotes: '',
+    };
   },
   actions: {
     setMyID(id: string) {
       this.id = id;
     },
-    setLocalPosition(pos: Vector2) {
-      this.pos = pos;
+    setAudioRadius(radius: number) {
+      const nextRadius = clampAudioRadius(radius);
+      const nextSize = avatarSizeFromRadius(nextRadius);
+      const prevSize = this.avatarSize;
+      this.audioRadius = nextRadius;
+      if (nextSize === prevSize) return;
+      const shift = (prevSize - nextSize) / 2;
+      this.avatarSize = nextSize;
+      this.pos = clampPositionToBounds(
+        { x: this.pos.x + shift, y: this.pos.y + shift },
+        this.backgroundBounds,
+        nextSize,
+      );
       this.ensureRoomBounds();
+      const preserveFitted = this.isFittedToBackground;
+      const pan = { ...this.pan };
+      const scale = clampScale(
+        this.scale,
+        this.minAllowedScale(),
+        this.maxAllowedScale(),
+      );
+      this.setPanZoom({ pan, scale }, preserveFitted ? { fitted: true } : undefined);
+      if (this.id) this.publishLocalPosition();
+    },
+    resetAudioRadius() {
+      this.setAudioRadius(DEFAULT_AUDIO_RADIUS);
+    },
+    setLocalPosition(pos: Vector2) {
+      this.pos = clampPositionToBounds(pos, this.backgroundBounds, this.avatarSize);
+      this.ensureRoomBounds();
+    },
+    activePanBounds(): RoomBounds {
+      return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
+    },
+    minAllowedScale(): number {
+      if (!this.backgroundBounds) return minScale;
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
+    },
+    maxAllowedScale(): number {
+      if (!this.backgroundBounds) {
+        return Math.max(minScale, avatarScreenZoomCap(this.avatarSize));
+      }
+      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
     },
     ensureRoomBounds() {
       const conference = useConferenceStore();
@@ -142,24 +201,101 @@ export const useLocalStore = defineStore('local', {
         this.pos,
         ...Object.values(conference.users).map((u) => u.pos),
       ];
+      if (this.backgroundBounds) {
+        positions.push(
+          { x: this.backgroundBounds.x, y: this.backgroundBounds.y },
+          {
+            x: this.backgroundBounds.x + this.backgroundBounds.width - this.avatarSize,
+            y: this.backgroundBounds.y + this.backgroundBounds.height - this.avatarSize,
+          },
+        );
+      }
       this.roomBounds = computeRoomBounds(positions, this.roomBounds);
     },
-    setPanZoom(payload: { pan: Vector2; scale: number }) {
+    setPanZoom(payload: { pan: Vector2; scale: number }, options?: { fitted?: boolean }) {
       this.ensureRoomBounds();
-      const scale = clampScale(payload.scale);
+      this.isFittedToBackground = !!options?.fitted;
+      const scale = clampScale(payload.scale, this.minAllowedScale(), this.maxAllowedScale());
       this.scale = scale;
-      this.pan = clampPan(payload.pan, scale, this.roomBounds);
+      this.pan = clampPan(
+        payload.pan,
+        scale,
+        this.activePanBounds(),
+        this.backgroundBounds ? 0 : undefined,
+        this.backgroundBounds ? 'window' : 'visible',
+      );
+    },
+    fitViewportToBackground() {
+      if (!this.backgroundBounds) return;
+      const next = computeFitViewport(
+        this.backgroundBounds,
+        window.innerWidth,
+        window.innerHeight,
+        this.avatarSize,
+      );
+      this.setPanZoom(next, { fitted: true });
+    },
+    setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
+      this.backgroundBounds = bounds;
+      if (bounds) {
+        const clamped = clampPositionToBounds(this.pos, bounds, this.avatarSize);
+        const changed = clamped.x !== this.pos.x || clamped.y !== this.pos.y;
+        this.pos = clamped;
+        this.ensureRoomBounds();
+        if (changed && this.id) {
+          this.publishLocalPosition();
+        }
+        if (options?.autoFit !== false) {
+          this.fitViewportToBackground();
+        } else {
+          this.setPanZoom({ pan: this.pan, scale: this.scale }, { fitted: this.isFittedToBackground });
+        }
+      } else {
+        this.isFittedToBackground = false;
+        this.ensureRoomBounds();
+        this.setPanZoom({ pan: this.pan, scale: this.scale });
+      }
+      void nextTick(() => this.calculateUsersOnScreen());
+    },
+    fitOrCenterViewport() {
+      if (this.backgroundBounds) {
+        this.fitViewportToBackground();
+        return;
+      }
+      const scale = preferredRoomScale();
+      this.setPanZoom({ pan: initialPanCenterOnUser(this.pos, scale), scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
+    },
+    handleViewportResize() {
+      if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
+      if (this.backgroundBounds && this.isFittedToBackground) {
+        this.fitViewportToBackground();
+        return;
+      }
+      this.setPanZoom({ pan: this.pan, scale: this.scale });
+      void nextTick(() => this.calculateUsersOnScreen());
+      window.setTimeout(() => this.calculateUsersOnScreen(), 240);
     },
     resetViewportForRoom(targetScale?: number) {
       const conference = useConferenceStore();
-      const existing = Object.values(conference.users).map((u) => u.pos);
-      this.setLocalPosition(spreadInitialUserPosition(existing));
+      const existing = Object.values(conference.users).map((u) => ({
+        ...u.pos,
+        size: u.avatarSize,
+      }));
+      this.setLocalPosition(
+        spreadInitialUserPosition(existing, this.backgroundBounds, this.avatarSize),
+      );
       const scaleToUse = targetScale !== undefined ? clampScale(targetScale) : defaultScale;
       const centerNow = () => {
         if (typeof window === 'undefined' || window.innerWidth < 200 || window.innerHeight < 200) return;
-        const pan = initialPanCenterOnUser(this.pos, scaleToUse);
-        this.setPanZoom({ pan, scale: scaleToUse });
-        this.calculateUsersOnScreen();
+        if (this.backgroundBounds) {
+          this.fitViewportToBackground();
+        } else {
+          const pan = initialPanCenterOnUser(this.pos, scaleToUse);
+          this.setPanZoom({ pan, scale: scaleToUse });
+        }
+        void nextTick(() => this.calculateUsersOnScreen());
       };
       centerNow();
       requestAnimationFrame(centerNow);
@@ -169,7 +305,10 @@ export const useLocalStore = defineStore('local', {
     publishLocalPosition() {
       const id = this.id;
       if (!id) return;
-      getMediaEngineInstance().sendCommand('pos', JSON.stringify({ ...this.pos, id }));
+      getMediaEngineInstance().sendCommand(
+        'pos',
+        JSON.stringify({ ...this.pos, id, s: this.avatarSize }),
+      );
     },
     setLocalTracks(tracks: JitsiTrack[]) {
       const audioTrack = tracks.find((t) => t.getType?.() === 'audio');

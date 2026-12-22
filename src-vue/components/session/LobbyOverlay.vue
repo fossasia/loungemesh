@@ -5,6 +5,7 @@ import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
+import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
@@ -12,6 +13,7 @@ const features = useSessionFeaturesStore();
 const conference = useConferenceStore();
 const local = useLocalStore();
 const auth = useAuthStore();
+const reconnectStore = useReconnectStore();
 const { engine, leaveRoom, disconnect } = useMediaEngine();
 const router = useRouter();
 
@@ -75,15 +77,26 @@ async function handleAuthSubmit() {
   }
 }
 
-async function exitLobby() {
-  if (local.id) {
-    engine.sendCommand('lobby', JSON.stringify({ action: 'cancel', id: local.id }));
+async function runBestEffort(fn: () => unknown) {
+  try {
+    await fn();
+  } catch {
+    // Best-effort lobby teardown; exit must still disconnect and navigate
   }
-  features.resetForLeave();
-  await local.stopAllLocalMedia();
-  leaveRoom();
-  conference.leaveConference();
-  disconnect();
+}
+
+async function exitLobby() {
+  reconnectStore.setIntentionalLeave(true);
+  await runBestEffort(() => {
+    if (local.id) {
+      engine.sendCommand('lobby', JSON.stringify({ action: 'cancel', id: local.id }));
+    }
+  });
+  await runBestEffort(() => features.resetForLeave());
+  await runBestEffort(() => local.stopAllLocalMedia());
+  await runBestEffort(() => leaveRoom());
+  await runBestEffort(() => conference.leaveConference());
+  await runBestEffort(() => disconnect());
   if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
     window.parent.postMessage({ source: 'loungemesh', action: 'leave', event: 'hangup', type: 'hangup' }, '*');
   } else {
