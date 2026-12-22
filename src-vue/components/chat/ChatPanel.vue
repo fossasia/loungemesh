@@ -423,15 +423,15 @@ defineExpose({ open, deleteMessage });
   flex-direction: column;
   top: auto;
 }
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .chatCard {
-    left: 8px !important;
-    right: 8px !important;
+    left: max(8px, env(safe-area-inset-left, 0px)) !important;
+    right: max(8px, env(safe-area-inset-right, 0px)) !important;
     width: auto !important;
-    top: auto !important;
+    top: calc(52px + env(safe-area-inset-top, 0px)) !important;
     bottom: calc(136px + var(--lm-keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
-    height: min(60dvh, calc(100dvh - 196px)) !important;
-    max-height: calc(100dvh - 196px) !important;
+    height: auto !important;
+    max-height: none !important;
     display: flex !important;
     flex-direction: column;
   }
@@ -442,6 +442,19 @@ defineExpose({ open, deleteMessage });
     position: sticky;
     bottom: 0;
     background: var(--color-bg-card);
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .chatCard {
+    left: max(8px, env(safe-area-inset-left, 0px)) !important;
+    right: max(8px, env(safe-area-inset-right, 0px)) !important;
+    width: auto !important;
+    top: calc(48px + env(safe-area-inset-top, 0px)) !important;
+    bottom: calc(74px + var(--lm-keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
+    height: auto !important;
+    max-height: none !important;
+    display: flex !important;
+    flex-direction: column;
   }
 }
 .messages {

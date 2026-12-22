@@ -61,8 +61,8 @@ defineProps<{
   display: none;
 }
 
-/* Phone footer: secondary tools on top row, primary call controls on bottom row (thumb height). */
-@media (max-width: 768px) {
+/* Phone & tablet footer: secondary tools on top row, primary call controls on bottom row. */
+@media (max-width: 1024px) {
   .footer {
     display: flex;
     flex-wrap: wrap;

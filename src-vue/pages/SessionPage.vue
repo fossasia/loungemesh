@@ -574,7 +574,7 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
+@media (max-width: 1024px), (orientation: landscape) and (max-height: 500px) {
   .btn-leave-call .leaveIcon {
     display: block;
   }

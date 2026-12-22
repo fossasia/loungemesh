@@ -146,7 +146,7 @@ const emit = defineEmits<{
   opacity: 1;
 }
 
-@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
+@media (max-width: 1024px), (orientation: landscape) and (max-height: 500px) {
   .recordBtn {
     width: 42px;
     height: 42px;

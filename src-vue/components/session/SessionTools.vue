@@ -157,7 +157,7 @@ function openPanel(name: 'notes' | 'whiteboard') {
   width: min(360px, calc(100vw - 32px));
   max-height: min(520px, 60vh);
 }
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .sessionTools {
     display: contents;
   }
@@ -167,23 +167,23 @@ function openPanel(name: 'notes' | 'whiteboard') {
     min-width: 0;
   }
 }
-@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
+@media (max-width: 1024px), (orientation: landscape) and (max-height: 500px) {
   .pollPop,
   .reactionsPop {
     position: fixed;
-    left: 8px;
-    right: 8px;
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
     bottom: calc(136px + env(safe-area-inset-bottom, 0px));
     width: auto;
     transform: none;
-    max-height: min(70dvh, calc(100dvh - 196px));
+    max-height: calc(100dvh - 196px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .pollPop,
   .reactionsPop {
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-    max-height: calc(100dvh - 116px);
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 122px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
 .pollPop {
