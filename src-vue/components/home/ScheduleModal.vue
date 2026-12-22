@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
 import {
@@ -50,6 +50,15 @@ const titleError = ref(false);
 const dateError = ref(false);
 const timeError = ref(false);
 const startError = ref('');
+const isRecurring = computed(() => recurrence.value !== 'NONE');
+// A recurring series may start in the past (later dates are still ahead), so warn instead of blocking.
+const pastStartWarning = computed(() => {
+  if (!isRecurring.value) return '';
+  const start = parseLocalDateTime(date.value, time.value);
+  return start && scheduleStartError(start)
+    ? 'This start time has passed. The meeting will still be saved and repeat from this date.'
+    : '';
+});
 const todayInputValue = ref(localDateInputValue(new Date()));
 let midnightTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -250,7 +259,8 @@ async function handleSubmit() {
   const storedStart = props.meeting?.startTime;
   const startChanged = !storedStart || date.value !== originalDate || time.value !== originalTime;
   const startDateTime = startChanged ? parseLocalDateTime(date.value, time.value) : new Date(storedStart);
-  startError.value = startChanged ? scheduleStartError(startDateTime) || '' : '';
+  const checkStart = startChanged && !(isRecurring.value && startDateTime);
+  startError.value = checkStart ? scheduleStartError(startDateTime) || '' : '';
   if (startError.value || !startDateTime) return;
 
   errorMsg.value = '';
@@ -394,7 +404,7 @@ async function handleSubmit() {
               v-model="date"
               :class="{ 'input-error': dateError || startError }"
               type="date"
-              :min="todayInputValue"
+              :min="isRecurring ? undefined : todayInputValue"
               @input="dateError = false; startError = ''; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
@@ -419,6 +429,7 @@ async function handleSubmit() {
           </div>
         </div>
         <p v-if="startError" class="startError" role="alert">{{ startError }}</p>
+        <p v-else-if="pastStartWarning" class="startWarning" role="status">{{ pastStartWarning }}</p>
         <p class="timeZoneHint">Times are in your time zone ({{ timeZoneName }}).</p>
 
         <div class="row">
@@ -436,7 +447,7 @@ async function handleSubmit() {
 
           <div class="inputGroup half">
             <label for="meetRecurrence">Recurrence</label>
-            <select id="meetRecurrence" v-model="recurrence">
+            <select id="meetRecurrence" v-model="recurrence" @change="startError = ''">
               <option value="NONE">Do not repeat</option>
               <option value="DAILY">Daily</option>
               <option value="WEEKLY">Weekly</option>
@@ -622,6 +633,13 @@ async function handleSubmit() {
 .startError {
   margin: -8px 0 0;
   color: #fa5252;
+  font-size: var(--fs-small, 13px);
+  font-weight: 600;
+}
+
+.startWarning {
+  margin: -8px 0 0;
+  color: #b7791f;
   font-size: var(--fs-small, 13px);
   font-weight: 600;
 }

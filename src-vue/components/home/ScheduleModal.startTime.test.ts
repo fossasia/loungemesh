@@ -45,6 +45,31 @@ describe('ScheduleModal start time', () => {
     wrapper.unmount();
   });
 
+  it('warns but saves a recurring meeting that starts in the past', async () => {
+    const wrapper = await mountModal();
+    await wrapper.find('#meetDate').setValue(daysFromNow(-1));
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.find('.startError').text()).toBe(PAST_ERROR);
+
+    await wrapper.find('#meetRecurrence').setValue('WEEKLY');
+    expect(wrapper.find('.startError').exists()).toBe(false);
+    expect(wrapper.find('.startWarning').text()).toContain('has passed');
+    expect(wrapper.find('#meetDate').attributes('min')).toBeUndefined();
+
+    await wrapper.find('form').trigger('submit');
+    await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1));
+    expect(JSON.parse(meetingCalls()[0][1].body).recurrence).toBe('WEEKLY');
+    wrapper.unmount();
+  });
+
+  it('shows no warning for a recurring meeting in the future', async () => {
+    const wrapper = await mountModal();
+    await wrapper.find('#meetDate').setValue(daysFromNow(1));
+    await wrapper.find('#meetRecurrence').setValue('DAILY');
+    expect(wrapper.find('.startWarning').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('sends a future start as a UTC instant built from local time', async () => {
     const wrapper = await mountModal();
     const date = daysFromNow(2);

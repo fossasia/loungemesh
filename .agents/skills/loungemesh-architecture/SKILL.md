@@ -25,7 +25,7 @@ LoungeMesh consists of four distinct architectural tiers:
 3. **Backend API (`server/`)**:
    - Node.js, Express, TypeScript, Prisma ORM.
    - Provides meeting scheduling, role resolution, bundled room state (`/init`), and session auditing.
-   - Scheduled meetings take a UTC ISO 8601 `startTime`. `POST /api/meetings` rejects an invalid, impossible (e.g. Feb 30) or past start with `400` (5-minute clock allowance); `PUT /api/meetings/:id` applies the same check only when the start changes.
+   - Scheduled meetings take a UTC ISO 8601 `startTime`. `POST /api/meetings` rejects an invalid or impossible (e.g. Feb 30) start, or a past start for a non-recurring meeting, with `400` (5-minute clock allowance); `PUT /api/meetings/:id` applies the same check only when the start changes.
    - Persistent store: PostgreSQL.
    - Fast cache and pub/sub: Redis.
 4. **Media Infrastructure (`docker/`)**:

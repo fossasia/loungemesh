@@ -117,10 +117,12 @@ function parseIsoStartTime(raw: unknown): Date | null {
 }
 
 // Helper: Reject a missing, invalid or past start time (ISO 8601, so time zone safe).
-function scheduledStartError(rawStart: unknown): string | null {
+// A recurring series may start in the past because its later occurrences are still ahead.
+function scheduledStartError(rawStart: unknown, recurrence: unknown): string | null {
   const start = parseIsoStartTime(rawStart);
   if (!start) return 'A valid start time is required';
-  if (start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
+  const recurring = typeof recurrence === 'string' && recurrence !== '' && recurrence !== 'NONE';
+  if (!recurring && start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
   return null;
 }
 
@@ -258,7 +260,7 @@ export async function createMeeting(req: Request, res: Response) {
     const end = endTime ? new Date(endTime) : null;
 
     if (isScheduled) {
-      const startError = scheduledStartError(startTime);
+      const startError = scheduledStartError(startTime, recurrence);
       if (startError) {
         return res.status(400).json({ error: startError });
       }
@@ -463,13 +465,13 @@ export async function updateMeeting(req: Request, res: Response) {
     // Only check a changed start, so started or recurring meetings stay editable.
     const startChanged =
       !!startTime && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
+    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     if (meeting.isScheduled && startChanged) {
-      const startError = scheduledStartError(startTime);
+      const startError = scheduledStartError(startTime, rec);
       if (startError) {
         return res.status(400).json({ error: startError });
       }
     }
-    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
     const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
