@@ -40,6 +40,8 @@ describe('AuthPrompt confirm password', () => {
     await wrapper.find('form').trigger('submit');
     expect(wrapper.text()).toContain('Passwords do not match');
     expect(wrapper.find('#confirmPassword').classes()).toContain('input-error');
+    expect(wrapper.find('#confirmPassword').attributes('aria-invalid')).toBe('true');
+    expect(wrapper.find('#confirmPasswordError').attributes('role')).toBe('alert');
     expect(signup).not.toHaveBeenCalled();
 
     await wrapper.find('#password').setValue('secret-2');

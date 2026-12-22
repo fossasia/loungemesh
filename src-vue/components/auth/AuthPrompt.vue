@@ -180,12 +180,16 @@ function clearErrors() {
             v-model="confirmPassword"
             :class="{ 'input-error': confirmPasswordError }"
             :type="showPassword ? 'text' : 'password'"
+            :aria-invalid="!!confirmPasswordError"
+            aria-describedby="confirmPasswordError"
             autocomplete="new-password"
             placeholder="••••••••"
             @input="confirmPasswordError = ''; errorMsg = ''"
           />
           <Transition name="tooltip-fade">
-            <div v-if="confirmPasswordError" class="custom-tooltip">{{ confirmPasswordError }}</div>
+            <div v-if="confirmPasswordError" id="confirmPasswordError" class="custom-tooltip" role="alert">
+              {{ confirmPasswordError }}
+            </div>
           </Transition>
         </div>
 
