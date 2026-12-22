@@ -41,7 +41,6 @@ export type ChatMessage = {
   nr: number;
   messageId: string;
   editedAt?: number;
-  history?: string[];
 };
 
 export type ConferenceState = {
@@ -55,6 +54,8 @@ export type ConferenceState = {
   displayName: string;
   error?: string;
   messages: ChatMessage[];
+  deletedMessageIds: string[];
+  pendingOwnerDeletes: Record<string, string[]>;
 };
 
 /** Conference UI state — media events sync via useMediaEngine. */
@@ -69,6 +70,8 @@ export const useConferenceStore = defineStore('conference', {
     displayName: 'Friendly Sphere',
     error: undefined,
     messages: [],
+    deletedMessageIds: [],
+    pendingOwnerDeletes: {},
   }),
   actions: {
     setConferenceName(name: string) {
@@ -251,6 +254,12 @@ export const useConferenceStore = defineStore('conference', {
     ingestChatMessage(id: string, text: string, nr: number) {
       const { messageId: wireId, text: displayText } = decodeChatWireText(text);
       if (wireId) {
+        if (this.deletedMessageIds.includes(wireId)) return;
+        if (this.pendingOwnerDeletes[wireId]?.includes(id)) {
+          delete this.pendingOwnerDeletes[wireId];
+          this.deletedMessageIds = [...this.deletedMessageIds, wireId];
+          return;
+        }
         const existing = this.messages.findIndex((m) => m.messageId === wireId);
         if (existing >= 0) {
           if (this.messages[existing].nr < 0 && nr >= 0) {
@@ -260,12 +269,19 @@ export const useConferenceStore = defineStore('conference', {
           }
           return;
         }
+      } else if (nr >= 0) {
+        const legacyId = createChatMessage(id, displayText, nr).messageId;
+        if (this.deletedMessageIds.includes(legacyId)) return;
       }
-      if (this.messages.some((m) => m.nr === nr && m.id === id && m.text === displayText)) {
+      if (!wireId && nr >= 0 && this.messages.some((m) => m.nr === nr && m.id === id && m.text === displayText)) {
         return;
       }
       const pending = this.messages.findIndex(
-        (m) => m.id === id && m.text === displayText && m.nr < 0,
+        (m) =>
+          m.id === id &&
+          m.text === displayText &&
+          m.nr < 0 &&
+          (!wireId || m.messageId.startsWith('m-live-')),
       );
       if (pending >= 0) {
         const next = [...this.messages];
@@ -296,12 +312,25 @@ export const useConferenceStore = defineStore('conference', {
         editedAt,
       );
     },
+    recordPendingOwnerDelete(messageId: string, authorId: string) {
+      if (!messageId || !authorId) return;
+      const senders = this.pendingOwnerDeletes[messageId] ?? [];
+      if (!senders.includes(authorId)) {
+        this.pendingOwnerDeletes[messageId] = [...senders, authorId];
+      }
+    },
     removeChatMessage(messageId: string, nr?: number) {
-      this.messages = this.messages.filter((m) => {
-        if (messageId && m.messageId === messageId) return false;
-        if (nr !== undefined && m.nr === nr) return false;
-        return true;
-      });
+      if (messageId) {
+        if (!this.deletedMessageIds.includes(messageId)) {
+          this.deletedMessageIds = [...this.deletedMessageIds, messageId];
+        }
+        delete this.pendingOwnerDeletes[messageId];
+        this.messages = this.messages.filter((m) => m.messageId !== messageId);
+        return;
+      }
+      if (nr !== undefined && nr >= 0) {
+        this.messages = this.messages.filter((m) => m.nr !== nr);
+      }
     },
     /** Drop Jitsi join state without clearing session features (transient reconnect). */
     clearJoinState() {
@@ -314,6 +343,8 @@ export const useConferenceStore = defineStore('conference', {
     leaveConference() {
       this.clearJoinState();
       this.messages = [];
+      this.deletedMessageIds = [];
+      this.pendingOwnerDeletes = {};
       this.error = undefined;
       useSessionFeaturesStore().resetForLeave();
     },

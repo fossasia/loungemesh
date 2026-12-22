@@ -101,13 +101,10 @@ function canModerateParticipant(
 function isSenderModeratorOrHost(
   senderId: string | undefined,
   features: ReturnType<typeof useSessionFeaturesStore>,
-  conference?: ReturnType<typeof useConferenceStore>,
-  email?: string,
 ): boolean {
   if (!senderId) return false;
   if (features.isParticipantHost(senderId)) return true;
   if (features.isParticipantModerator(senderId)) return true;
-  if (conference && canApplyRoomControl(senderId, features, conference, email)) return true;
   return false;
 }
 /* v8 ignore stop */
@@ -418,6 +415,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         editedAt?: number;
         editorId?: string;
         senderId?: string;
+        email?: string;
       }>(payload);
       if (data?.action === 'post') {
         if (typeof data.text === 'string' && senderId) {
@@ -432,11 +430,11 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       if (
         data?.action === 'edit' &&
         data.messageId &&
-        data.text != null &&
+        typeof data.text === 'string' &&
+        data.text.trim().length > 0 &&
         data.editedAt != null &&
         data.editorId &&
-        (!senderId || senderId === data.editorId) &&
-        canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr)
+        canApplyChatEdit(conference.messages, data.messageId, data.editorId, data.nr, senderId)
       ) {
         conference.editChatMessage(
           data.messageId,
@@ -447,16 +445,18 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         );
       }
       if (data?.action === 'delete') {
-        const caller = senderId || data.senderId;
-        const isMod = isSenderModeratorOrHost(caller, features);
+        if (!senderId) break;
+        const isMod = isSenderModeratorOrHost(senderId, features);
         const msg = findChatMessage(conference.messages, {
           messageId: data.messageId || '',
           nr: data.nr,
-          authorId: caller,
+          authorId: senderId,
         });
-        const isOwner = Boolean(caller && msg && msg.id === caller);
+        const isOwner = Boolean(msg && msg.id === senderId);
         if (isMod || isOwner) {
-          conference.removeChatMessage(data.messageId || '', data.nr);
+          conference.removeChatMessage(msg?.messageId || data.messageId || '', data.nr);
+        } else if (!msg && data.messageId) {
+          conference.recordPendingOwnerDelete(data.messageId, senderId);
         }
       }
       break;

@@ -66,7 +66,7 @@ describe('sessionPoll', () => {
     expect(text).toContain('A: 0 votes');
   });
 
-  it('publishes poll results through conference chat', () => {
+  it('publishes poll results through conference chat', async () => {
     const send = vi.fn(() => true);
     const append = vi.fn();
     const ok = publishPollResultsToChat(
@@ -79,6 +79,10 @@ describe('sessionPoll', () => {
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'host', text: expect.stringContaining('Poll results: Q') }),
     );
+    const { decodeChatWireText } = await import('@/utils/chatWireFormat');
+    const decoded = decodeChatWireText(send.mock.calls[0][0]);
+    expect(decoded.messageId).toBeTruthy();
+    expect(append.mock.calls[0][0].messageId).toBe(decoded.messageId);
   });
 
   it('totals votes and calculates percentages', () => {

@@ -21,6 +21,7 @@ const ICON_NAMES: IconName[] = [
   'plus',
   'smile',
   'stage',
+  'trash',
   'user',
   'video',
   'video-off',

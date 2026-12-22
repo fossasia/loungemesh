@@ -25,6 +25,7 @@ import {
   Presentation,
   Radio,
   Smile,
+  Trash2,
   User,
   Video,
   VideoOff,
@@ -84,6 +85,7 @@ export type IconName =
   | 'record'
   | 'smile'
   | 'stage'
+  | 'trash'
   | 'user'
   | 'video'
   | 'video-off'
@@ -132,6 +134,7 @@ const registry: Record<IconName, Component> = {
   record: Circle,
   smile: Smile,
   stage: Presentation,
+  trash: Trash2,
   user: User,
   video: Video,
   'video-off': VideoOff,
