@@ -24,13 +24,13 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-v8": "^4.1.7",
     "@vue/test-utils": "^2.6.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "typedoc": "^0.28.20",
     "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^6.0.3",
@@ -54,7 +54,7 @@
     "pinia": "^4.1.0",
     "tiptap-markdown": "^0.9.0",
     "vue": "^3.5.48",
-    "vue-router": "^5.6.1",
+    "vue-router": "^5.7.6",
     "yjs": "^13.6.33"
   }
 }
