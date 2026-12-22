@@ -4,6 +4,7 @@ import { mountWithApp } from '@/test/mountApp';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
+import { flushPromises } from '@vue/test-utils';
 import HomePage from './HomePage.vue';
 
 const { getFullEmojiIndexSpy } = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ describe('HomePage', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     getFullEmojiIndexSpy.mockClear();
+    vi.restoreAllMocks();
     vi.useFakeTimers();
   });
 
@@ -34,10 +36,35 @@ describe('HomePage', () => {
     wrapper.unmount();
   });
 
-  it('mounts and submits username and session', async () => {
+  it('prompts sign-in when an unsigned user tries to join a room that does not exist yet', async () => {
     const auth = useAuthStore();
     auth.loading = false;
     auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: null, isInvited: false }),
+    } as Response);
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('new-room');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(auth.showAuthPrompt).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('mounts and submits username and session for an existing room', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: 'host-1', isInvited: false }),
+    } as Response);
 
     const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
     expect(wrapper.text()).toContain('LoungeMesh');
@@ -46,6 +73,7 @@ describe('HomePage', () => {
     await inputs[0].setValue('Alex');
     await inputs[1].setValue('my-room');
     await wrapper.find('form').trigger('submit');
+    await flushPromises();
     expect(useConferenceStore().displayName).toBe("Alex's Sphere");
     expect(push).toHaveBeenCalledWith('/session/my-room');
     wrapper.unmount();

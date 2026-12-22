@@ -55,6 +55,13 @@ test.describe('Routes and navigation', () => {
 
   test('home form navigates to a named session', async ({ page }) => {
     await stubOpenRoomInit(page);
+    await page.route('**/api/meetings/role/*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ role: 'attendee', hostId: 'host-1', isInvited: true }),
+      });
+    });
     await page.goto('/');
     await page.getByPlaceholder('e.g. Alex').fill('Alex');
     await page.getByLabel('Session name').fill('e2e-room');

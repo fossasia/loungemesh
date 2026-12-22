@@ -154,12 +154,25 @@ async function fetchUpcoming() {
 }
 
 // Handler for guest name form submit
-function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+async function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+  const room = payload.sessionName.trim();
   const name = formatSphereName(payload.displayName);
   localStorage.setItem('loungemesh_guest_name', payload.displayName);
+  try {
+    const res = await fetch(`/api/meetings/role/${encodeURIComponent(room)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (!data?.hostId) {
+        auth.showAuthPrompt = true;
+        return;
+      }
+    }
+  } catch {
+    /* Let session route handle room lookup if the pre-check is unavailable */
+  }
   conference.setDisplayName(name);
-  conference.setConferenceName(payload.sessionName);
-  router.push(`/session/${payload.sessionName}`);
+  conference.setConferenceName(room);
+  router.push(`/session/${room}`);
 }
 
 // Handler for logged-in join
