@@ -48,6 +48,7 @@ When developing or modifying features, verify that the following user flows func
    - Custom floorplan background (`RoomBackground.vue`) via upload: short side at least `1080px`, long side at most `2×` the short side, encodes no smaller than a `720px` short side, preserves PNG/WebP transparency and HiDPI sharpness (`~1.2 MB` API persistence via 2 MB Express JSON limit + `cache: 'no-store'` reload, with automatic chunked XMPP fallback when unpersisted), renders at invariant canonical world coordinates with `object-fit: contain` across all devices, covers the viewport on join/upload, and clamps avatars inside diagram edges.
 7. **Scheduling & Calendar Sync**:
    - Meeting schedule modal with recurrence rules and email invites.
+   - Guest and moderator email fields must allow native Tab and Shift+Tab focus navigation while committing valid email drafts. Invalid drafts retain inline errors without trapping focus. Enter, comma, and space still add emails without submitting the form. Browser regressions are in `e2e/scheduler-keyboard.spec.ts`.
    - Google Calendar two-way synchronization via AES-256 encrypted OAuth.
 8. **Network Resilience & Recovery**:
    - Automatic WebRTC reconnection on network drop.
