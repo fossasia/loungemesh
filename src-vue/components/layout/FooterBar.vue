@@ -87,26 +87,28 @@ defineProps<{
     flex-basis: 100%;
     height: 0;
   }
-  .footer :deep(.toolWrap),
-  .footer :deep(.recordGroup),
-  .footer :deep(button),
-  .footer :deep(select) {
+  .center > :deep(*),
+  .right > :deep(*) {
     order: 1;
   }
-  .footer :deep(.mobilePrimary),
-  .footer :deep([aria-label='Screenshare']),
-  .footer :deep(.wrap),
-  .footer :deep(.btn-leave-call) {
+  .center > :deep(.mobilePrimary),
+  .center > :deep([aria-label='Screenshare']),
+  .right > :deep(.wrap),
+  .center > :deep(.btn-leave-call) {
     order: 3;
   }
-  .footer :deep(.recordGroup) {
+  .center > :deep(.recordGroup) {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     margin: 0;
   }
-  .footer :deep(button),
-  .footer :deep(select) {
+  .center > :deep(button),
+  .center > :deep(.recordGroup) > button,
+  .center > :deep(.recordGroup) > select,
+  .center > :deep(.sessionTools) > .toolWrap > .ibtn,
+  .right > :deep(button),
+  .right > :deep(.wrap) > .ibtn {
     pointer-events: auto;
     box-sizing: border-box;
     display: inline-flex;
@@ -122,19 +124,23 @@ defineProps<{
     line-height: 1;
     vertical-align: middle;
   }
-  .footer :deep(.ibtn) {
+  .center > :deep(.ibtn),
+  .center > :deep(.sessionTools) > .toolWrap > .ibtn,
+  .right > :deep(.ibtn) {
     width: 42px;
     height: 42px;
     padding: 0;
   }
-  .footer :deep(.ibtn svg) {
+  .center > :deep(.ibtn) svg,
+  .center > :deep(.sessionTools) > .toolWrap > .ibtn svg,
+  .right > :deep(.ibtn) svg {
     width: 21px;
     height: 21px;
   }
-  .footer :deep(.mobilePrimary),
-  .footer :deep([aria-label='Screenshare']),
-  .footer :deep(.wrap .ibtn),
-  .footer :deep(.btn-leave-call) {
+  .center > :deep(.mobilePrimary),
+  .center > :deep([aria-label='Screenshare']),
+  .right > :deep(.wrap) > .ibtn,
+  .center > :deep(.btn-leave-call) {
     width: 46px;
     height: 46px;
     min-width: 46px;
@@ -142,10 +148,10 @@ defineProps<{
     padding: 0;
     border-radius: 9999px;
   }
-  .footer :deep(.mobilePrimary svg),
-  .footer :deep([aria-label='Screenshare'] svg),
-  .footer :deep(.wrap .ibtn svg),
-  .footer :deep(.btn-leave-call svg) {
+  .center > :deep(.mobilePrimary) svg,
+  .center > :deep([aria-label='Screenshare']) svg,
+  .right > :deep(.wrap) > .ibtn svg,
+  .center > :deep(.btn-leave-call) svg {
     width: 23px;
     height: 23px;
   }
