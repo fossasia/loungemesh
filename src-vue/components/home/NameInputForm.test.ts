@@ -28,6 +28,18 @@ describe('NameInputForm', () => {
     wrapper.unmount();
   });
 
+  it('does not emit and shows an error when session name contains a slash', async () => {
+    const { wrapper } = await mountWithApp(NameInputForm);
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('team/sync');
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.emitted('submit')).toBeUndefined();
+    expect(wrapper.text()).toContain("Session name can't contain /");
+
+    wrapper.unmount();
+  });
+
   it('does not emit when username is empty', async () => {
     const { wrapper } = await mountWithApp(NameInputForm);
     const inputs = wrapper.findAll('input[type="text"]');
