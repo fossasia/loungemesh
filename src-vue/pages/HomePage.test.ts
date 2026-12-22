@@ -124,12 +124,19 @@ describe('HomePage', () => {
 
     let resolveJson!: (val: unknown) => void;
     let rejectErr!: (err: Error) => void;
-    vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () => new Promise((r) => { resolveJson = r; }),
-      } as unknown as Response)
-      .mockImplementationOnce(() => new Promise((_r, rej) => { rejectErr = rej; }));
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/meetings/upcoming')) {
+        return Promise.resolve({ ok: false, json: async () => [] } as Response);
+      }
+      if (url.includes('slow-json')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => new Promise((r) => { resolveJson = r; }),
+        } as unknown as Response);
+      }
+      return new Promise((_r, rej) => { rejectErr = rej; });
+    });
 
     const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
     const push = vi.spyOn(router, 'push');
