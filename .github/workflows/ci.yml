@@ -23,6 +23,8 @@ jobs:
       - run: npm --prefix server run prisma:generate
       - run: npm run typecheck
       - run: npm run test:coverage
+      - run: npm --prefix server ci
+      - run: npm --prefix server test
       - run: npm run build
       - run: npm run docs:build
 
