@@ -793,4 +793,137 @@ describe('localStore', () => {
     expect(store.usersOnStage).toContain('admitted-sharer');
     expect(store.usersOnStage).not.toContain('lobby-sharer');
   });
+
+  it('clamps and resets per-user audioRadius', () => {
+    const store = useLocalStore();
+    expect(store.audioRadius).toBe(500);
+    expect(store.avatarSize).toBe(200);
+    store.setAudioRadius(500);
+    expect(store.avatarSize).toBe(200);
+    const center = store.pos.x + store.avatarSize / 2;
+    store.setAudioRadius(1100);
+    expect(store.audioRadius).toBe(1100);
+    expect(store.avatarSize).toBe(280);
+    expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
+    store.setAudioRadius(350);
+    expect(store.avatarSize).toBe(170);
+    expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
+    store.setAudioRadius(50);
+    expect(store.audioRadius).toBe(300);
+    expect(store.avatarSize).toBe(160);
+    expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
+    store.resetAudioRadius();
+    expect(store.audioRadius).toBe(500);
+    expect(store.avatarSize).toBe(200);
+    expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
+  });
+
+  it('centers view and preserves position on viewport resize', () => {
+    vi.useFakeTimers();
+    const store = useLocalStore();
+    store.setLocalPosition({ x: 2500, y: 2600 });
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 2 });
+    const panBefore = { ...store.pan };
+    store.fitOrCenterViewport();
+    expect(store.scale).toBeLessThan(2);
+    expect(store.pan).not.toEqual(panBefore);
+
+    Object.defineProperty(window, 'innerWidth', { value: 480, configurable: true });
+    store.setPanZoom({ pan: { x: -5500, y: 0 }, scale: 1 });
+    const preResizePanX = store.pan.x;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    store.handleViewportResize();
+    vi.runAllTimers();
+    expect(store.pos).toEqual({ x: 2500, y: 2600 });
+    expect(store.pan.x).toBeGreaterThan(preResizePanX);
+
+    Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
+    store.handleViewportResize();
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    vi.useRealTimers();
+  });
+
+  it('reclamps zoom to avatar-linked limits when hearing radius changes in empty rooms', () => {
+    const store = useLocalStore();
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const maxAtDefault = (0.28 * 800) / 200;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtDefault, 5);
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: maxAtDefault });
+    const panBefore = { ...store.pan };
+    store.setAudioRadius(1100);
+    expect(store.avatarSize).toBe(280);
+    const maxAtLarge = (0.28 * 800) / 280;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtLarge, 5);
+    expect(store.scale).toBeCloseTo(maxAtLarge, 5);
+    expect(store.pan).toEqual(panBefore);
+  });
+
+  it('clamps avatar position inside background bounds and fits viewport', () => {
+    const store = useLocalStore();
+    store.setMyID('me');
+    store.setLocalPosition({ x: 100, y: 100 });
+    const bounds = { x: 1400, y: 2100, width: 3200, height: 1800 };
+    store.setBackgroundBounds(bounds);
+
+    expect(store.pos).toEqual({ x: 1400, y: 2100 });
+    expect(store.isFittedToBackground).toBe(true);
+    expect(store.minAllowedScale()).toBeGreaterThan(0);
+
+    // fitOrCenterViewport & handleViewportResize when backgroundBounds is active
+    store.fitOrCenterViewport();
+    expect(store.isFittedToBackground).toBe(true);
+    store.handleViewportResize();
+    expect(store.isFittedToBackground).toBe(true);
+
+    const extreme = { x: -1000, y: 2800, width: 8000, height: 400 };
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    store.setBackgroundBounds(extreme);
+    expect(store.scale).toBe(store.minAllowedScale());
+    expect(extreme.width * store.scale).toBeGreaterThanOrEqual(390);
+    expect(extreme.height * store.scale).toBeGreaterThanOrEqual(window.innerHeight);
+    const posOnFloor = { ...store.pos };
+    store.handleViewportResize();
+    expect(store.pos).toEqual(posOnFloor);
+    store.setPanZoom({ pan: { x: store.pan.x, y: store.pan.y }, scale: store.scale });
+    expect(store.scale).toBe(store.minAllowedScale());
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    store.setBackgroundBounds(bounds);
+
+    // Manual pan/zoom clears fitted flag
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 1 });
+    expect(store.isFittedToBackground).toBe(false);
+
+    store.setBackgroundBounds(null);
+    store.fitViewportToBackground(); // no-op when null
+    expect(store.isFittedToBackground).toBe(false);
+
+    // resetViewportForRoom fits when backgroundBounds is set
+    vi.useFakeTimers();
+    store.setBackgroundBounds(bounds, { autoFit: false });
+    store.resetViewportForRoom();
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(store.isFittedToBackground).toBe(true);
+
+    const cmd = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const fittedPan = { ...store.pan };
+    const fittedScale = store.scale;
+    store.setAudioRadius(1100);
+    expect(store.avatarSize).toBe(280);
+    expect(store.isFittedToBackground).toBe(true);
+    expect(store.scale).toBe(fittedScale);
+    expect(store.pan).toEqual(fittedPan);
+
+    store.setPanZoom({ pan: { x: store.pan.x - 10, y: store.pan.y - 10 }, scale: store.maxAllowedScale() });
+    const customPan = { ...store.pan };
+    const customScale = store.scale;
+    store.setAudioRadius(300);
+    expect(store.avatarSize).toBe(160);
+    expect(store.isFittedToBackground).toBe(false);
+    expect(store.scale).toBe(customScale);
+    expect(store.pan).toEqual(customPan);
+    expect(cmd).toHaveBeenCalled();
+    cmd.mockRestore();
+  });
 });

@@ -99,8 +99,8 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 1;
   display: block;
-  width: 200px;
-  height: 200px;
+  width: 100%;
+  height: 100%;
   border-radius: 999px;
   object-fit: cover;
   background: #0f172a;
