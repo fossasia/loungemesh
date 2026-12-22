@@ -27,6 +27,9 @@ const SessionFeaturePanels = defineAsyncComponent(
   () => import('@/components/session/SessionFeaturePanels.vue'),
 );
 const LobbyOverlay = defineAsyncComponent(() => import('@/components/session/LobbyOverlay.vue'));
+const OrientationPrompt = defineAsyncComponent(
+  () => import('@/components/session/OrientationPrompt.vue'),
+);
 const WhiteboardOverlay = defineAsyncComponent(
   () => import('@/components/session/WhiteboardOverlay.vue'),
 );
@@ -261,6 +264,7 @@ onBeforeUnmount(() => {
     icon="user"
   />
   <LobbyOverlay />
+  <OrientationPrompt v-if="roomOpen" />
   <PanWrapper v-if="roomOpen">
     <Room :identifier="identifier">
       <RemoteUsers />
@@ -329,6 +333,7 @@ onBeforeUnmount(() => {
       class="lobbyMenuBtn"
       :class="{ hasWaiters: features.lobbyWaiting.length > 0 }"
       :aria-expanded="showLobbyDropdown"
+      aria-label="Lobby queue"
       @click="showLobbyDropdown = !showLobbyDropdown"
       title="Lobby Queue"
     >
@@ -449,7 +454,10 @@ onBeforeUnmount(() => {
       v-model:quality="selectedQuality"
       @toggle="recording.toggleRecording(selectedQuality)"
     />
-    <button type="button" class="btn-leave-call" title="Leave call" @click="requestLeave">Leave Call</button>
+    <button type="button" class="btn-leave-call" aria-label="Leave call" title="Leave call" @click="requestLeave">
+      <AppIcon name="log-out" :size="21" class="leaveIcon" />
+      <span class="leaveLabel">Leave Call</span>
+    </button>
     <template #right>
       <IconButton
         v-if="features.isHost || features.isModerator"
@@ -513,9 +521,13 @@ onBeforeUnmount(() => {
     right: 8px;
     max-width: none;
   }
-  .lobbyMenuContainer {
+  .gmeetLobbyBanner {
     top: 8px;
-    right: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 16px;
+    padding: 8px;
+    gap: 8px;
   }
 }
 
@@ -550,9 +562,75 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
+.btn-leave-call {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.leaveIcon {
+  display: none;
+}
+
+@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) {
+  .btn-leave-call .leaveIcon {
+    display: block;
+  }
+  .btn-leave-call .leaveLabel {
+    display: none;
+  }
+}
+
 .lobbyMenuBtn.hasWaiters {
   border-color: rgba(79, 110, 247, 0.3);
   animation: lobbyPulse 2.5s infinite;
+}
+
+@media (max-width: 768px) {
+  .lobbyMenuContainer {
+    top: max(10px, env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+  .hostQuickBar {
+    gap: 6px;
+    align-items: center;
+  }
+  .quickActionBtn,
+  .lobbyMenuBtn {
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    gap: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+  }
+  .lobbyMenuBtn.hasWaiters {
+    width: auto;
+    padding: 0 9px;
+  }
+  .quickActionLabel,
+  .lobbyBtnLabel {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .lobbyMenuContainer {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+  .quickActionBtn,
+  .lobbyMenuBtn {
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 @keyframes lobbyPulse {

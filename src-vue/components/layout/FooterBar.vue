@@ -57,17 +57,18 @@ defineProps<{
   gap: 10px;
 }
 
-/* Phone footer: two even rows so mic, camera, screenshare, and leave stay on screen. */
+/* Phone footer: clean wrapped 2-row floating icon controls with generous touch targets. */
 @media (max-width: 768px) {
   .footer {
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    align-items: stretch;
-    gap: 6px;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+    overflow: visible;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px max(8px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
     box-sizing: border-box;
-    background: color-mix(in srgb, var(--color-bg-page) 92%, white);
+    background: transparent;
   }
   .left {
     display: none;
@@ -76,19 +77,81 @@ defineProps<{
   .right {
     display: contents;
   }
+  .footer :deep(.recordGroup) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
   .footer :deep(button),
   .footer :deep(select) {
     pointer-events: auto;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin: 0;
     width: auto;
     flex: 0 0 auto;
-    min-width: 72px;
-    min-height: 40px;
-    padding: 6px;
+    height: 46px;
+    min-width: 46px;
+    min-height: 46px;
+    padding: 0 10px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+  .footer :deep(.ibtn) {
+    width: 46px;
+    height: 46px;
+    padding: 0;
+  }
+  .footer :deep(.ibtn svg) {
+    width: 23px;
+    height: 23px;
   }
   .footer :deep(.btn-leave-call) {
     flex: 0 0 auto;
-    font-size: 0.8rem;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border-radius: 9999px;
+  }
+}
+
+/* Short landscape phones: single compact transparent row to preserve floorplan space. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .footer {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: space-between;
+    padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    background: transparent;
+  }
+  .left {
+    display: none;
+  }
+  .center {
+    margin: 2px 8px;
+    gap: 6px;
+  }
+  .right {
+    margin-right: 8px;
+    min-width: auto;
+    gap: 6px;
+  }
+  .footer :deep(button),
+  .footer :deep(select) {
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .footer :deep(.ibtn),
+  .footer :deep(.recordBtn),
+  .footer :deep(.btn-leave-call) {
+    width: 44px;
+    height: 44px;
+    padding: 0;
   }
 }
 </style>
