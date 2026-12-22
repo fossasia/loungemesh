@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useLocalStore } from '@/stores/localStore';
+import RoomBackground from '@/components/room/RoomBackground.vue';
 
 const props = defineProps<{ identifier?: string }>();
 
@@ -18,12 +19,13 @@ const roomStyle = computed(() => {
 
 <template>
   <div class="room" :style="roomStyle" :data-identifier="props.identifier || ''">
+    <RoomBackground :event-identifier="props.identifier" />
     <slot />
   </div>
 </template>
 
 <style scoped>
-/* Transparent so the fixed viewport wallpaper shows through while panning. */
+/* Transparent canvas so world-anchored RoomBackground and neutral panRoot show through. */
 .room {
   position: relative;
   box-sizing: border-box;

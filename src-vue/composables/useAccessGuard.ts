@@ -30,6 +30,7 @@ export type AccessState =
 
 const SESSION_KEY = 'loungemesh:access';
 const accessEpoch = ref(0);
+let accessGeneration = 0;
 let memoryAccess: StoredAccess | null = null;
 
 function parseAvatar(value: unknown): string | undefined {
@@ -73,12 +74,17 @@ function readStoredAccess(): StoredAccess | null {
   }
 }
 
+function purgeExpiredAccess(): void {
+  removeStoredKey();
+  memoryAccess = null;
+  accessEpoch.value += 1;
+}
+
 function getStoredAccess(): StoredAccess | null {
   const parsed = readStoredAccess();
   if (!parsed) return null;
   if (new Date(parsed.expiresAt) < new Date()) {
-    removeStoredKey();
-    memoryAccess = null;
+    purgeExpiredAccess();
     return null;
   }
   return parsed;
@@ -92,13 +98,13 @@ function storeAccess(data: StoredAccess): void {
     /* storage full or private mode — keep in-memory fallback for current tab */
     memoryAccess = data;
   }
+  accessGeneration += 1;
   accessEpoch.value += 1;
 }
 
 export function clearStoredAccess(): void {
-  removeStoredKey();
-  memoryAccess = null;
-  accessEpoch.value += 1;
+  accessGeneration += 1;
+  purgeExpiredAccess();
 }
 
 export function getStoredJwt(): string | null {
@@ -118,13 +124,16 @@ export function getStoredOpaqueToken(): string | null {
 
 function commitRefreshedJwt(
   snapshot: StoredAccess,
+  startGen: number,
   jwt: string,
   expiresAt = snapshot.expiresAt,
 ): string {
+  if (startGen !== accessGeneration) return jwt;
   const latest = readStoredAccess();
-  if (latest && latest.jitsiRoom === snapshot.jitsiRoom && latest.grant === snapshot.grant) {
-    storeAccess({ ...latest, jwt, expiresAt });
+  if (latest && (latest.jitsiRoom !== snapshot.jitsiRoom || latest.grant !== snapshot.grant)) {
+    return jwt;
   }
+  storeAccess({ ...(latest ?? snapshot), jwt, expiresAt });
   return jwt;
 }
 
@@ -132,6 +141,7 @@ function commitRefreshedJwt(
 export async function refreshJwt(): Promise<string | null> {
   const stored = getStoredAccess();
   if (!stored) return null;
+  const startGen = accessGeneration;
 
   // Try integration session first
   try {
@@ -139,7 +149,7 @@ export async function refreshJwt(): Promise<string | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        return commitRefreshedJwt(stored, data.jwt);
+        return commitRefreshedJwt(stored, startGen, data.jwt);
       }
     }
   } catch {
@@ -160,7 +170,12 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
-        return commitRefreshedJwt(stored, data.jwt as string, data.expires_at ?? stored.expiresAt);
+        return commitRefreshedJwt(
+          stored,
+          startGen,
+          data.jwt as string,
+          data.expires_at ?? stored.expiresAt,
+        );
       }
     } catch {
       /* ignore */

@@ -539,6 +539,7 @@ describe('useAccessGuard.check', () => {
         jwt: 'expiring-jwt',
         displayName: 'Alice',
         jitsiRoom: 'room-exp',
+        avatar: 'https://eventyay.test/exp.png',
         opaqueToken: 'opaque-exp',
         expiresAt: new Date(now + 1000).toISOString(),
       }),
@@ -550,6 +551,8 @@ describe('useAccessGuard.check', () => {
       vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === '/api/integration/session') return { ok: false, status: 401 };
         vi.setSystemTime(now + 2000);
+        // Simulate a concurrent reader purging the expired entry while refresh is in flight
+        expect(getStoredAvatar('room-exp')).toBeNull();
         const body = JSON.parse(String(init?.body || '{}'));
         if (body.token === 'opaque-exp') {
           return {
@@ -563,6 +566,7 @@ describe('useAccessGuard.check', () => {
 
     expect(await refreshJwt()).toBe('extended-jwt');
     expect(getStoredJwt()).toBe('extended-jwt');
+    expect(getStoredAvatar('room-exp')).toBe('https://eventyay.test/exp.png');
 
     vi.stubGlobal(
       'fetch',
@@ -573,6 +577,29 @@ describe('useAccessGuard.check', () => {
     );
     expect(await refreshJwt()).toBe('second-refresh');
     vi.useRealTimers();
+  });
+
+  it('does not persist refreshed jwt if access was cleared while refresh was in flight', async () => {
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'old-jwt',
+        displayName: 'A',
+        jitsiRoom: 'room-cleared',
+        avatar: 'https://eventyay.test/cleared.png',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        clearStoredAccess();
+        return { ok: true, json: async () => ({ jwt: 'late-jwt' }) };
+      }),
+    );
+    expect(await refreshJwt()).toBe('late-jwt');
+    expect(getStoredJwt()).toBeNull();
+    expect(getStoredAvatar('room-cleared')).toBeNull();
   });
 
   it('does not overwrite when a new grant for the same room is stored in flight', async () => {

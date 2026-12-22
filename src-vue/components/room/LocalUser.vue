@@ -38,11 +38,14 @@ let attachedVideoTrack: typeof local.video;
 
 const style = computed(() => {
   const display = worldToRoom(local.pos, local.roomBounds);
+  const size = local.avatarSize;
   return {
     position: 'absolute' as const,
-    width: '200px',
+    width: `${size}px`,
+    height: `${size}px`,
     left: `${display.x}px`,
     top: `${display.y}px`,
+    '--avatar-size': `${size}px`,
   };
 });
 
@@ -214,6 +217,8 @@ defineExpose({ attach, videoEl });
 <style scoped>
 .dragSurface {
   position: relative;
+  width: 100%;
+  height: 100%;
   cursor: grab;
   touch-action: none;
 }
@@ -221,23 +226,26 @@ defineExpose({ attach, videoEl });
   cursor: grabbing;
 }
 .nameEditArea {
-  position: relative;
+  position: absolute;
+  left: 50%;
+  top: 100%;
   z-index: 4;
-  width: 100%;
-  max-width: 200px;
+  width: max-content;
+  max-width: var(--avatar-size, 200px);
+  transform: translateX(-50%);
   pointer-events: auto;
 }
 .stageTileHost {
   position: relative;
-  width: 200px;
+  width: 100%;
   z-index: 1;
   overflow: visible;
 }
 
 .videoContainer {
-  width: 200px;
-  height: 200px;
-  border-radius: 100px;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   position: relative;
   z-index: 1;
   overflow: visible;
@@ -245,8 +253,8 @@ defineExpose({ attach, videoEl });
 .vid {
   position: relative;
   z-index: 1;
-  width: 200px;
-  height: 200px;
+  width: 100%;
+  height: 100%;
   border-radius: 999px;
   object-fit: cover;
   background: #0f172a;
@@ -263,11 +271,13 @@ defineExpose({ attach, videoEl });
   50%       { box-shadow: 0 0 0 14px rgba(79, 110, 247, 0.28); }
 }
 .local {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: block;
   box-sizing: border-box;
-  transition: left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition:
+    left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    top 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    width 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    height 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   will-change: left, top;
 }
 .local.is-dragging {

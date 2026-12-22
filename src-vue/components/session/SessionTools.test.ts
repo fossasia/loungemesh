@@ -8,6 +8,7 @@ import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import SessionTools from './SessionTools.vue';
 
 const emojiPickerStub = {
+  props: ['layout', 'showCategories'],
   template:
     '<button type="button" class="emojiPickStub" @click="$emit(\'select\', \'👍\')">pick</button>',
 };
@@ -38,6 +39,7 @@ describe('SessionTools', () => {
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
     const { wrapper } = await mountSessionTools();
     await wrapper.find('[aria-label="Reactions"]').trigger('click');
+    expect(wrapper.findComponent(emojiPickerStub).props('showCategories')).toBe(false);
     await wrapper.find('.emojiPickStub').trigger('click');
     expect(cmdSpy).toHaveBeenCalledWith('react', expect.any(String));
     expect(features.panel).toBe('');
@@ -136,6 +138,7 @@ describe('SessionTools', () => {
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
     const { wrapper } = await mountSessionTools();
     await wrapper.find('[aria-label="Reactions"]').trigger('click');
+    expect(wrapper.findComponent(emojiPickerStub).props('showCategories')).toBe(false);
     await wrapper.find('.emojiPickStub').trigger('click');
     expect(cmdSpy).toHaveBeenCalledWith('react', expect.stringContaining('"id":"engine-user"'));
     wrapper.unmount();
@@ -149,6 +152,7 @@ describe('SessionTools', () => {
     vi.spyOn(getMediaEngineInstance(), 'getLocalUserId').mockReturnValue(undefined);
     const { wrapper } = await mountSessionTools();
     await wrapper.find('[aria-label="Reactions"]').trigger('click');
+    expect(wrapper.findComponent(emojiPickerStub).props('showCategories')).toBe(false);
     await wrapper.find('.emojiPickStub').trigger('click');
     expect(cmdSpy).not.toHaveBeenCalled();
     expect(features.panel).toBe('reactions');
