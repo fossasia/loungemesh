@@ -129,7 +129,7 @@ describe('SessionFeaturePanels', () => {
     expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"enabled":true'));
     await roomToggles[1].setValue(true);
     expect(cmdSpy).toHaveBeenCalledWith('stage', expect.stringContaining('"stagePromotionEnabled":true'));
-    await wrapper.find('.lobbyRow .pill').trigger('click');
+    expect(wrapper.find('.lobbyBlock').exists()).toBe(false);
     const peerCard = wrapper
       .findAll('.participantCard')
       .find((row) => row.text().includes('Peer'));
@@ -207,28 +207,6 @@ describe('SessionFeaturePanels', () => {
     features.sharedNotes = 'after';
     await flushPromises();
     expect((wrapper.find('.notesTa').element as HTMLTextAreaElement).value).toBe('after');
-    wrapper.unmount();
-  });
-
-  it('syncs notes and whiteboard access toggles', async () => {
-    const features = useSessionFeaturesStore();
-    const local = useLocalStore();
-    local.setMyID('host');
-    features.setHost('host');
-    features.panel = 'moderator';
-    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
-    const { wrapper } = await mountPanels();
-    const grantChecks = wrapper.findAll('.grantTable .grantCheck input');
-    await grantChecks[0].setValue(true);
-    await grantChecks[1].setValue(true);
-    expect(cmdSpy).toHaveBeenCalledWith(
-      'access',
-      expect.stringContaining('"notes":true'),
-    );
-    expect(cmdSpy).toHaveBeenCalledWith(
-      'access',
-      expect.stringContaining('"whiteboard":true'),
-    );
     wrapper.unmount();
   });
 
@@ -665,33 +643,14 @@ describe('SessionFeaturePanels', () => {
     wrapper.unmount();
   });
 
-  it('lets host and moderators invite attendees by email and share meeting links from People tab', async () => {
+  it('shows Participants tab in moderator panel without invite or share controls', async () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
-    const engine = getMediaEngineInstance();
-    const cmdSpy = vi.spyOn(engine, 'sendCommand');
 
     local.setMyID('mod-user');
     features.setHost('host-user');
     features.isVerifiedModerator = true;
     features.panel = 'moderator';
-
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ guestEmails: ['alice@example.com'], emailSent: true }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    });
-    const shareMock = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: shareMock,
-    });
 
     const { wrapper } = await mountWithApp(SessionFeaturePanels, {
       route: '/session/design-sync',
@@ -707,81 +666,16 @@ describe('SessionFeaturePanels', () => {
     expect(features.moderatorTab).toBe('room');
     await tabs[1].trigger('click');
 
-    // Open Add pane, validate blur/input, test invalid submission then valid submission
-    const addBtn = wrapper.find('[data-testid="people-add-btn"]');
-    await addBtn.trigger('click');
-    expect(features.peopleActionPane).toBe('add');
+    expect(wrapper.text()).toContain('Participants');
+    expect(wrapper.find('[data-testid="people-add-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="people-share-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="people-invite-form"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="people-share-card"]').exists()).toBe(false);
 
-    const emailInput = wrapper.find('#session-invite-emails');
-    await emailInput.trigger('blur');
-    await emailInput.setValue('invalid-email');
-    await wrapper.find('[data-testid="people-invite-form"]').trigger('submit');
-    await flushPromises();
-    expect(wrapper.find('#session-invite-error').text()).toContain('Invalid email address');
-
-    await emailInput.setValue('alice@example.com');
-    await emailInput.trigger('input');
-    await wrapper.find('[data-testid="people-invite-form"]').trigger('submit');
-    await flushPromises();
-    expect(cmdSpy).toHaveBeenCalledWith('lobby', expect.stringContaining('"action":"invite"'));
-    expect(wrapper.find('.inviteSuccessMsg').text()).toContain('alice@example.com');
-    expect(wrapper.text()).toContain('Invited (1)');
-
-    // Toggle Add closed, then open Share pane
-    await addBtn.trigger('click');
-    expect(features.peopleActionPane).toBe('');
-
-    const shareBtn = wrapper.find('[data-testid="people-share-btn"]');
-    await shareBtn.trigger('click');
-    expect(features.peopleActionPane).toBe('share');
-
-    const shareInput = wrapper.find('#session-share-link');
-    expect((shareInput.element as HTMLInputElement).value).toContain('/session/design-sync');
-    await shareInput.trigger('focus');
-
-    const copyBtn = wrapper.find('[data-testid="people-copy-link-btn"]');
-    await copyBtn.trigger('click');
-    await flushPromises();
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/session/design-sync'));
-    expect(copyBtn.text()).toContain('Copied!');
-    vi.advanceTimersByTime(2000);
-    await flushPromises();
-    expect(copyBtn.text()).toContain('Copy link');
-
-    // Copy failing branch
-    writeText.mockRejectedValueOnce(new Error('denied'));
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: undefined,
-    });
-    await copyBtn.trigger('click');
-    await flushPromises();
-    expect(copyBtn.text()).toContain('Copy link');
-
-    // Native share button (shared + cancelled)
-    const nativeBtn = wrapper.find('[data-testid="people-native-share-btn"]');
-    expect(nativeBtn.exists()).toBe(true);
-    await nativeBtn.trigger('click');
-    await flushPromises();
-    expect(features.stageMessage).toBe('Meeting link shared.');
-
-    const abortErr = new Error('cancelled');
-    abortErr.name = 'AbortError';
-    shareMock.mockRejectedValueOnce(abortErr);
-    features.stageMessage = '';
-    await nativeBtn.trigger('click');
-    await flushPromises();
-    expect(features.stageMessage).toBe('');
-
-    // Toggle Share pane closed
-    await shareBtn.trigger('click');
-    expect(features.peopleActionPane).toBe('');
-
-    vi.unstubAllGlobals();
     wrapper.unmount();
   });
 
-  it('hides chat and poll from default and participant permission chips when eventyayMeet is true', async () => {
+  it('hides chat and poll from participant permission chips when eventyayMeet is true', async () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
     const conference = useConferenceStore();
@@ -802,13 +696,8 @@ describe('SessionFeaturePanels', () => {
     const { wrapper } = await mountPanels();
     await flushPromises();
 
-    const defaultGroup = wrapper.find('[aria-label="Default permissions"]');
-    expect(defaultGroup.exists()).toBe(true);
-    const defaultLabels = defaultGroup.findAll('.chipLabel').map((el) => el.text());
-    expect(defaultLabels).not.toContain('Chat');
-    expect(defaultLabels).not.toContain('Polls');
-    expect(defaultLabels).toContain('Notes');
-    expect(defaultLabels).toContain('Board');
+    expect(wrapper.find('[aria-label="Default permissions"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Feature access');
 
     features.moderatorTab = 'people';
     await nextTick();
@@ -822,6 +711,95 @@ describe('SessionFeaturePanels', () => {
     expect(userLabels).toContain('Board');
 
     conference.removeUser('attendee1');
+    wrapper.unmount();
+  });
+
+  it('gives a normal host per-participant chips and no Feature access card', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
+    conference.addUser('host', { _displayName: 'Host' } as never);
+    conference.addUser('peer', { _displayName: 'Peer' } as never);
+    features.panel = 'moderator';
+    features.moderatorTab = 'room';
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const { wrapper } = await mountPanels();
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('Feature access');
+    expect(wrapper.text()).not.toContain('Default permissions for new participants');
+    expect(wrapper.find('[aria-label="Default permissions"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Room features');
+
+    features.moderatorTab = 'people';
+    await nextTick();
+
+    const peerGroup = wrapper.find('[aria-label="Permissions for Peer"]');
+    expect(peerGroup.exists()).toBe(true);
+    expect(peerGroup.findAll('.chipLabel').map((el) => el.text())).toEqual([
+      'Notes',
+      'Board',
+      'Polls',
+      'Moderator',
+      'Chat',
+    ]);
+    expect(wrapper.find('[aria-label="Permissions for Host"]').exists()).toBe(false);
+
+    cmdSpy.mockClear();
+    const notesChip = peerGroup
+      .findAll('.grantCheck')
+      .find((chip) => chip.text().includes('Notes'));
+    await notesChip!.find('input').setValue(false);
+
+    expect(features.userGrants.peer).toEqual({ notes: false });
+    const accessCalls = cmdSpy.mock.calls.filter(([name]) => name === 'access');
+    expect(accessCalls).toHaveLength(1);
+    expect(JSON.parse(accessCalls[0][1] as string)).toEqual({
+      userId: 'peer',
+      grants: { notes: false },
+      email: '',
+    });
+
+    cmdSpy.mockRestore();
+    wrapper.unmount();
+  });
+
+  it('lets Room features disable a feature room-wide and drops its participant chip', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
+    conference.addUser('host', { _displayName: 'Host' } as never);
+    conference.addUser('peer', { _displayName: 'Peer' } as never);
+    features.panel = 'moderator';
+    features.moderatorTab = 'room';
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const { wrapper } = await mountPanels();
+    await flushPromises();
+
+    const notesRow = wrapper
+      .findAll('.featureRow')
+      .find((row) => row.text().includes('Shared Notes'));
+    expect(notesRow).toBeTruthy();
+    await notesRow!.find('.featureToggleBtn').trigger('click');
+    await wrapper.find('.applyConfirmBtn').trigger('click');
+
+    expect(features.enabledFeatures.notes).toBe(false);
+    expect(cmdSpy).toHaveBeenCalledWith('config', expect.stringContaining('"notes":false'));
+
+    features.moderatorTab = 'people';
+    await nextTick();
+    const peerLabels = wrapper
+      .find('[aria-label="Permissions for Peer"]')
+      .findAll('.chipLabel')
+      .map((el) => el.text());
+    expect(peerLabels).not.toContain('Notes');
+    expect(peerLabels).toContain('Board');
+
+    cmdSpy.mockRestore();
     wrapper.unmount();
   });
 });

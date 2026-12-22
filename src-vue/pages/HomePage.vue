@@ -8,6 +8,7 @@ import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { formatSphereName } from '@/utils/formatSphereName';
+import { sessionNameError } from '@/utils/sessionName';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const router = useRouter();
@@ -21,6 +22,7 @@ const showScheduleModal = ref(false);
 const selectedMeeting = ref<ScheduledMeeting | null>(null);
 const showNewMenu = ref(false);
 const joinRoomName = ref('');
+const joinRoomError = ref<string | null>(null);
 const errorMsg = ref('');
 const infoMsg = ref('');
 
@@ -49,6 +51,8 @@ watch(
   },
   { deep: true }
 );
+
+let emojiPreloadTimer: ReturnType<typeof setTimeout> | null = null;
 
 onMounted(() => {
   local.stopAllLocalMedia();
@@ -94,11 +98,12 @@ onMounted(() => {
     }
   }
   
-  // Background preloader for emoji picker index
-  setTimeout(() => {
-    void import('@/utils/emojiMart').then(({ getEmojiIndex }) => {
+  // Background preloader for chat full emoji picker index
+  emojiPreloadTimer = setTimeout(() => {
+    emojiPreloadTimer = null;
+    void import('@/utils/emojiMart').then(({ getFullEmojiIndex }) => {
       try {
-        getEmojiIndex();
+        getFullEmojiIndex();
       } catch (err) {
         console.warn('Emoji preloader failed:', err);
       }
@@ -128,6 +133,10 @@ watch(
 );
 
 onUnmounted(() => {
+  if (emojiPreloadTimer) {
+    clearTimeout(emojiPreloadTimer);
+    emojiPreloadTimer = null;
+  }
   if (pollInterval) {
     clearInterval(pollInterval);
   }
@@ -160,6 +169,13 @@ function goSessionAuth(room: string) {
   conference.setDisplayName(name);
   conference.setConferenceName(room.trim());
   router.push(`/session/${room.trim()}`);
+}
+
+// Handler for the signed-in "Join Meeting" card
+function joinFromCard() {
+  joinRoomError.value = sessionNameError(joinRoomName.value.trim());
+  if (joinRoomError.value) return;
+  goSessionAuth(joinRoomName.value);
 }
 
 // Create an instant meeting
@@ -378,17 +394,19 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                       type="text"
                       placeholder="Enter code"
                       class="cardJoinInput"
-                      @keyup.enter="goSessionAuth(joinRoomName)"
+                      @input="joinRoomError = null"
+                      @keyup.enter="joinFromCard"
                     />
                     <button
                       type="button"
                       class="cardJoinBtn"
                       :disabled="!joinRoomName.trim()"
-                      @click="goSessionAuth(joinRoomName)"
+                      @click="joinFromCard"
                     >
                       Join
                     </button>
                   </div>
+                  <p v-if="joinRoomError" class="cardJoinError" role="alert">{{ joinRoomError }}</p>
                 </div>
 
               </div>
@@ -1659,6 +1677,14 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
 
 .cardJoinBtn:hover:not(:disabled) {
   background: #f0f4ff;
+}
+
+.actionCard .cardJoinError {
+  margin: 8px 0 0;
+  color: #fa5252;
+  font-size: 0.75rem;
+  font-weight: 600;
+  flex-grow: 0;
 }
 
 .cardJoinBtn:disabled {

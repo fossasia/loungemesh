@@ -36,11 +36,13 @@ const StagePreviewDialog = defineAsyncComponent(
 import { useLocalStore } from '@/stores/localStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
+import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import StatusScreen from '@/components/common/StatusScreen.vue';
 import { sessionIdentifier } from '@/utils/sessionIdentifier';
 import LeaveDialog from '@/components/session/LeaveDialog.vue';
+import LobbyInviteShare from '@/components/session/LobbyInviteShare.vue';
 import SessionRecordButton from '@/components/session/SessionRecordButton.vue';
 import { useSessionRecorder } from '@/composables/useSessionRecorder';
 import { useSessionRecording } from '@/composables/useSessionRecording';
@@ -48,7 +50,6 @@ import { useSessionExport } from '@/composables/useSessionExport';
 import { makeRecorderSources } from '@/utils/sessionRecorderSources';
 import { playUiSound } from '@/utils/uiSounds';
 import { minScale, preferredRoomScale } from '@/constants/pan';
-import { buildSessionShareUrl, copyMeetingShareLink } from '@/utils/sessionInviteShare';
 
 /** Absorbs `props: true` route param so it is not forwarded as a stray DOM attribute (multi-root page). */
 /* v8 ignore next */
@@ -62,6 +63,7 @@ const identifier = computed(() =>
 const local = useLocalStore();
 const conf = useConferenceStore();
 const features = useSessionFeaturesStore();
+const reconnectStore = useReconnectStore();
 const { disconnect, leaveRoom, engine } = useMediaEngine();
 const router = useRouter();
 
@@ -98,24 +100,11 @@ const selectedQuality = ref<'720p' | '480p'>('720p');
 
 const showLeaveDialog = ref(false);
 const showLobbyDropdown = ref(false);
-const quickShareCopied = ref(false);
+const lobbyMenuRef = ref<HTMLElement | null>(null);
 
-function openAddAttendeeQuick() {
-  showLobbyDropdown.value = false;
-  features.openModeratorPeoplePane('add');
-}
-
-async function quickShareMeetingLink() {
-  showLobbyDropdown.value = false;
-  features.openModeratorPeoplePane('share');
-  const url = buildSessionShareUrl(sessionId.value);
-  const copied = await copyMeetingShareLink(url);
-  if (copied) {
-    quickShareCopied.value = true;
-    features.setStageMessage('Meeting link copied to clipboard!');
-    window.setTimeout(() => {
-      quickShareCopied.value = false;
-    }, 2000);
+function onDocumentPointerDown(event: PointerEvent) {
+  if (showLobbyDropdown.value && !lobbyMenuRef.value?.contains(event.target as Node)) {
+    showLobbyDropdown.value = false;
   }
 }
 
@@ -146,8 +135,6 @@ watch(
   { immediate: true },
 );
 
-const latestLobbyWaiter = computed(() => features.lobbyWaiting[0] || null);
-
 function admitAll() {
   const waiters = [...features.lobbyWaiting];
   for (const w of waiters) {
@@ -164,23 +151,42 @@ function requestLeave() {
   void doLeave();
 }
 
+function runBestEffortSync(fn: () => void) {
+  try {
+    fn();
+  } catch {
+    // Best-effort teardown; intentional leave must still finish remaining cleanup and navigate
+  }
+}
+
 async function doLeave() {
   showLeaveDialog.value = false;
-  await recording.stopIfRecording();
-  if (features.stageOccupantId === local.id) {
-    demoteFromStage(engine, local.id);
+  reconnectStore.setIntentionalLeave(true);
+  try {
+    await recording.stopIfRecording();
+  } catch {
+    // Best-effort teardown
   }
-  local.setOnStage(false);
-  engine.setLocalParticipantProperty('onStage', false);
+  runBestEffortSync(() => {
+    if (features.stageOccupantId === local.id) {
+      demoteFromStage(engine, local.id);
+    }
+    local.setOnStage(false);
+    engine.setLocalParticipantProperty('onStage', false);
+  });
   // Await track release so the camera LED turns off before navigating away
-  await local.stopAllLocalMedia();
-  leaveRoom();
-  conf.leaveConference();
-  disconnect();
+  try {
+    await local.stopAllLocalMedia();
+  } catch {
+    // Best-effort teardown
+  }
+  runBestEffortSync(() => leaveRoom());
+  runBestEffortSync(() => conf.leaveConference());
+  runBestEffortSync(() => disconnect());
   if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
     window.parent.postMessage({ source: 'loungemesh', action: 'leave', event: 'hangup', type: 'hangup' }, '*');
   } else {
-    router.push('/');
+    await router.push('/');
   }
 }
 
@@ -219,6 +225,7 @@ watch(
 let handReminderInterval: any;
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
   handReminderInterval = setInterval(() => {
     const hasRemoteHand = Object.values(conf.users).some(u => 
       u.properties?.handRaised === true || u.properties?.handRaised === 'true'
@@ -230,6 +237,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   if (stageInviteInterval) {
     clearInterval(stageInviteInterval);
   }
@@ -275,53 +283,6 @@ onBeforeUnmount(() => {
   />
   <p v-if="features.stageMessage" class="stageToast" role="status">{{ features.stageMessage }}</p>
 
-  <!-- Google Meet-Style Floating Admission Banner for Host & Moderator -->
-  <Transition name="slide-down">
-    <div
-      v-if="roomOpen && (features.isHost || features.isModerator) && latestLobbyWaiter"
-      class="gmeetLobbyBanner"
-      role="alert"
-    >
-      <div class="bannerAvatar">
-        {{ (latestLobbyWaiter.name || 'G').slice(0, 2).toUpperCase() }}
-      </div>
-      <div class="bannerText">
-        <strong class="bannerName">{{ latestLobbyWaiter.name }}</strong>
-        <span class="bannerSubtitle">
-          {{ features.lobbyWaiting.length > 1 ? `and ${features.lobbyWaiting.length - 1} other(s) want to join` : 'wants to join this call' }}
-        </span>
-        <span v-if="latestLobbyWaiter.reason" class="bannerReason">"{{ latestLobbyWaiter.reason }}"</span>
-      </div>
-      <div class="bannerActions">
-        <button
-          type="button"
-          class="btnBannerDeny"
-          title="Deny entry"
-          @click="reject(latestLobbyWaiter.id)"
-        >
-          Deny
-        </button>
-        <button
-          type="button"
-          class="btnBannerAdmit"
-          title="Admit to meeting"
-          @click="approve(latestLobbyWaiter.id)"
-        >
-          Admit
-        </button>
-        <button
-          v-if="features.lobbyWaiting.length > 1"
-          type="button"
-          class="btnBannerAdmitAll"
-          title="Admit all waiting participants"
-          @click="admitAll"
-        >
-          Admit all ({{ features.lobbyWaiting.length }})
-        </button>
-      </div>
-    </div>
-  </Transition>
-
   <!-- Top Moderation Changes Banner -->
   <div
     v-if="features.canModerate && features.pendingModerationChanges.length > 0"
@@ -356,47 +317,27 @@ onBeforeUnmount(() => {
     </div>
   </div>
 
-  <!-- Top-right Host & Moderator Quick Actions (Add, Share, Lobby) -->
+  <!-- Top-right Host & Moderator Lobby Menu -->
   <div
     v-if="features.isHost || features.isModerator"
+    ref="lobbyMenuRef"
     class="lobbyMenuContainer"
+    @keydown.esc="showLobbyDropdown = false"
   >
-    <div class="hostQuickBar">
-      <button
-        type="button"
-        class="quickActionBtn"
-        data-testid="quick-add-attendee-btn"
-        title="Invite attendee by email"
-        @click="openAddAttendeeQuick"
-      >
-        <AppIcon name="user-plus" :size="15" />
-        <span class="quickActionLabel">Add</span>
-      </button>
-      <button
-        type="button"
-        class="quickActionBtn"
-        :class="{ copied: quickShareCopied }"
-        data-testid="quick-share-link-btn"
-        title="Copy and share meeting link"
-        @click="quickShareMeetingLink"
-      >
-        <AppIcon :name="quickShareCopied ? 'check' : 'share'" :size="15" />
-        <span class="quickActionLabel">{{ quickShareCopied ? 'Copied' : 'Share' }}</span>
-      </button>
-      <button
-        type="button"
-        class="lobbyMenuBtn"
-        :class="{ hasWaiters: features.lobbyWaiting.length > 0 }"
-        @click="showLobbyDropdown = !showLobbyDropdown"
-        title="Lobby Queue"
-      >
-        <AppIcon name="user" :size="16" />
-        <span class="lobbyBtnLabel">Lobby</span>
-        <span v-if="features.lobbyWaiting.length > 0" class="lobbyBadge">
-          {{ features.lobbyWaiting.length }}
-        </span>
-      </button>
-    </div>
+    <button
+      type="button"
+      class="lobbyMenuBtn"
+      :class="{ hasWaiters: features.lobbyWaiting.length > 0 }"
+      :aria-expanded="showLobbyDropdown"
+      @click="showLobbyDropdown = !showLobbyDropdown"
+      title="Lobby Queue"
+    >
+      <AppIcon name="user" :size="16" />
+      <span class="lobbyBtnLabel">Lobby</span>
+      <span v-if="features.lobbyWaiting.length > 0" class="lobbyBadge">
+        {{ features.lobbyWaiting.length }}
+      </span>
+    </button>
     <div v-if="showLobbyDropdown" class="lobbyDropdownCard">
       <div class="lobbyDropdownHeader">
         <h3>Waiting Room</h3>
@@ -452,6 +393,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+      <LobbyInviteShare :room-name="sessionId || features.resolveRoomName()" />
     </div>
   </div>
   <Transition name="fade">
@@ -571,14 +513,6 @@ onBeforeUnmount(() => {
     right: 8px;
     max-width: none;
   }
-  .gmeetLobbyBanner {
-    top: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-    border-radius: 16px;
-    padding: 8px;
-    gap: 8px;
-  }
   .lobbyMenuContainer {
     top: 8px;
     right: 8px;
@@ -590,40 +524,6 @@ onBeforeUnmount(() => {
   top: 14px;
   right: 18px;
   z-index: 6000;
-}
-
-.hostQuickBar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.quickActionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 20px;
-  border: 1px solid var(--line-light, #cbd5e1);
-  background: var(--btn-default-bg, #ffffff);
-  color: var(--color-text-default, #1e293b);
-  font-family: var(--font-body);
-  font-size: 0.85rem;
-  font-weight: var(--fw-medium, 500);
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-  transition: all 0.2s ease;
-}
-
-.quickActionBtn:hover {
-  background: var(--btn-default-bg-hover, #f8fafc);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
-.quickActionBtn.copied {
-  border-color: rgba(22, 163, 74, 0.45);
-  color: #15803d;
 }
 
 .lobbyMenuBtn {
@@ -677,6 +577,8 @@ onBeforeUnmount(() => {
   right: 0;
   top: calc(100% + 8px);
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
   background: rgba(255, 255, 255, 0.98);
   border: 1px solid rgba(79, 110, 247, 0.15);
   border-radius: 16px;
@@ -874,128 +776,6 @@ onBeforeUnmount(() => {
   color: var(--btn-primary-fg) !important;
 }
 
-/* Floating Google Meet Admission Banner */
-.gmeetLobbyBanner {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10003;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--color-bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--line-light);
-  border-radius: 16px;
-  padding: 8px 18px 8px 10px;
-  box-shadow: 0 12px 28px rgba(30, 34, 64, 0.12);
-  animation: bannerEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  max-width: calc(100vw - 32px);
-}
-
-.bannerAvatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 13px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.4);
-}
-
-.bannerText {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-
-.bannerName {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-mono10);
-}
-
-.bannerSubtitle {
-  font-size: 12px;
-  color: var(--color-mono30);
-}
-
-.bannerReason {
-  font-size: 11px;
-  color: var(--color-mono40);
-  font-style: italic;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bannerActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 6px;
-}
-
-.btnBannerDeny {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 9999px;
-  border: 1px solid var(--color-red100);
-  background: transparent;
-  color: var(--color-red100);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.btnBannerDeny:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #ffffff;
-}
-
-.btnBannerAdmit {
-  padding: 6px 16px;
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 9999px;
-  border: none;
-  background: #22c55e;
-  color: #ffffff;
-  cursor: pointer;
-  box-shadow: 0 2px 10px rgba(34, 197, 94, 0.4);
-  transition: all 0.15s ease;
-}
-
-.btnBannerAdmit:hover {
-  background: #16a34a;
-  transform: translateY(-1px);
-}
-
-.btnBannerAdmitAll {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 9999px;
-  border: 1px solid rgba(79, 110, 247, 0.4);
-  background: rgba(79, 110, 247, 0.2);
-  color: #818cf8;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.btnBannerAdmitAll:hover {
-  background: rgba(79, 110, 247, 0.35);
-  color: #ffffff;
-}
-
 .btnDropdownAdmitAll {
   padding: 3px 10px;
   font-size: 11px;
@@ -1017,17 +797,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-  transform: translate(-50%, -30px);
-  opacity: 0;
 }
 
 .modPendingBanner {

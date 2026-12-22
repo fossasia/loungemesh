@@ -801,9 +801,12 @@ describe('localStore', () => {
     store.setAudioRadius(500);
     expect(store.avatarSize).toBe(200);
     const center = store.pos.x + store.avatarSize / 2;
-    store.setAudioRadius(900);
-    expect(store.audioRadius).toBe(900);
+    store.setAudioRadius(1100);
+    expect(store.audioRadius).toBe(1100);
     expect(store.avatarSize).toBe(280);
+    expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
+    store.setAudioRadius(350);
+    expect(store.avatarSize).toBe(170);
     expect(store.pos.x + store.avatarSize / 2).toBeCloseTo(center);
     store.setAudioRadius(50);
     expect(store.audioRadius).toBe(300);
@@ -840,15 +843,20 @@ describe('localStore', () => {
     vi.useRealTimers();
   });
 
-  it('limits max zoom in empty rooms to keep the avatar on-screen', () => {
+  it('reclamps zoom to avatar-linked limits when hearing radius changes in empty rooms', () => {
     const store = useLocalStore();
     Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
-    expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 200, 5);
-    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: store.maxAllowedScale() });
+    const maxAtDefault = (0.28 * 800) / 200;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtDefault, 5);
+    store.setPanZoom({ pan: { x: 0, y: 0 }, scale: maxAtDefault });
+    const panBefore = { ...store.pan };
     store.setAudioRadius(1100);
-    expect(store.maxAllowedScale()).toBeCloseTo((0.28 * 800) / 280, 5);
-    expect(store.scale).toBeLessThanOrEqual(store.maxAllowedScale() + 1e-6);
+    expect(store.avatarSize).toBe(280);
+    const maxAtLarge = (0.28 * 800) / 280;
+    expect(store.maxAllowedScale()).toBeCloseTo(maxAtLarge, 5);
+    expect(store.scale).toBeCloseTo(maxAtLarge, 5);
+    expect(store.pan).toEqual(panBefore);
   });
 
   it('clamps avatar position inside background bounds and fits viewport', () => {
@@ -899,13 +907,22 @@ describe('localStore', () => {
     expect(store.isFittedToBackground).toBe(true);
 
     const cmd = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
-    store.setAudioRadius(700);
+    const fittedPan = { ...store.pan };
+    const fittedScale = store.scale;
+    store.setAudioRadius(1100);
     expect(store.avatarSize).toBe(280);
     expect(store.isFittedToBackground).toBe(true);
-    store.setPanZoom({ pan: store.pan, scale: store.scale });
-    store.setAudioRadius(400);
+    expect(store.scale).toBe(fittedScale);
+    expect(store.pan).toEqual(fittedPan);
+
+    store.setPanZoom({ pan: { x: store.pan.x - 10, y: store.pan.y - 10 }, scale: store.maxAllowedScale() });
+    const customPan = { ...store.pan };
+    const customScale = store.scale;
+    store.setAudioRadius(300);
     expect(store.avatarSize).toBe(160);
     expect(store.isFittedToBackground).toBe(false);
+    expect(store.scale).toBe(customScale);
+    expect(store.pan).toEqual(customPan);
     expect(cmd).toHaveBeenCalled();
     cmd.mockRestore();
   });
