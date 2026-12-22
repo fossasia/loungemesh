@@ -2,12 +2,13 @@
 import { ref, onMounted } from 'vue';
 import { playUiSound } from '@/utils/uiSounds';
 import { useAuthStore } from '@/stores/authStore';
+import { sessionNameError } from '@/utils/sessionName';
 
 const auth = useAuthStore();
 const username = ref('');
 const sessionName = ref('');
 const nameError = ref(false);
-const sessionError = ref(false);
+const sessionError = ref<string | null>(null);
 
 onMounted(() => {
   /* v8 ignore start */
@@ -30,7 +31,7 @@ function onSubmit(e: Event) {
   const room = sessionName.value.trim();
 
   nameError.value = user.length === 0;
-  sessionError.value = room.length === 0;
+  sessionError.value = sessionNameError(room);
 
   if (!nameError.value && !sessionError.value) {
     playUiSound('success');
@@ -77,12 +78,12 @@ function onSubmit(e: Event) {
             type="text"
             name="sessionName"
             placeholder="e.g. meet-lounge"
-            @input="sessionError = false"
+            @input="sessionError = null"
           />
           <input class="join" name="joinButton" type="submit" value="Join" />
         </fieldset>
         <Transition name="tooltip-fade">
-          <div v-if="sessionError" class="custom-tooltip">Session name is required</div>
+          <div v-if="sessionError" class="custom-tooltip">{{ sessionError }}</div>
         </Transition>
       </div>
     </div>
