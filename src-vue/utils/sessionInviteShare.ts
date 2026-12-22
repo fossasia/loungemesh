@@ -114,7 +114,12 @@ export function syncEmailInputAriaInvalid(
 export async function inviteAttendeesToSession(
   roomName: string,
   rawEmails: string,
-  engine: { sendCommand: (name: string, value: string) => void },
+  engine: {
+    sendCommand: (name: string, value: string) => void;
+    isJoined?: () => boolean;
+    on?: (event: 'conferenceJoined', fn: () => void) => void;
+    off?: (event: 'conferenceJoined', fn: () => void) => void;
+  },
 ): Promise<InviteAttendeesResult> {
   const features = useSessionFeaturesStore();
   if (!features.isHost && !features.isModerator) {
@@ -151,27 +156,66 @@ export async function inviteAttendeesToSession(
   const added = features.addInvitedEmails(valid);
   const email = features.controlEmail();
 
-  engine.sendCommand(
-    'lobby',
-    JSON.stringify({
-      action: 'invite',
-      emails: valid,
-      ...(email ? { email } : {}),
-    }),
-  );
+  const sendLobbyInvite = () => {
+    engine.sendCommand(
+      'lobby',
+      JSON.stringify({
+        action: 'invite',
+        emails: valid,
+        ...(email ? { email } : {}),
+      }),
+    );
 
-  const validSet = new Set(valid);
-  for (const waiter of [...features.lobbyWaiting]) {
-    const waiterEmail = (waiter.email || conference.users[waiter.id]?.email || '')
-      .trim()
-      .toLowerCase();
-    if (waiterEmail && validSet.has(waiterEmail)) {
-      engine.sendCommand(
-        'lobby',
-        JSON.stringify({ action: 'approve', id: waiter.id, ...(email ? { email } : {}) }),
-      );
-      features.approveLobby(waiter.id);
+    const validSet = new Set(valid);
+    for (const waiter of [...features.lobbyWaiting]) {
+      const waiterEmail = (waiter.email || conference.users[waiter.id]?.email || '')
+        .trim()
+        .toLowerCase();
+      if (waiterEmail && validSet.has(waiterEmail)) {
+        engine.sendCommand(
+          'lobby',
+          JSON.stringify({ action: 'approve', id: waiter.id, ...(email ? { email } : {}) }),
+        );
+        features.approveLobby(waiter.id);
+      }
     }
+  };
+
+  if (
+    typeof engine.isJoined === 'function' &&
+    !engine.isJoined() &&
+    typeof engine.on === 'function' &&
+    typeof engine.off === 'function'
+  ) {
+    const targetRoom = roomName.trim();
+    let active = true;
+    const cancel = () => {
+      active = false;
+      engine.off!('conferenceJoined', onJoined);
+      stopFeatures();
+      stopConference();
+    };
+    const onJoined = () => {
+      if (!active) return;
+      cancel();
+      const currentRoom = (features.currentRoomName || conference.conferenceName).trim();
+      if (targetRoom && currentRoom !== targetRoom) return;
+      sendLobbyInvite();
+    };
+    const stopFeatures = features.$onAction(({ name }) => {
+      if (name === 'resetForLeave') cancel();
+    });
+    const stopConference = conference.$onAction(({ name, args }) => {
+      if (
+        name === 'leaveConference' ||
+        (name === 'setConferenceName' && String(args[0]).trim() !== targetRoom)
+      ) {
+        cancel();
+      }
+    });
+    engine.on('conferenceJoined', onJoined);
+  } else {
+    sendLobbyInvite();
   }
 
   let emailSent = false;

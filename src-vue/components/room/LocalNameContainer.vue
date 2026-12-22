@@ -90,7 +90,7 @@ function onKeydown(e: KeyboardEvent) {
 <style scoped>
 .nameEditRoot {
   width: 100%;
-  max-width: 200px;
+  max-width: 100%;
 }
 .nameInput {
   margin-top: 5px;

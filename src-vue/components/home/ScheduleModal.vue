@@ -96,7 +96,7 @@ function removeGuestEmail(index: number) {
 
 function handleEmailKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' || e.key === ',' || e.key === ' ' || e.key === 'Tab') {
-    e.preventDefault();
+    if (e.key !== 'Tab') e.preventDefault();
     addGuestEmail();
   }
 }
@@ -143,7 +143,7 @@ function removeModEmail(index: number) {
 
 function handleModEmailKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' || e.key === ',' || e.key === ' ' || e.key === 'Tab') {
-    e.preventDefault();
+    if (e.key !== 'Tab') e.preventDefault();
     addModEmail();
   }
 }

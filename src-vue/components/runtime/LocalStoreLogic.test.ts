@@ -30,7 +30,7 @@ describe('LocalStoreLogic', () => {
   it('uses proximity worker when available', async () => {
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
-      terminate() {}
+      terminate() { }
       postMessage() {
         this.onmessage?.({
           data: { volumes: [{ id: 'u1', volume: 0.3 }] },
@@ -84,7 +84,7 @@ describe('LocalStoreLogic', () => {
     const volSpy = vi.spyOn(getMediaEngineInstance(), 'setParticipantVolume');
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
-      terminate() {}
+      terminate() { }
       postMessage() {
         this.onmessage?.({
           data: { volumes: [{ id: 'unknown', volume: 0.4 }] },
@@ -193,7 +193,7 @@ describe('LocalStoreLogic', () => {
   it('publishes speaking state via participant property', async () => {
     vi.mocked(watchTrackSpeaking).mockImplementation((_track, onChange) => {
       onChange(true);
-      return () => {};
+      return () => { };
     });
     const conference = useConferenceStore();
     const local = useLocalStore();
@@ -211,11 +211,98 @@ describe('LocalStoreLogic', () => {
 
   it('recenters viewport on window resize', async () => {
     const local = useLocalStore();
-    const resetSpy = vi.spyOn(local, 'resetViewportForRoom');
+    local.setLocalPosition({ x: 2500, y: 2600 });
+    Object.defineProperty(window, 'innerWidth', { value: 480, configurable: true });
+    local.setPanZoom({ pan: { x: -5500, y: 0 }, scale: 1 });
+    const panBefore = { ...local.pan };
+    const resizeSpy = vi.spyOn(local, 'handleViewportResize');
     const { wrapper } = await mountWithApp(LocalStoreLogic);
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
     window.dispatchEvent(new Event('resize'));
-    expect(resetSpy).toHaveBeenCalled();
-    resetSpy.mockRestore();
+    expect(resizeSpy).toHaveBeenCalled();
+    expect(local.pos).toEqual({ x: 2500, y: 2600 });
+    expect(local.pan.x).toBeGreaterThan(panBefore.x);
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    resizeSpy.mockRestore();
+    wrapper.unmount();
+  });
+
+  it('recomputes proximity volumes when local audioRadius changes', async () => {
+    let workerInstance: { postMessage: ReturnType<typeof vi.fn> } | undefined;
+    class MockWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      postMessage = vi.fn();
+      terminate() {}
+      constructor() {
+        workerInstance = this;
+      }
+    }
+    vi.stubGlobal('Worker', MockWorker);
+    const local = useLocalStore();
+    const conference = useConferenceStore();
+    local.setMyID('me');
+    conference.addUser('far');
+    conference.users.far.avatarSize = undefined;
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+    workerInstance?.postMessage.mockClear();
+    local.setAudioRadius(900);
+    await nextTick();
+    expect(workerInstance?.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ audioRadius: 900 }),
+    );
+    wrapper.unmount();
+  });
+
+  it('recomputes proximity volumes without worker and ignores radius changes without local id', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('no worker');
+        }
+      },
+    );
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    conference.addUser('u1');
+    conference.patchUser('u1', { pos: { x: 400, y: 0 }, avatarSize: undefined });
+    local.pos = { x: 0, y: 0 };
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+
+    local.id = '';
+    local.setAudioRadius(1000);
+    await nextTick();
+
+    local.setMyID('me');
+    local.setAudioRadius(800);
+    await nextTick();
+    expect(conference.users.u1.volume).toBeCloseTo(0.5, 2);
+    wrapper.unmount();
+  });
+
+  it('4.x proximity applies full volume when sphere centers overlap (no worker)', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('no worker');
+        }
+      },
+    );
+    const conference = useConferenceStore();
+    const local = useLocalStore();
+    local.setMyID('me');
+    local.pos = { x: 0, y: 0 };
+    local.avatarSize = 200;
+    conference.addUser('buddy');
+    conference.patchUser('buddy', { pos: { x: 0, y: 0 }, avatarSize: 200 });
+    const { wrapper } = await mountWithApp(LocalStoreLogic);
+    await flushPromises();
+    local.setLocalPosition({ x: 0, y: 0 });
+    await nextTick();
+    expect(conference.users.buddy.volume).toBeCloseTo(1, 2);
     wrapper.unmount();
   });
 
@@ -420,7 +507,7 @@ describe('LocalStoreLogic', () => {
     class MockWorker {
       onmessage: ((e: MessageEvent) => void) | null = null;
       postMessage = vi.fn();
-      terminate() {}
+      terminate() { }
       constructor() {
         workerInstance = this;
       }

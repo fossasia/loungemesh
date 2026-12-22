@@ -301,12 +301,16 @@ describe('LobbyOverlay', () => {
     const conference = useConferenceStore();
     const leaveConfSpy = vi.spyOn(conference, 'leaveConference');
 
+    const { useReconnectStore } = await import('@/stores/reconnectStore');
+    const reconnect = useReconnectStore();
     const { wrapper, router } = await mountWithApp(LobbyOverlay);
     const routerSpy = vi.spyOn(router, 'push');
 
     // Cancel Request button in Pending view
     await wrapper.find('.btnCancel').trigger('click');
     await flushPromises();
+
+    expect(reconnect.isIntentionalLeave).toBe(true);
 
     expect(stopSpy).toHaveBeenCalled();
     expect(mockLeaveRoom).toHaveBeenCalled();
@@ -356,6 +360,29 @@ describe('LobbyOverlay', () => {
     await flushPromises();
     expect(mockSendCommand).not.toHaveBeenCalled();
     expect(mockLeaveRoom).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('completes lobby exit cleanup and navigation even when stopAllLocalMedia rejects', async () => {
+    const features = useSessionFeaturesStore();
+    features.lobbyEnabled = true;
+    features.localLobbyPending = true;
+
+    const local = useLocalStore();
+    vi.spyOn(local, 'stopAllLocalMedia').mockRejectedValueOnce(new Error('media release failed'));
+    const conference = useConferenceStore();
+    const leaveConfSpy = vi.spyOn(conference, 'leaveConference');
+
+    const { wrapper, router } = await mountWithApp(LobbyOverlay);
+    const routerSpy = vi.spyOn(router, 'push');
+
+    await wrapper.find('.btnCancel').trigger('click');
+    await flushPromises();
+
+    expect(mockLeaveRoom).toHaveBeenCalled();
+    expect(leaveConfSpy).toHaveBeenCalled();
+    expect(mockDisconnect).toHaveBeenCalled();
+    expect(routerSpy).toHaveBeenCalledWith('/');
     wrapper.unmount();
   });
 });
