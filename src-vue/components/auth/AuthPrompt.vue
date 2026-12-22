@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
+import AppIcon from '@/components/ui/AppIcon.vue';
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -11,6 +12,7 @@ const auth = useAuthStore();
 const isLogin = ref(true);
 const email = ref('');
 const password = ref('');
+const showPassword = ref(false);
 const displayName = ref('');
 const errorMsg = ref('');
 const loading = ref(false);
@@ -160,14 +162,24 @@ function clearErrors() {
           <label for="password">
             Password<span class="required-marker">*</span>
           </label>
-          <input
-            id="password"
-            v-model="password"
-            :class="{ 'input-error': passwordError }"
-            type="password"
-            placeholder="••••••••"
-            @input="passwordError = false; errorMsg = ''"
-          />
+          <div class="passwordField">
+            <input
+              id="password"
+              v-model="password"
+              :class="{ 'input-error': passwordError }"
+              :type="showPassword ? 'text' : 'password'"
+              placeholder="••••••••"
+              @input="passwordError = false; errorMsg = ''"
+            />
+            <button
+              type="button"
+              class="passwordToggle"
+              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              @click="showPassword = !showPassword"
+            >
+              <AppIcon :name="showPassword ? 'eye-off' : 'eye'" :size="18" />
+            </button>
+          </div>
           <Transition name="tooltip-fade">
             <div v-if="passwordError" class="custom-tooltip">Password is required</div>
           </Transition>
@@ -374,6 +386,47 @@ function clearErrors() {
 
 .inputGroup input.input-error:focus {
   box-shadow: 0 0 0 4px rgba(250, 82, 82, 0.15);
+}
+
+.passwordField {
+  position: relative;
+}
+
+.passwordField input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 44px;
+}
+
+/* Edge draws its own reveal button, which would duplicate ours. */
+.passwordField input::-ms-reveal {
+  display: none;
+}
+
+.passwordToggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: var(--color-mono30, #6970a0);
+  cursor: pointer;
+}
+
+.passwordToggle:hover {
+  color: #4f6ef7;
+}
+
+.passwordToggle:focus-visible {
+  outline: 2px solid #4f6ef7;
+  outline-offset: -4px;
 }
 
 .submitBtn {

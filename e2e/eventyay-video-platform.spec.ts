@@ -75,9 +75,8 @@ test.describe('Eventyay Video Platform Embedded LoungeMesh Suite', () => {
       await expect(roleBadge).not.toContainText('Moderator');
     }
 
-    // Host-only quick actions must NOT be visible to attendee
-    await expect(iframeLocator.getByTestId('quick-add-attendee-btn')).not.toBeVisible();
-    await expect(iframeLocator.getByTestId('quick-share-link-btn')).not.toBeVisible();
+    // Host-only lobby controls must NOT be visible to attendee
+    await expect(iframeLocator.locator('.lobbyMenuBtn')).not.toBeVisible();
 
     // Moderator/Host controls button must NOT be visible to attendee (Zero privilege leak)
     await expect(footer.getByRole('button', { name: 'Moderator' })).not.toBeVisible();
@@ -133,9 +132,8 @@ test.describe('Eventyay Video Platform Embedded LoungeMesh Suite', () => {
     const roleBadge = iframeLocator.getByTestId('header-role-badge');
     await expect(roleBadge).toContainText('Host', { timeout: 15000 });
 
-    // Host quick action buttons ARE visible to host
-    await expect(iframeLocator.getByTestId('quick-add-attendee-btn')).toBeVisible();
-    await expect(iframeLocator.getByTestId('quick-share-link-btn')).toBeVisible();
+    // Host lobby menu button IS visible to host
+    await expect(iframeLocator.locator('.lobbyMenuBtn')).toBeVisible();
 
     // Moderator/Host controls button IS visible to host
     const modBtn = footer.getByRole('button', { name: 'Moderator' });
@@ -280,8 +278,8 @@ test.describe('Eventyay Video Platform Embedded LoungeMesh Suite', () => {
     const roleBadge = iframeLocator.getByTestId('header-role-badge');
     await expect(roleBadge).toContainText('Host', { timeout: 15000 });
 
-    // Host quick action buttons ARE visible to host
-    await expect(iframeLocator.getByTestId('quick-add-attendee-btn')).toBeVisible();
+    // Host lobby menu button IS visible to host
+    await expect(iframeLocator.locator('.lobbyMenuBtn')).toBeVisible();
 
     // Verify via direct API call as well
     const hostResult = await page.evaluate(async () => {
