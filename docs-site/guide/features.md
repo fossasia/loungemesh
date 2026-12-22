@@ -131,7 +131,7 @@ Hosts can open the **Room Settings Modal** to configure:
 
 1. From the home screen, click **Schedule Meeting**.
 2. Input meeting title, description, date/time, and recurrence rules (Daily, Weekly, Monthly). Date and time are in your own time zone, which the form shows. The start must be now or later; an earlier time shows an error under the fields and is not saved. A recurring meeting may start in the past: the form shows a warning and saves it. When editing a meeting that already started, other changes can be saved as long as the start time is left unchanged.
-3. Add participant email addresses for automatic calendar invites.
+3. Add guest and moderator email addresses for automatic calendar invites. Enter, comma, or space adds an address. Tab and Shift+Tab also add valid addresses while moving focus through the form. Invalid addresses stay in the field with an inline error and do not block keyboard navigation.
 4. If connected to Google Calendar, the meeting synchronizes two-way with AES-256 encrypted OAuth credentials.
 
 ---

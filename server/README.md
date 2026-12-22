@@ -126,6 +126,8 @@ DATABASE_URL="postgresql://<db_user>:<db_password>@postgres:5432/loungemesh?sche
 
 ### Meeting Lifecycle
 
+The scheduling form builds `guestEmails` and `moderatorEmails` lists before submitting a meeting. Tab and Shift+Tab add valid email drafts and move focus between controls; invalid drafts stay visible with an inline error.
+
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/meetings` | Create a new scheduled or ad-hoc room. Caches sanitized config in Redis. A scheduled room needs a valid ISO 8601 `startTime` that is not in the past unless the meeting recurs (5-minute clock allowance), otherwise `400`. `PUT /api/meetings/:id` applies the same check only when the start time changes. |
