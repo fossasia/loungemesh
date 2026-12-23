@@ -40,6 +40,7 @@ When developing or modifying features, verify that the following user flows func
    - Live Polling: Create poll, anonymous voting, real-time vote tally, reveal/close.
 6. **Moderation & Room Administration**:
    - Top-left header pill (`AppHeader.vue`): Shows `Connecting…` / `In lobby` while joining, and badges only `Host` / `Moderator` once in the room (never `Attendee`).
+   - Lobby sharing: Verify that a failed copy after a successful one clears the confirmation and selects the URL for manual copying. Check pending permissions and room changes during a copy.
    - Host room settings modal: Left-aligned grouped cards with accessible switches for feature toggles (chat, notes, whiteboard, poll, stage) and lobby policy.
    - Moderator resolution & assistance: Email-invited (`moderatorEmails`), bridge-property (`role: 'moderator'`), and runtime-granted (`userGrants[id].moderator`) moderators are consistently badged as `Moderator` and can manage polls, promote presenters to stage, and moderate attendees.
    - Live attendee invitation (`Add`) & meeting link sharing (`Share`): Hosts and moderators (never regular attendees) can invite attendee emails in-call (`POST /api/meetings/state/:roomName/invite` + XMPP `lobby` `action: 'invite'` + automatic lobby admission for matching emails) and copy/share `/session/:roomName` from the top-right quick bar or the `People` tab.
