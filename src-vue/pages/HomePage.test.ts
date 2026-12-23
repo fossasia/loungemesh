@@ -4,6 +4,7 @@ import { mountWithApp } from '@/test/mountApp';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
+import { flushPromises } from '@vue/test-utils';
 import HomePage from './HomePage.vue';
 
 const { getFullEmojiIndexSpy } = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ describe('HomePage', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     getFullEmojiIndexSpy.mockClear();
+    vi.restoreAllMocks();
     vi.useFakeTimers();
   });
 
@@ -34,10 +36,35 @@ describe('HomePage', () => {
     wrapper.unmount();
   });
 
-  it('mounts and submits username and session', async () => {
+  it('prompts sign-in when an unsigned user tries to join a room that does not exist yet', async () => {
     const auth = useAuthStore();
     auth.loading = false;
     auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: null, isInvited: false }),
+    } as Response);
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('new-room');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(auth.showAuthPrompt).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('mounts and submits username and session for an existing room', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: 'host-1', isInvited: false }),
+    } as Response);
 
     const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
     expect(wrapper.text()).toContain('LoungeMesh');
@@ -46,8 +73,116 @@ describe('HomePage', () => {
     await inputs[0].setValue('Alex');
     await inputs[1].setValue('my-room');
     await wrapper.find('form').trigger('submit');
+    await flushPromises();
     expect(useConferenceStore().displayName).toBe("Alex's Sphere");
     expect(push).toHaveBeenCalledWith('/session/my-room');
+    wrapper.unmount();
+  });
+
+  it('ignores stale guest lookup responses after a newer submission', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+
+    let resolveFirst!: (val: Response) => void;
+    let resolveSecond!: (val: Response) => void;
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('alpha');
+    await wrapper.find('form').trigger('submit');
+
+    await inputs[1].setValue('beta');
+    await wrapper.find('form').trigger('submit');
+
+    resolveSecond({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: 'host-2', isInvited: false }),
+    } as Response);
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith('/session/beta');
+
+    resolveFirst({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: null, isInvited: false }),
+    } as Response);
+    await flushPromises();
+    expect(auth.showAuthPrompt).toBe(false);
+    expect(push).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it('invalidates guest lookup on auth change (during json parse) and on unmount (error path)', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+
+    let resolveJson!: (val: unknown) => void;
+    let rejectErr!: (err: Error) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/meetings/upcoming')) {
+        return Promise.resolve({ ok: false, json: async () => [] } as Response);
+      }
+      if (url.includes('slow-json')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => new Promise((r) => { resolveJson = r; }),
+        } as unknown as Response);
+      }
+      return new Promise((_r, rej) => { rejectErr = rej; });
+    });
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('slow-json');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    // Signing in invalidates the in-flight lookup
+    auth.isAuthenticated = true;
+    await flushPromises();
+    resolveJson({ role: 'attendee', hostId: null, isInvited: false });
+    await flushPromises();
+    expect(auth.showAuthPrompt).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+
+    // Error after unmount must be ignored
+    auth.isAuthenticated = false;
+    await flushPromises();
+    const inputs2 = wrapper.findAll('input[type="text"]');
+    await inputs2[0].setValue('Alex');
+    await inputs2[1].setValue('err-room');
+    await wrapper.find('form').trigger('submit');
+    wrapper.unmount();
+    rejectErr(new Error('network'));
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('falls back to navigating when the room lookup times out', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('timeout-room');
+    await wrapper.find('form').trigger('submit');
+
+    vi.advanceTimersByTime(5000);
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith('/session/timeout-room');
     wrapper.unmount();
   });
 

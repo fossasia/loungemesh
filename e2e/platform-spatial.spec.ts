@@ -316,7 +316,7 @@ test.describe('Platform spatial — host floorplan', () => {
     const scaleAtSmallest = await panScale(page);
     const panAtSmallest = await panTranslate(page);
     expect(scaleAtSmallest).toBeGreaterThanOrEqual(scaleBefore - 0.001);
-    expect(scaleAtSmallest).toBeCloseTo(Math.max(scaleBefore, 64 / 160), 2);
+    expect(scaleAtSmallest).toBeCloseTo(scaleBefore, 2);
 
     await slider.fill('70');
     await expect.poll(() => avatarWorldSize(page)).toBe(170);
@@ -339,7 +339,7 @@ test.describe('Platform spatial — host floorplan', () => {
     }
     await page.waitForTimeout(400);
     const zoomed = await panScale(page);
-    expect(zoomed).toBeGreaterThan(64 / 160);
+    expect(zoomed).toBeGreaterThan(scaleAtSmallest);
     await slider.fill('60');
     await expect.poll(() => avatarWorldSize(page)).toBe(160);
     await page.waitForTimeout(300);

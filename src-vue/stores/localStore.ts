@@ -22,6 +22,7 @@ import {
   spreadInitialUserPosition,
   userSize,
   type BackgroundBounds,
+  type BackgroundFitMode,
   type PanVec,
   type RoomBounds,
 } from '@/constants/pan';
@@ -185,15 +186,30 @@ export const useLocalStore = defineStore('local', {
     activePanBounds(): RoomBounds {
       return this.backgroundBounds ? backgroundToRoomBounds(this.backgroundBounds) : this.roomBounds;
     },
+    backgroundFitMode(): BackgroundFitMode {
+      return 'cover';
+    },
     minAllowedScale(): number {
       if (!this.backgroundBounds) return minScale;
-      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).minZoom;
+      return backgroundZoomLimits(
+        this.backgroundBounds,
+        this.avatarSize,
+        window.innerWidth,
+        window.innerHeight,
+        this.backgroundFitMode(),
+      ).minZoom;
     },
     maxAllowedScale(): number {
       if (!this.backgroundBounds) {
         return Math.max(minScale, avatarScreenZoomCap(this.avatarSize));
       }
-      return backgroundZoomLimits(this.backgroundBounds, this.avatarSize).maxZoom;
+      return backgroundZoomLimits(
+        this.backgroundBounds,
+        this.avatarSize,
+        window.innerWidth,
+        window.innerHeight,
+        this.backgroundFitMode(),
+      ).maxZoom;
     },
     ensureRoomBounds() {
       const conference = useConferenceStore();
@@ -217,12 +233,14 @@ export const useLocalStore = defineStore('local', {
       this.isFittedToBackground = !!options?.fitted;
       const scale = clampScale(payload.scale, this.minAllowedScale(), this.maxAllowedScale());
       this.scale = scale;
+      const isContainBg = Boolean(this.backgroundBounds) && this.backgroundFitMode() === 'contain';
       this.pan = clampPan(
         payload.pan,
         scale,
         this.activePanBounds(),
         this.backgroundBounds ? 0 : undefined,
         this.backgroundBounds ? 'window' : 'visible',
+        isContainBg,
       );
     },
     fitViewportToBackground() {
@@ -232,8 +250,10 @@ export const useLocalStore = defineStore('local', {
         window.innerWidth,
         window.innerHeight,
         this.avatarSize,
+        this.backgroundFitMode(),
       );
       this.setPanZoom(next, { fitted: true });
+      void nextTick(() => this.calculateUsersOnScreen());
     },
     setBackgroundBounds(bounds: BackgroundBounds | null, options?: { autoFit?: boolean }) {
       this.backgroundBounds = bounds;
