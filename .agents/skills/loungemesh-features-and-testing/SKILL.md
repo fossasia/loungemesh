@@ -16,7 +16,7 @@ This skill documents all critical user flows in LoungeMesh and outlines testing 
 When developing or modifying features, verify that the following user flows function correctly:
 
 1. **Room Entry & Access Control**:
-   - Direct Join: Name input & avatar selection.
+   - Direct Join: Name input & avatar selection. Session names containing `/` are rejected with an inline error (`sessionNameError` in `src-vue/utils/sessionName.ts`), since they would break the `/session/:id` route.
    - Eventyay Gated Entry: Opaque token exchange, Jitsi JWT generation, capability assignment.
    - PIN Protection: Modal challenge, verification against backend, rejection on invalid PIN without leaking `joinPin`.
    - Lobby & Admission: invited emails enter directly. Everyone else waits. The default form asks only for a name; the details form also requires an email. Nothing is prefilled. A waiting client does not publish camera or microphone, and people already inside do not see or hear them. Cancel and leave clear the host's knock list. Only the host or a moderator can deny entry, and waiting-room `Admit`, `Deny`, and `Admit all` controls live solely in the top-right `Lobby` dropdown (`lobbyMenuBtn` / `lobbyDropdownCard`) without a duplicate floating banner or Room-settings queue. Admit and deny apply as the command arrives.
@@ -40,13 +40,14 @@ When developing or modifying features, verify that the following user flows func
    - Live Polling: Create poll, anonymous voting, real-time vote tally, reveal/close.
 6. **Moderation & Room Administration**:
    - Top-left header pill (`AppHeader.vue`): Shows `Connecting…` / `In lobby` while joining, and badges only `Host` / `Moderator` once in the room (never `Attendee`).
-   - Host room settings modal: Left-aligned grouped cards with accessible switches for feature toggles (chat, notes, whiteboard, poll, stage), lobby policy, and default feature chips.
+   - Host room settings modal: Left-aligned grouped cards with accessible switches for feature toggles (chat, notes, whiteboard, poll, stage) and lobby policy.
    - Moderator resolution & assistance: Email-invited (`moderatorEmails`), bridge-property (`role: 'moderator'`), and runtime-granted (`userGrants[id].moderator`) moderators are consistently badged as `Moderator` and can manage polls, promote presenters to stage, and moderate attendees.
    - Live attendee invitation (`Add`) & meeting link sharing (`Share`): Hosts and moderators (never regular attendees) can invite attendee emails in-call (`POST /api/meetings/state/:roomName/invite` + XMPP `lobby` `action: 'invite'` + automatic lobby admission for matching emails) and copy/share `/session/:roomName` from the top-right quick bar or the `People` tab.
    - Soft mute (`mute`), soft disable camera (`camera_off`), per-attendee force-lock mic & camera (`lock_media` / `mediaLocks`), & kick attendee (`kick`, redirected to `/kicked`).
    - Custom floorplan background (`RoomBackground.vue`) via upload: short side at least `1080px`, long side at most `2×` the short side, encodes no smaller than a `720px` short side, preserves PNG/WebP transparency and HiDPI sharpness (`~1.2 MB` API persistence via 2 MB Express JSON limit + `cache: 'no-store'` reload, with automatic chunked XMPP fallback when unpersisted), renders at invariant canonical world coordinates with `object-fit: contain` across all devices, covers the viewport on join/upload, and clamps avatars inside diagram edges.
 7. **Scheduling & Calendar Sync**:
    - Meeting schedule modal with recurrence rules and email invites.
+   - Guest and moderator email fields must allow native Tab and Shift+Tab focus navigation while committing valid email drafts. Invalid drafts retain inline errors without trapping focus. Enter, comma, and space still add emails without submitting the form. Browser regressions are in `e2e/scheduler-keyboard.spec.ts`.
    - Google Calendar two-way synchronization via AES-256 encrypted OAuth.
 8. **Network Resilience & Recovery**:
    - Automatic WebRTC reconnection on network drop.

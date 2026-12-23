@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/db.js';
 import { redisClient } from '../config/redis.js';
@@ -295,10 +296,6 @@ export async function createMeeting(req: Request, res: Response) {
     return res.status(401).json({ error: 'Unauthorized: Account required to create meeting' });
   }
 
-  const attendeeInput = attendeeEmails ?? guestEmails;
-  const guests = Array.isArray(attendeeInput) ? attendeeInput : [];
-  const moderators = Array.isArray(moderatorEmails) ? moderatorEmails : [];
-
   const start = parseOptionalDate(startTime);
   if (start === undefined) {
     return res.status(400).json({ error: 'Invalid startTime' });
@@ -311,8 +308,10 @@ export async function createMeeting(req: Request, res: Response) {
   if (spanError) {
     return res.status(400).json({ error: spanError });
   }
-
   try {
+    const guests = mergeEmailLists(attendeeEmails ?? guestEmails);
+    const moderators = mergeEmailLists(moderatorEmails);
+
     const existing = await prisma.meeting.findUnique({ where: { roomName } });
     if (existing) {
       return res.status(400).json({ error: 'Room name already in use' });
@@ -400,35 +399,65 @@ export async function createMeeting(req: Request, res: Response) {
 
 export async function getUpcomingMeetings(req: Request, res: Response) {
   const hostId = req.user!.id;
-  const email = req.user!.email;
+  const normalizedEmail = req.user!.email.trim().toLowerCase();
+  const now = new Date();
 
   try {
-    const meetings = await prisma.meeting.findMany({
-      where: {
-        isScheduled: true,
-        AND: [
-          {
-            OR: [
-              { hostId },
-              { guestEmails: { has: email } },
-              { moderatorEmails: { has: email } }
-            ]
+    const meetings = await prisma.$transaction(
+      async (tx) => {
+        const matched = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Meeting"
+          WHERE "isScheduled" = true
+            AND ("startTime" >= ${now} OR ("recurrence" IS NOT NULL AND "recurrence" <> 'NONE'))
+            AND (
+              "hostId" = ${hostId}
+              OR (
+                ${normalizedEmail} <> ''
+                AND (
+                  EXISTS (SELECT 1 FROM unnest("guestEmails") AS g(email) WHERE LOWER(BTRIM(g.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+                  OR EXISTS (SELECT 1 FROM unnest("moderatorEmails") AS m(email) WHERE LOWER(BTRIM(m.email, E' \t\r\n\v\f')) = ${normalizedEmail})
+                )
+              )
+            )
+        `;
+
+        if (matched.length === 0) {
+          return [];
+        }
+
+        return tx.meeting.findMany({
+          where: { id: { in: matched.map((row) => row.id) } },
+          select: {
+            id: true,
+            title: true,
+            roomName: true,
+            hostId: true,
+            isScheduled: true,
+            startTime: true,
+            endTime: true,
+            recurrence: true,
+            description: true,
+            guestEmails: true,
+            moderatorEmails: true,
+            googleEventId: true,
+            configs: {
+              select: {
+                lobbyEnabled: true,
+                lobbyForm: true,
+                stagePromotionEnabled: true,
+                allowParticipantRecording: true,
+                notesTemplate: true,
+                userGrants: true,
+              },
+            },
           },
-          {
-            OR: [
-              { startTime: { gte: new Date() } },
-              { recurrence: { not: 'NONE' } },
-            ],
-          }
-        ]
+          orderBy: {
+            startTime: 'asc',
+          },
+        });
       },
-      include: {
-        configs: true,
-      },
-      orderBy: {
-        startTime: 'asc',
-      },
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     return res.json(meetings);
   } catch (err) {
@@ -501,8 +530,8 @@ export async function updateMeeting(req: Request, res: Response) {
       : undefined;
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
-    const guests = Array.isArray(attendeeInput) ? attendeeInput : meeting.guestEmails;
-    const moderators = Array.isArray(moderatorEmails) ? moderatorEmails : meeting.moderatorEmails;
+    const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
+    const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
 
     const updated = await prisma.meeting.update({
       where: { id },
@@ -718,7 +747,8 @@ function mergeEmailLists(...lists: Array<string[] | null | undefined>): string[]
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      const normalized = (item || '').trim().toLowerCase();
+      if (typeof item !== 'string') continue;
+      const normalized = item.trim().toLowerCase();
       if (!normalized || seen.has(normalized)) continue;
       seen.add(normalized);
       out.push(normalized);
