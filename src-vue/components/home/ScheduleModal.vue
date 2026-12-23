@@ -70,6 +70,26 @@ const loading = ref(false);
 const titleError = ref(false);
 const dateError = ref(false);
 const timeError = ref(false);
+const pastTimeError = ref(false);
+const initialDate = ref('');
+const initialTime = ref('');
+
+function formatLocalDate(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+const minDate = computed(() => formatLocalDate(new Date()));
+
+const userTimeZone = computed(() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
+  } catch {
+    return 'local time';
+  }
+});
 
 const guestEmails = ref<string[]>([]);
 const emailInput = ref('');
@@ -189,15 +209,14 @@ onMounted(() => {
       const startDate = new Date(props.meeting.startTime);
       
       // Format to YYYY-MM-DD
-      const year = startDate.getFullYear();
-      const month = String(startDate.getMonth() + 1).padStart(2, '0');
-      const day = String(startDate.getDate()).padStart(2, '0');
-      date.value = `${year}-${month}-${day}`;
+      date.value = formatLocalDate(startDate);
+      initialDate.value = date.value;
       
       // Format to HH:MM
       const hours = String(startDate.getHours()).padStart(2, '0');
       const minutes = String(startDate.getMinutes()).padStart(2, '0');
       time.value = `${hours}:${minutes}`;
+      initialTime.value = time.value;
 
       if (props.meeting.endTime) {
         const endDate = new Date(props.meeting.endTime);
@@ -219,10 +238,7 @@ onMounted(() => {
     // Default: Set date to tomorrow
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const year = tomorrow.getFullYear();
-    const month = String(tomorrow.getMonth() + 1).padStart(2, '0');
-    const day = String(tomorrow.getDate()).padStart(2, '0');
-    date.value = `${year}-${month}-${day}`;
+    date.value = formatLocalDate(tomorrow);
     time.value = '12:00';
   }
 });
@@ -235,9 +251,31 @@ async function handleSubmit() {
   titleError.value = isTitleEmpty;
   dateError.value = isDateEmpty;
   timeError.value = isTimeEmpty;
+  pastTimeError.value = false;
 
   if (isTitleEmpty || isDateEmpty || isTimeEmpty) {
     errorMsg.value = 'Please enter a title, date, and time.';
+    return;
+  }
+
+  const unchangedExistingStart =
+    !!props.meeting?.startTime &&
+    date.value === initialDate.value &&
+    time.value === initialTime.value;
+
+  const startDateTime = unchangedExistingStart
+    ? new Date(props.meeting!.startTime!)
+    : new Date(`${date.value}T${time.value}`);
+
+  if (Number.isNaN(startDateTime.getTime())) {
+    pastTimeError.value = true;
+    errorMsg.value = 'Please enter a valid date and time.';
+    return;
+  }
+
+  if (!unchangedExistingStart && startDateTime.getTime() <= Date.now()) {
+    pastTimeError.value = true;
+    errorMsg.value = 'Please choose a date and time in the future.';
     return;
   }
 
@@ -250,7 +288,6 @@ async function handleSubmit() {
   loading.value = true;
 
   try {
-    const startDateTime = new Date(`${date.value}T${time.value}`);
     const endDateTime = new Date(startDateTime.getTime() + duration.value * 60 * 1000);
     const roomName = props.meeting?.roomName || `meet-${Math.random().toString(36).substring(2, 9)}`;
 
@@ -390,9 +427,10 @@ async function handleSubmit() {
             <input
               id="meetDate"
               v-model="date"
-              :class="{ 'input-error': dateError }"
+              :min="minDate"
+              :class="{ 'input-error': dateError || pastTimeError }"
               type="date"
-              @input="dateError = false; errorMsg = ''"
+              @input="dateError = false; pastTimeError = false; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="dateError" class="custom-tooltip">Date is required</div>
@@ -406,15 +444,19 @@ async function handleSubmit() {
             <input
               id="meetTime"
               v-model="time"
-              :class="{ 'input-error': timeError }"
+              :class="{ 'input-error': timeError || pastTimeError }"
               type="time"
-              @input="timeError = false; errorMsg = ''"
+              @input="timeError = false; pastTimeError = false; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="timeError" class="custom-tooltip">Time is required</div>
             </Transition>
           </div>
         </div>
+
+        <p class="timezoneHint">
+          Times are in your local time zone ({{ userTimeZone }}).
+        </p>
 
         <div class="row">
           <div class="inputGroup half">
@@ -873,6 +915,13 @@ async function handleSubmit() {
   font-size: 12px;
   color: #fa5252;
   margin-top: 4px;
+  font-weight: 500;
+}
+
+.timezoneHint {
+  margin: -8px 0 0;
+  font-size: var(--fs-small, 12px);
+  color: var(--color-mono30, #6970a0);
   font-weight: 500;
 }
 </style>

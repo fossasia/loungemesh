@@ -53,9 +53,12 @@ describe('ScheduleModal', () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal('fetch', fetchSpy);
 
+    const future = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const futureDate = `${future.getFullYear()}-${String(future.getMonth() + 1).padStart(2, '0')}-${String(future.getDate()).padStart(2, '0')}`;
+
     const wrapper = mount(ScheduleModal);
     await wrapper.find('#meetTitle').setValue('All-day Workshop');
-    await wrapper.find('#meetDate').setValue('2026-12-10');
+    await wrapper.find('#meetDate').setValue(futureDate);
     await wrapper.find('#meetTime').setValue('09:00');
     await wrapper.find('#meetDuration').setValue('480');
     await wrapper.find('#meetEnforceLimit').setValue(true);
@@ -276,6 +279,69 @@ describe('ScheduleModal', () => {
 
     const lobbySelect = wrapper.find('#lobbyFormSelect').element as HTMLSelectElement;
     expect(lobbySelect.value).toBe('name');
+
+    wrapper.unmount();
+  });
+
+  it('sets min date to today, shows user timezone, and blocks scheduling in the past', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+
+    const wrapper = mount(ScheduleModal);
+    expect(wrapper.find('#meetDate').attributes('min')).toBe(todayStr);
+    const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
+    expect(wrapper.text()).toContain(expectedTz);
+
+    await wrapper.find('#meetTitle').setValue('Past Sync');
+    await wrapper.find('#meetDate').setValue(yesterdayStr);
+    await wrapper.find('#meetTime').setValue('10:00');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(wrapper.find('[role="alert"]').text()).toBe('Please choose a date and time in the future.');
+    expect(wrapper.find('.custom-tooltip').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('allows editing an already-started meeting when start time is unchanged, but blocks changing it to the past', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const pastMeeting: ScheduledMeeting = {
+      id: 'meet-started',
+      title: 'Started Meeting',
+      roomName: 'started-room',
+      startTime: '2026-12-01T10:00:00.000Z',
+      endTime: '2026-12-01T10:30:00.000Z',
+      recurrence: 'NONE',
+      hostId: 'host-1',
+    };
+
+    const wrapper = mount(ScheduleModal, { props: { meeting: pastMeeting } });
+    await flushPromises();
+
+    await wrapper.find('#meetTitle').setValue('Updated Started Meeting');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const unchangedBody = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(unchangedBody.startTime).toBe('2026-12-01T10:00:00.000Z');
+
+    // Changing the start time to another past time must be rejected
+    await wrapper.find('#meetDate').setValue('2026-12-02');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[role="alert"]').text()).toBe('Please choose a date and time in the future.');
 
     wrapper.unmount();
   });

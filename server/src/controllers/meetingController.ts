@@ -12,6 +12,7 @@ import {
   computeRoomEndsAtMs,
   parseOptionalDate,
   resolveOccurrenceWindow,
+  validateFutureStartTime,
   validateMeetingWindow,
 } from '../utils/meetingLimit.js';
 
@@ -308,6 +309,10 @@ export async function createMeeting(req: Request, res: Response) {
   if (spanError) {
     return res.status(400).json({ error: spanError });
   }
+  const pastStartError = validateFutureStartTime(start, !!isScheduled);
+  if (pastStartError) {
+    return res.status(400).json({ error: pastStartError });
+  }
   try {
     const guests = mergeEmailLists(attendeeEmails ?? guestEmails);
     const moderators = mergeEmailLists(moderatorEmails);
@@ -523,6 +528,10 @@ export async function updateMeeting(req: Request, res: Response) {
     const spanError = validateMeetingWindow(start, end, meeting.isScheduled);
     if (spanError) {
       return res.status(400).json({ error: spanError });
+    }
+    const pastStartError = validateFutureStartTime(start, meeting.isScheduled, meeting.startTime);
+    if (pastStartError) {
+      return res.status(400).json({ error: pastStartError });
     }
 
     const nextEnforceLimit = enforceLimit !== undefined
