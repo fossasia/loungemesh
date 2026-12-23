@@ -23,6 +23,15 @@ describe('ZoomControls', () => {
     wrapper.unmount();
   });
 
+  it('fits the viewport when clicking Fit view', async () => {
+    const local = useLocalStore();
+    const fitSpy = vi.spyOn(local, 'fitOrCenterViewport');
+    const { wrapper } = await mountWithApp(ZoomControls);
+    await wrapper.find('[aria-label="Fit view"]').trigger('click');
+    expect(fitSpy).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
   it('keeps the zoom anchor when a floorplan caps the scale', async () => {
     const local = useLocalStore();
     local.setBackgroundBounds({ x: 0, y: 0, width: 8000, height: 8000 }, { autoFit: false });
