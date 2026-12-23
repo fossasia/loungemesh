@@ -163,7 +163,7 @@ test.describe('Session feature controls', () => {
     await footer.getByRole('button', { name: 'Moderator' }).click();
     await expect(page.getByText('Host Controls & Settings')).toBeVisible();
     await expect(page.getByText('Room appearance')).toBeVisible();
-    await expect(page.getByText('Feature access')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Room features' })).toBeVisible();
 
     await page.getByRole('tab', { name: 'People' }).click();
     await expect(page.getByRole('heading', { name: 'Participants' })).toBeVisible();

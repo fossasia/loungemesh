@@ -1099,6 +1099,35 @@ describe('sessionFeaturesStore', () => {
     expect(features.canUseChat).toBe(false);
   });
 
+  it('gives an attendee a room feature back when it is turned on again, ignoring room defaults', () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('attendee');
+    features.setHost('host');
+    features.applyAccessUpdate({
+      defaults: { notes: false, whiteboard: false, poll: false, moderator: false, chat: true },
+    });
+    expect(features.isHost || features.isModerator).toBe(false);
+
+    features.applyConfigUpdate({ enabledFeatures: { notes: false, whiteboard: false, poll: false } });
+    expect([features.canUseNotes, features.canUseWhiteboard, features.canUsePoll]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+
+    features.applyConfigUpdate({ enabledFeatures: { notes: true, whiteboard: true, poll: true } });
+    expect([features.canUseNotes, features.canUseWhiteboard, features.canUsePoll]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+
+    features.applyAccessUpdate({ userId: 'attendee', grants: { notes: false } });
+    expect(features.canUseNotes).toBe(false);
+    expect(features.canUseWhiteboard).toBe(true);
+  });
+
   it('evaluates moderator resolution, media locks, room name resolution, and chunked background assembly', () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();

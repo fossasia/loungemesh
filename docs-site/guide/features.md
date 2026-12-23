@@ -59,7 +59,7 @@ Select the pencil beside your name. If you use an input method editor (IME), you
 
 ### 2D Floorplan Navigation
 - **Avatar Movement**: Move your avatar by dragging with the mouse/touchscreen or using keyboard arrow keys (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `W`, `A`, `S`, `D`).
-- **Canvas Panning & Zooming**: Click and drag the canvas background to pan. Use the mouse wheel or two-finger pinch on the canvas to zoom, or the bottom-left **+** / **−** buttons for click zoom steps. Without a floorplan the scale runs from `0.08×` to `3.6×`. With a floorplan the minimum is the scale that covers the window (and keeps the avatar at least `64px`). The maximum is the larger of that minimum and the scale that keeps the avatar within `28%` of the shorter screen side; only the `28%` term is capped at `3.6×`, but the effective maximum is never below the cover minimum, so both limits can be above `3.6×` on a very large screen. Zoom min/max follow the current hearing-sphere disc size. The floorplan world is scaled so a typical booth lane fits about five default discs. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. The view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
+- **Canvas Panning & Zooming**: Click and drag the canvas background to pan. Use the mouse wheel or two-finger pinch on the canvas to zoom, or the bottom-left **+** / **−** buttons for click zoom steps. Without a floorplan the scale runs from `0.08×` to `3.6×`. With a floorplan the minimum is the scale that covers the window. The maximum is the larger of that minimum and the scale that keeps the avatar within `28%` of the shorter screen side; only the `28%` term is capped at `3.6×`, but the effective maximum is never below the cover minimum, so both limits can be above `3.6×` on a very large screen. Zoom min/max follow the current hearing-sphere disc size. The floorplan world is scaled so a typical booth lane fits about five default discs. A floorplan uses one shared rectangle and one uniform scale on every device, so it is never stretched. The view covers it instead of showing the empty room beside it, and resizing the window moves the camera only.
 
 ### Proximity Audio Attenuation & Adjustable Hearing Sphere
 - Avatars nearby hear each other at full volume (0 dB).
@@ -115,7 +115,7 @@ Select the pencil beside your name. If you use an input method editor (IME), you
 
 ### Host Room Settings
 Hosts can open the **Room Settings Modal** to configure:
-- Feature toggles: enable/disable Chat, Whiteboard, Notes, Polls, or Stage. A feature that is on can be used by every attendee. An explicit revoke for one person is the only way to turn it off for them.
+- Room features: enable/disable Chat, Whiteboard, Notes, Polls, or Stage for the whole room. A feature that is on can be used by every attendee. An explicit revoke for one person is the only way to turn it off for them.
 - Per-person revoke and restore. Moderators get the same per-person controls, not the room-wide switches. They also cannot assign another moderator. The change appears on that person's screen as soon as the command arrives, and the host repeats current grants on the session heartbeat.
 - Lobby is on by default. The host is the meeting owner's email. Other people enter only when their email is invited, or after the host admits them from the lobby.
 - Lobby form: name only, or name and email.
@@ -135,7 +135,7 @@ Hosts can open the **Room Settings Modal** to configure:
 
 1. From the home screen, click **Schedule Meeting**.
 2. Input meeting title, description, date/time, and recurrence rules (Daily, Weekly, Monthly).
-3. Add participant email addresses for automatic calendar invites.
+3. Add guest and moderator email addresses for automatic calendar invites. Enter, comma, or space adds an address. Tab and Shift+Tab also add valid addresses while moving focus through the form. Invalid addresses stay in the field with an inline error and do not block keyboard navigation.
 4. If connected to Google Calendar, the meeting synchronizes two-way with AES-256 encrypted OAuth credentials.
 
 ---
