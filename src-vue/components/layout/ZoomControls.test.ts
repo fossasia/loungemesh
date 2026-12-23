@@ -78,6 +78,20 @@ describe('ZoomControls', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.find('#hearing-sphere-popover').exists()).toBe(true);
 
+    const editor = document.createElement('input');
+    document.body.append(editor);
+    try {
+      editor.focus();
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...ime }));
+        await wrapper.vm.$nextTick();
+        expect(document.activeElement).toBe(editor);
+        expect(wrapper.find('#hearing-sphere-popover').exists()).toBe(true);
+      }
+    } finally {
+      editor.remove();
+    }
+
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await wrapper.vm.$nextTick();
     expect(wrapper.find('#hearing-sphere-popover').exists()).toBe(false);
