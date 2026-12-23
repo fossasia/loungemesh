@@ -12,7 +12,7 @@ test.describe('Schedule meeting email keyboard navigation', () => {
   });
 
   for (const field of [
-    { id: 'guestEmailInput', previous: 'meetRecurrence', next: 'modEmailInput', role: 'guest' },
+    { id: 'guestEmailInput', previous: 'meetEnforceLimit', next: 'modEmailInput', role: 'guest' },
     { id: 'modEmailInput', previous: 'guestEmailInput', next: 'lobbyFormSelect', role: 'moderator' },
   ]) {
     for (const direction of [
