@@ -6,7 +6,7 @@ import { redisClient } from '../config/redis.js';
 import { decryptToken, encryptToken } from '../utils/crypto.js';
 import { OAuth2Client } from 'google-auth-library';
 import { sendLiveMeetingInvitation, sendMeetingInvitation } from '../utils/mailer.js';
-import { LoungeMeshRole, normalizeRole } from '../integration/roles.js';
+import { Capability, LoungeMeshRole, normalizeRole } from '../integration/roles.js';
 import {
   MAX_MEETING_DURATION_MS,
   computeRoomEndsAtMs,
@@ -699,14 +699,17 @@ function emailInList(list: string[] | null | undefined, email?: string | null): 
 }
 
 // Helper to determine role of a user in a meeting from the host account and email lists.
-async function getMeetingRoleForUser(roomName: string, userId?: string): Promise<LoungeMeshRole> {
+async function resolveMeetingRoleForUser(
+  meeting: {
+    hostId: string;
+    moderatorEmails: string[];
+    host?: { email: string } | null;
+    configs?: { userGrants?: string | null } | null;
+  },
+  userId?: string,
+): Promise<LoungeMeshRole> {
   if (!userId) return 'attendee';
   try {
-    const meeting = await prisma.meeting.findUnique({
-      where: { roomName },
-      include: { configs: true, host: { select: { email: true } } },
-    });
-    if (!meeting) return 'attendee';
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
@@ -724,9 +727,75 @@ async function getMeetingRoleForUser(roomName: string, userId?: string): Promise
     }
     return 'attendee';
   } catch (err) {
+    console.error('Error in resolveMeetingRoleForUser:', err);
+    return 'attendee';
+  }
+}
+
+async function getMeetingRoleForUser(roomName: string, userId?: string): Promise<LoungeMeshRole> {
+  if (!userId) return 'attendee';
+  try {
+    const meeting = await prisma.meeting.findUnique({
+      where: { roomName },
+      include: { configs: true, host: { select: { email: true } } },
+    });
+    if (!meeting) return 'attendee';
+    return resolveMeetingRoleForUser(meeting, userId);
+  } catch (err) {
     console.error('Error in getMeetingRoleForUser:', err);
     return 'attendee';
   }
+}
+
+async function authorizePrivilegedRoomAction(
+  req: Request,
+  res: Response,
+  roomName: string,
+  requiredCap: Capability,
+  forbiddenMessage: string,
+) {
+  const meeting = await prisma.meeting.findUnique({
+    where: { roomName },
+    include: { configs: true, host: { select: { email: true } } },
+  });
+  if (!meeting) {
+    if (!req.user && !req.access) {
+      res.status(401).json({ error: 'Authentication required' });
+      return null;
+    }
+    res.status(404).json({ error: 'Meeting not found' });
+    return null;
+  }
+
+  if (meeting.eventyayEventSlug) {
+    const access = req.access;
+    if (access && access.room === roomName && access.caps.includes(requiredCap)) {
+      return meeting;
+    }
+    res.status(403).json({ error: 'forbidden', required: requiredCap });
+    return null;
+  }
+
+  const anonUser = await prisma.user.findFirst({
+    where: { email: 'anonymous@loungemesh.local' },
+  });
+  const isAnonymousMeeting = Boolean(anonUser && meeting.hostId === anonUser.id);
+  if (isAnonymousMeeting) {
+    return meeting;
+  }
+
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return null;
+  }
+
+  const callerRole = await resolveMeetingRoleForUser(meeting, req.user.id);
+  if (callerRole !== 'host' && callerRole !== 'moderator') {
+    res.status(403).json({ error: forbiddenMessage });
+    return null;
+  }
+
+  return meeting;
 }
 
 function invitationForEmail(
@@ -978,6 +1047,14 @@ export async function clearWhiteboardState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const cacheKey = `meeting:state:${roomName}:whiteboard`;
   try {
+    const meeting = await authorizePrivilegedRoomAction(
+      req,
+      res,
+      roomName,
+      'moderate',
+      'Forbidden: Only the host or a moderator can clear the whiteboard',
+    );
+    if (!meeting) return;
     await redisClient.del(cacheKey);
     return res.json({ success: true });
   } catch (err) {
@@ -1292,21 +1369,26 @@ export async function getPollState(req: Request, res: Response) {
 
 export async function updatePollState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
-  const { poll } = req.body;
-  if (!poll) {
-    return res.status(400).json({ error: 'Missing poll payload' });
-  }
+  const poll = req.body?.poll;
   const cacheKey = `meeting:state:${roomName}:poll`;
   try {
-    await redisClient.setEx(cacheKey, 86400, JSON.stringify(poll));
-    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    if (meeting) {
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { activePoll: JSON.stringify(poll) },
-        create: { meetingId: meeting.id, activePoll: JSON.stringify(poll) },
-      });
+    const meeting = await authorizePrivilegedRoomAction(
+      req,
+      res,
+      roomName,
+      'poll_manage',
+      'Forbidden: Only the host or a moderator can manage polls',
+    );
+    if (!meeting) return;
+    if (!poll) {
+      return res.status(400).json({ error: 'Missing poll payload' });
     }
+    await redisClient.setEx(cacheKey, 86400, JSON.stringify(poll));
+    await prisma.meetingConfig.upsert({
+      where: { meetingId: meeting.id },
+      update: { activePoll: JSON.stringify(poll) },
+      create: { meetingId: meeting.id, activePoll: JSON.stringify(poll) },
+    });
     return res.json({ success: true });
   } catch (err) {
     console.error('Update poll state error:', err);
@@ -1318,15 +1400,20 @@ export async function clearPollState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const cacheKey = `meeting:state:${roomName}:poll`;
   try {
+    const meeting = await authorizePrivilegedRoomAction(
+      req,
+      res,
+      roomName,
+      'poll_manage',
+      'Forbidden: Only the host or a moderator can manage polls',
+    );
+    if (!meeting) return;
     await redisClient.del(cacheKey);
-    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    if (meeting) {
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { activePoll: null },
-        create: { meetingId: meeting.id, activePoll: null },
-      });
-    }
+    await prisma.meetingConfig.upsert({
+      where: { meetingId: meeting.id },
+      update: { activePoll: null },
+      create: { meetingId: meeting.id, activePoll: null },
+    });
     return res.json({ success: true });
   } catch (err) {
     console.error('Clear poll state error:', err);
@@ -1357,21 +1444,26 @@ export async function getBackgroundState(req: Request, res: Response) {
 
 export async function updateBackgroundState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
-  const { gridBackgroundUrl } = req.body;
-  if (gridBackgroundUrl === undefined) {
-    return res.status(400).json({ error: 'Missing gridBackgroundUrl payload' });
-  }
+  const gridBackgroundUrl = req.body?.gridBackgroundUrl;
   const cacheKey = `meeting:state:${roomName}:background`;
   try {
-    await redisClient.setEx(cacheKey, 86400, gridBackgroundUrl);
-    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    if (meeting) {
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { gridBackgroundUrl },
-        create: { meetingId: meeting.id, gridBackgroundUrl },
-      });
+    const meeting = await authorizePrivilegedRoomAction(
+      req,
+      res,
+      roomName,
+      'moderate',
+      'Forbidden: Only the host or a moderator can update the room background',
+    );
+    if (!meeting) return;
+    if (typeof gridBackgroundUrl !== 'string') {
+      return res.status(400).json({ error: 'Missing gridBackgroundUrl payload' });
     }
+    await redisClient.setEx(cacheKey, 86400, gridBackgroundUrl);
+    await prisma.meetingConfig.upsert({
+      where: { meetingId: meeting.id },
+      update: { gridBackgroundUrl },
+      create: { meetingId: meeting.id, gridBackgroundUrl },
+    });
     return res.json({ success: true });
   } catch (err) {
     console.error('Update background state error:', err);
@@ -1383,15 +1475,20 @@ export async function clearBackgroundState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const cacheKey = `meeting:state:${roomName}:background`;
   try {
+    const meeting = await authorizePrivilegedRoomAction(
+      req,
+      res,
+      roomName,
+      'moderate',
+      'Forbidden: Only the host or a moderator can clear the room background',
+    );
+    if (!meeting) return;
     await redisClient.del(cacheKey);
-    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
-    if (meeting) {
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { gridBackgroundUrl: null },
-        create: { meetingId: meeting.id, gridBackgroundUrl: null },
-      });
-    }
+    await prisma.meetingConfig.upsert({
+      where: { meetingId: meeting.id },
+      update: { gridBackgroundUrl: null },
+      create: { meetingId: meeting.id, gridBackgroundUrl: null },
+    });
     return res.json({ success: true });
   } catch (err) {
     console.error('Clear background state error:', err);
