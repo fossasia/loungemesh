@@ -113,9 +113,19 @@ onMounted(() => {
 
 // Reactively watch for auth state changes to fetch/clear upcoming meetings
 let pollInterval: ReturnType<typeof setInterval> | null = null;
+let guestSubmitSeq = 0;
+let activeGuestLookupController: AbortController | null = null;
+
+function cancelActiveGuestLookup() {
+  guestSubmitSeq++;
+  activeGuestLookupController?.abort();
+  activeGuestLookupController = null;
+}
+
 watch(
   () => auth.isAuthenticated,
   (isAuthenticated) => {
+    cancelActiveGuestLookup();
     if (pollInterval) {
       clearInterval(pollInterval);
       pollInterval = null;
@@ -133,6 +143,7 @@ watch(
 );
 
 onUnmounted(() => {
+  cancelActiveGuestLookup();
   if (emojiPreloadTimer) {
     clearTimeout(emojiPreloadTimer);
     emojiPreloadTimer = null;
@@ -153,13 +164,55 @@ async function fetchUpcoming() {
   }
 }
 
+const GUEST_LOOKUP_TIMEOUT_MS = 5000;
+
 // Handler for guest name form submit
-function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+async function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+  cancelActiveGuestLookup();
+  const seq = guestSubmitSeq;
+  const room = payload.sessionName.trim();
   const name = formatSphereName(payload.displayName);
   localStorage.setItem('loungemesh_guest_name', payload.displayName);
+  const controller = new AbortController();
+  activeGuestLookupController = controller;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const lookupPromise = (async () => {
+      const res = await fetch(`/api/meetings/role/${encodeURIComponent(room)}`, {
+        signal: controller.signal,
+      });
+      if (seq !== guestSubmitSeq) return 'stale' as const;
+      if (res.ok) {
+        const data = await res.json();
+        if (seq !== guestSubmitSeq) return 'stale' as const;
+        if (!data?.hostId) return 'needs-auth' as const;
+      }
+      return 'proceed' as const;
+    })();
+    const timeoutPromise = new Promise<'proceed'>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve('proceed');
+      }, GUEST_LOOKUP_TIMEOUT_MS);
+    });
+    const outcome = await Promise.race([lookupPromise, timeoutPromise]);
+    if (seq !== guestSubmitSeq || outcome === 'stale') return;
+    if (outcome === 'needs-auth') {
+      auth.showAuthPrompt = true;
+      return;
+    }
+  } catch {
+    /* Let session route handle room lookup if the pre-check is unavailable */
+    if (seq !== guestSubmitSeq) return;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (activeGuestLookupController === controller) {
+      activeGuestLookupController = null;
+    }
+  }
   conference.setDisplayName(name);
-  conference.setConferenceName(payload.sessionName);
-  router.push(`/session/${payload.sessionName}`);
+  conference.setConferenceName(room);
+  router.push(`/session/${room}`);
 }
 
 // Handler for logged-in join

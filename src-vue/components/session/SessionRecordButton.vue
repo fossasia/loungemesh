@@ -145,4 +145,28 @@ const emit = defineEmits<{
   cursor: not-allowed;
   opacity: 1;
 }
+
+@media (max-width: 1024px), (orientation: landscape) and (max-height: 500px) {
+  .recordBtn {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 9999px;
+  }
+  .recLabel {
+    display: none;
+  }
+  .dot {
+    width: 13px;
+    height: 13px;
+    background: #ef4444;
+  }
+  .qualityPicker {
+    height: 42px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+  }
+}
 </style>
