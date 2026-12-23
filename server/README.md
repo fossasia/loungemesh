@@ -130,7 +130,7 @@ The scheduling form builds `guestEmails` and `moderatorEmails` lists before subm
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/meetings` | Create a new scheduled or ad-hoc room. Caches sanitized config in Redis. |
+| `POST` | `/api/meetings` | Create a new scheduled or ad-hoc room. Caches sanitized config in Redis. A scheduled room needs a valid ISO 8601 `startTime` that is not in the past unless the meeting recurs (5-minute clock allowance), otherwise `400`. `PUT /api/meetings/:id` applies the same check only when the start time changes. |
 | `GET` | `/api/meetings/upcoming` | Fetch upcoming scheduled meetings for authenticated user. |
 | `GET` | `/api/meetings/role/:roomName` | Resolve caller's role (`host`, `moderator`, `attendee`). |
 | `GET` | `/api/meetings/config/:roomName` | Fetch sanitized room settings (`lobbyEnabled`, `lobbyForm` of `name` or `details`, `stagePromotionEnabled`, `allowParticipantRecording`, `notesTemplate`). When `lobbyEnabled` is true, hosts and moderators admit or deny waiting participants via the single top-right `Lobby` waiting-room menu over XMPP `lobby` commands. |

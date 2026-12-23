@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
+import {
+  localDateInputValue,
+  localTimeZoneName,
+  parseLocalDateTime,
+  scheduleStartError,
+} from '@/utils/scheduleTime';
 
 export interface ScheduledMeeting {
   id: string;
@@ -44,6 +50,34 @@ const loading = ref(false);
 const titleError = ref(false);
 const dateError = ref(false);
 const timeError = ref(false);
+const startError = ref('');
+const isRecurring = computed(() => recurrence.value !== 'NONE');
+// A recurring series may start in the past (later dates are still ahead), so warn instead of blocking.
+const pastStartWarning = computed(() => {
+  if (!isRecurring.value) return '';
+  const start = parseLocalDateTime(date.value, time.value);
+  return start && scheduleStartError(start)
+    ? 'This start time has passed. The meeting will still be saved and repeat from this date.'
+    : '';
+});
+const todayInputValue = ref(localDateInputValue(new Date()));
+let midnightTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Keep the picker's minimum on today's date after local midnight or a suspended tab.
+function refreshToday() {
+  const now = new Date();
+  todayInputValue.value = localDateInputValue(now);
+  clearTimeout(midnightTimer);
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnightTimer = setTimeout(refreshToday, nextMidnight.getTime() - now.getTime());
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshToday();
+}
+const timeZoneName = localTimeZoneName();
+let originalDate = '';
+let originalTime = '';
 
 const guestEmails = ref<string[]>([]);
 const emailInput = ref('');
@@ -148,7 +182,14 @@ function handleModEmailKeydown(e: KeyboardEvent) {
   }
 }
 
+onBeforeUnmount(() => {
+  clearTimeout(midnightTimer);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+});
+
 onMounted(() => {
+  refreshToday();
+  document.addEventListener('visibilitychange', onVisibilityChange);
   if (props.meeting) {
     title.value = props.meeting.title;
     description.value = props.meeting.description || '';
@@ -171,6 +212,8 @@ onMounted(() => {
       const hours = String(startDate.getHours()).padStart(2, '0');
       const minutes = String(startDate.getMinutes()).padStart(2, '0');
       time.value = `${hours}:${minutes}`;
+      originalDate = date.value;
+      originalTime = time.value;
 
       if (props.meeting.endTime) {
         const endDate = new Date(props.meeting.endTime);
@@ -214,11 +257,19 @@ async function handleSubmit() {
     return;
   }
 
+  // Only check a changed start, so started or recurring meetings stay editable.
+  // Reuse the stored instant when unchanged: reparsing local fields is ambiguous in a repeated DST hour.
+  const storedStart = props.meeting?.startTime;
+  const startChanged = !storedStart || date.value !== originalDate || time.value !== originalTime;
+  const startDateTime = startChanged ? parseLocalDateTime(date.value, time.value) : new Date(storedStart);
+  const checkStart = startChanged && !(isRecurring.value && startDateTime);
+  startError.value = checkStart ? scheduleStartError(startDateTime) || '' : '';
+  if (startError.value || !startDateTime) return;
+
   errorMsg.value = '';
   loading.value = true;
 
   try {
-    const startDateTime = new Date(`${date.value}T${time.value}`);
     const endDateTime = new Date(startDateTime.getTime() + duration.value * 60 * 1000);
     const roomName = props.meeting?.roomName || `meet-${Math.random().toString(36).substring(2, 9)}`;
 
@@ -357,9 +408,10 @@ async function handleSubmit() {
             <input
               id="meetDate"
               v-model="date"
-              :class="{ 'input-error': dateError }"
+              :class="{ 'input-error': dateError || startError }"
               type="date"
-              @input="dateError = false; errorMsg = ''"
+              :min="isRecurring ? undefined : todayInputValue"
+              @input="dateError = false; startError = ''; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="dateError" class="custom-tooltip">Date is required</div>
@@ -373,15 +425,18 @@ async function handleSubmit() {
             <input
               id="meetTime"
               v-model="time"
-              :class="{ 'input-error': timeError }"
+              :class="{ 'input-error': timeError || startError }"
               type="time"
-              @input="timeError = false; errorMsg = ''"
+              @input="timeError = false; startError = ''; errorMsg = ''"
             />
             <Transition name="tooltip-fade">
               <div v-if="timeError" class="custom-tooltip">Time is required</div>
             </Transition>
           </div>
         </div>
+        <p v-if="startError" class="startError" role="alert">{{ startError }}</p>
+        <p v-else-if="pastStartWarning" class="startWarning" role="status">{{ pastStartWarning }}</p>
+        <p class="timeZoneHint">Times are in your time zone ({{ timeZoneName }}).</p>
 
         <div class="row">
           <div class="inputGroup half">
@@ -398,7 +453,7 @@ async function handleSubmit() {
 
           <div class="inputGroup half">
             <label for="meetRecurrence">Recurrence</label>
-            <select id="meetRecurrence" v-model="recurrence">
+            <select id="meetRecurrence" v-model="recurrence" @change="startError = ''">
               <option value="NONE">Do not repeat</option>
               <option value="DAILY">Daily</option>
               <option value="WEEKLY">Weekly</option>
@@ -581,6 +636,26 @@ async function handleSubmit() {
   font-weight: 500;
 }
  
+.startError {
+  margin: -8px 0 0;
+  color: #fa5252;
+  font-size: var(--fs-small, 13px);
+  font-weight: 600;
+}
+
+.startWarning {
+  margin: -8px 0 0;
+  color: #b7791f;
+  font-size: var(--fs-small, 13px);
+  font-weight: 600;
+}
+
+.timeZoneHint {
+  margin: -8px 0 0;
+  color: var(--color-mono30, #6970a0);
+  font-size: var(--fs-small, 13px);
+}
+
 .inputGroup {
   display: flex;
   flex-direction: column;
