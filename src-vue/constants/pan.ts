@@ -314,17 +314,28 @@ export function preferredRoomScale(width = window.innerWidth, height = window.in
   return Math.max(minScale, Math.min(maxScale, target / userSize.x));
 }
 
+export type BackgroundFitMode = 'cover' | 'contain';
+
+/** True for phone-sized portrait or short-landscape viewports. */
+export function isCompactViewport(
+  winW = window.innerWidth,
+  winH = window.innerHeight,
+): boolean {
+  return Math.min(winW, winH) <= 500 || winW <= 768;
+}
+
 /**
  * Frame a floorplan with one uniform scale.
- * The scale covers the window (cropping overflow) and never squeezes one axis.
+ * Desktop uses `cover`; compact mobile viewports use `contain` so the whole floorplan fits.
  */
 export function computeFitViewport(
   bounds: BackgroundBounds,
   winW = window.innerWidth,
   winH = window.innerHeight,
   avatarSize = userSize.x,
+  mode: BackgroundFitMode = 'cover',
 ): { pan: PanVec; scale: number } {
-  const { minZoom } = backgroundZoomLimits(bounds, avatarSize, winW, winH);
+  const { minZoom } = backgroundZoomLimits(bounds, avatarSize, winW, winH, mode);
   return {
     scale: minZoom,
     pan: {
@@ -367,10 +378,18 @@ export function backgroundZoomLimits(
   avatarSize = userSize.x,
   winW = window.innerWidth,
   winH = window.innerHeight,
+  mode: BackgroundFitMode = 'cover',
 ): { cover: number; minZoom: number; maxZoom: number } {
   const cover = Math.max(winW / bounds.width, winH / bounds.height);
-  const minZoom = Math.max(cover, MIN_AVATAR_SCREEN_PX / avatarSize);
   const maxFromAvatar = avatarScreenZoomCap(avatarSize, winW, winH);
+  if (mode === 'contain') {
+    const contain = Math.min(winW / bounds.width, winH / bounds.height);
+    const minZoom = contain;
+    const minMobileMaxZoom = (MIN_AVATAR_SCREEN_PX * 2.5) / avatarSize;
+    const maxZoom = Math.max(minZoom, maxFromAvatar, minMobileMaxZoom);
+    return { cover, minZoom, maxZoom };
+  }
+  const minZoom = cover;
   const maxZoom = Math.max(minZoom, maxFromAvatar);
   return { cover, minZoom, maxZoom };
 }
@@ -382,6 +401,7 @@ export function clampPan(
   bounds: RoomBounds = defaultRoomBounds(),
   bleed = panBleed,
   frame: 'visible' | 'window' = 'visible',
+  centerFittingAxes = false,
 ): PanVec {
   const { width, height } =
     frame === 'window'
@@ -397,15 +417,16 @@ export function clampPan(
   const minY = height - contentY - contentH - bleed;
   const maxY = -contentY + bleed;
 
-  const xLo = Math.min(minX, maxX);
-  const xHi = Math.max(minX, maxX);
-  const yLo = Math.min(minY, maxY);
-  const yHi = Math.max(minY, maxY);
+  const x =
+    centerFittingAxes && contentW <= width
+      ? (width - contentW) / 2 - contentX
+      : Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), pan.x));
+  const y =
+    centerFittingAxes && contentH <= height
+      ? (height - contentH) / 2 - contentY
+      : Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), pan.y));
 
-  return {
-    x: Math.max(xLo, Math.min(xHi, pan.x)),
-    y: Math.max(yLo, Math.min(yHi, pan.y)),
-  };
+  return { x, y };
 }
 
 /** Pan so the local avatar is centered in the visible viewport (not the raw window). */
