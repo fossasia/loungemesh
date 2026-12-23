@@ -8,6 +8,7 @@ import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { formatSphereName } from '@/utils/formatSphereName';
+import { sessionNameError } from '@/utils/sessionName';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const router = useRouter();
@@ -21,6 +22,7 @@ const showScheduleModal = ref(false);
 const selectedMeeting = ref<ScheduledMeeting | null>(null);
 const showNewMenu = ref(false);
 const joinRoomName = ref('');
+const joinRoomError = ref<string | null>(null);
 const errorMsg = ref('');
 const infoMsg = ref('');
 
@@ -111,9 +113,19 @@ onMounted(() => {
 
 // Reactively watch for auth state changes to fetch/clear upcoming meetings
 let pollInterval: ReturnType<typeof setInterval> | null = null;
+let guestSubmitSeq = 0;
+let activeGuestLookupController: AbortController | null = null;
+
+function cancelActiveGuestLookup() {
+  guestSubmitSeq++;
+  activeGuestLookupController?.abort();
+  activeGuestLookupController = null;
+}
+
 watch(
   () => auth.isAuthenticated,
   (isAuthenticated) => {
+    cancelActiveGuestLookup();
     if (pollInterval) {
       clearInterval(pollInterval);
       pollInterval = null;
@@ -131,6 +143,7 @@ watch(
 );
 
 onUnmounted(() => {
+  cancelActiveGuestLookup();
   if (emojiPreloadTimer) {
     clearTimeout(emojiPreloadTimer);
     emojiPreloadTimer = null;
@@ -151,13 +164,55 @@ async function fetchUpcoming() {
   }
 }
 
+const GUEST_LOOKUP_TIMEOUT_MS = 5000;
+
 // Handler for guest name form submit
-function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+async function goSessionGuest(payload: { displayName: string; sessionName: string }) {
+  cancelActiveGuestLookup();
+  const seq = guestSubmitSeq;
+  const room = payload.sessionName.trim();
   const name = formatSphereName(payload.displayName);
   localStorage.setItem('loungemesh_guest_name', payload.displayName);
+  const controller = new AbortController();
+  activeGuestLookupController = controller;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const lookupPromise = (async () => {
+      const res = await fetch(`/api/meetings/role/${encodeURIComponent(room)}`, {
+        signal: controller.signal,
+      });
+      if (seq !== guestSubmitSeq) return 'stale' as const;
+      if (res.ok) {
+        const data = await res.json();
+        if (seq !== guestSubmitSeq) return 'stale' as const;
+        if (!data?.hostId) return 'needs-auth' as const;
+      }
+      return 'proceed' as const;
+    })();
+    const timeoutPromise = new Promise<'proceed'>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve('proceed');
+      }, GUEST_LOOKUP_TIMEOUT_MS);
+    });
+    const outcome = await Promise.race([lookupPromise, timeoutPromise]);
+    if (seq !== guestSubmitSeq || outcome === 'stale') return;
+    if (outcome === 'needs-auth') {
+      auth.showAuthPrompt = true;
+      return;
+    }
+  } catch {
+    /* Let session route handle room lookup if the pre-check is unavailable */
+    if (seq !== guestSubmitSeq) return;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (activeGuestLookupController === controller) {
+      activeGuestLookupController = null;
+    }
+  }
   conference.setDisplayName(name);
-  conference.setConferenceName(payload.sessionName);
-  router.push(`/session/${encodeURIComponent(payload.sessionName)}`);
+  conference.setConferenceName(room);
+  router.push(`/session/${encodeURIComponent(room)}`);
 }
 
 // Handler for logged-in join
@@ -167,6 +222,13 @@ function goSessionAuth(room: string) {
   conference.setDisplayName(name);
   conference.setConferenceName(room.trim());
   router.push(`/session/${encodeURIComponent(room.trim())}`);
+}
+
+// Handler for the signed-in "Join Meeting" card
+function joinFromCard() {
+  joinRoomError.value = sessionNameError(joinRoomName.value.trim());
+  if (joinRoomError.value) return;
+  goSessionAuth(joinRoomName.value);
 }
 
 // Create an instant meeting
@@ -385,17 +447,19 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                       type="text"
                       placeholder="Enter code"
                       class="cardJoinInput"
-                      @keyup.enter="goSessionAuth(joinRoomName)"
+                      @input="joinRoomError = null"
+                      @keyup.enter="joinFromCard"
                     />
                     <button
                       type="button"
                       class="cardJoinBtn"
                       :disabled="!joinRoomName.trim()"
-                      @click="goSessionAuth(joinRoomName)"
+                      @click="joinFromCard"
                     >
                       Join
                     </button>
                   </div>
+                  <p v-if="joinRoomError" class="cardJoinError" role="alert">{{ joinRoomError }}</p>
                 </div>
 
               </div>
@@ -1666,6 +1730,14 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
 
 .cardJoinBtn:hover:not(:disabled) {
   background: #f0f4ff;
+}
+
+.actionCard .cardJoinError {
+  margin: 8px 0 0;
+  color: #fa5252;
+  font-size: 0.75rem;
+  font-weight: 600;
+  flex-grow: 0;
 }
 
 .cardJoinBtn:disabled {

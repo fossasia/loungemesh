@@ -16,6 +16,7 @@ import {
   MIN_AVATAR_SIZE,
   preferredRoomScale,
   initialPanCenterOnUser,
+  isCompactViewport,
   minRoomSize,
   randomInitialUserPosition,
   roomSize,
@@ -187,8 +188,11 @@ describe('pan constants', () => {
 
     const huge = { x: 0, y: 0, width: 20000, height: 20000 };
     const hugeLimits = backgroundZoomLimits(huge, 200, 390, 844);
-    expect(hugeLimits.minZoom).toBeGreaterThan(hugeLimits.cover);
+    expect(hugeLimits.minZoom).toBeCloseTo(hugeLimits.cover, 5);
     expect(hugeLimits.maxZoom).toBeGreaterThanOrEqual(hugeLimits.minZoom);
+
+    const desktopHugeLimits = backgroundZoomLimits(huge, 200, 1440, 900);
+    expect(desktopHugeLimits.minZoom).toBeCloseTo(desktopHugeLimits.cover, 5);
 
     const desktopFit = computeFitViewport(bounds, 1440, 900);
     expect(typeof desktopFit.scale).toBe('number');
@@ -197,6 +201,24 @@ describe('pan constants', () => {
     const leftEdge = desktopFit.pan.x + bounds.x * desktopFit.scale;
     const rightEdge = desktopFit.pan.x + (bounds.x + bounds.width) * desktopFit.scale;
     expect(leftEdge).toBeCloseTo(1440 - rightEdge, 1);
+
+    // Compact mobile viewport helper and contain mode
+    expect(isCompactViewport(390, 844)).toBe(true);
+    expect(isCompactViewport(844, 390)).toBe(true);
+    expect(isCompactViewport(1440, 900)).toBe(false);
+
+    const containPortrait = computeFitViewport(bounds, 390, 844, 200, 'contain');
+    const containLimits = backgroundZoomLimits(bounds, 200, 390, 844, 'contain');
+    expect(containPortrait.scale).toBeCloseTo(390 / 3200, 5);
+    expect(containLimits.minZoom).toBeCloseTo(390 / 3200, 5);
+    expect(containLimits.maxZoom).toBeGreaterThan(containLimits.minZoom);
+    expect(bounds.width * containPortrait.scale).toBeCloseTo(390, 1);
+    expect(bounds.height * containPortrait.scale).toBeLessThanOrEqual(844);
+
+    const containLandscape = computeFitViewport(bounds, 844, 390, 200, 'contain');
+    expect(containLandscape.scale).toBeCloseTo(390 / 1800, 5);
+    expect(bounds.width * containLandscape.scale).toBeLessThanOrEqual(844);
+    expect(bounds.height * containLandscape.scale).toBeCloseTo(390, 1);
   });
 
   it('clampPan keeps pan inside allowed range', () => {
@@ -206,6 +228,15 @@ describe('pan constants', () => {
     const covered = clampPan({ x: 0, y: 0 }, 1, undefined, 0, 'window');
     expect(Number.isFinite(covered.x)).toBe(true);
     expect(Number.isFinite(covered.y)).toBe(true);
+
+    // Center fitting axes in contain mode when image fits inside viewport
+    const bgBounds = { origin: { x: 0, y: 0 }, size: { x: 3200, y: 1800 } };
+    const centered = clampPan({ x: 500, y: 500 }, 0.1, bgBounds, 0, 'window', true);
+    expect(centered.x).toBeCloseTo((window.innerWidth - 320) / 2, 1);
+    expect(centered.y).toBeCloseTo((window.innerHeight - 180) / 2, 1);
+    const overflowing = clampPan({ x: 500, y: 500 }, 2, bgBounds, 0, 'window', true);
+    expect(overflowing.x).toBe(0);
+    expect(overflowing.y).toBe(0);
   });
 
   it('clampPan supports expanded room bounds', () => {

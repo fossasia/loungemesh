@@ -214,4 +214,24 @@ onMounted(() => {
   z-index: 4700;
   pointer-events: auto;
 }
+
+@media (max-width: 768px) {
+  .zoomCorner {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 375px) {
+  .zoomCorner {
+    bottom: calc(182px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .zoomCorner {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+}
 </style>
