@@ -24,6 +24,8 @@ import {
   Plus,
   Presentation,
   Radio,
+  RotateCw,
+  Scan,
   Smile,
   User,
   Video,
@@ -82,6 +84,8 @@ export type IconName =
   | 'plus'
   | 'radio'
   | 'record'
+  | 'rotate-cw'
+  | 'scan'
   | 'smile'
   | 'stage'
   | 'user'
@@ -130,6 +134,8 @@ const registry: Record<IconName, Component> = {
   plus: Plus,
   radio: Radio,
   record: Circle,
+  'rotate-cw': RotateCw,
+  scan: Scan,
   smile: Smile,
   stage: Presentation,
   user: User,
