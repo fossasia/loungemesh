@@ -276,6 +276,7 @@ describe('LobbyOverlay', () => {
     await wrapper.find('#lobbyAuthName').setValue('New User');
     await wrapper.find('#lobbyAuthEmail').setValue('new@example.com');
     await wrapper.find('#lobbyAuthPassword').setValue('password123');
+    await wrapper.find('#lobbyAuthConfirmPassword').setValue('password123');
 
     // First attempt fails
     await wrapper.find('form').trigger('submit');
@@ -287,6 +288,32 @@ describe('LobbyOverlay', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(wrapper.find('.errorAlert').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('requires a matching confirm password before registering', async () => {
+    const features = useSessionFeaturesStore();
+    features.lobbyEnabled = true;
+    features.localLobbyPending = false;
+    const signupMock = vi.spyOn(useAuthStore(), 'signup');
+
+    const { wrapper } = await mountWithApp(LobbyOverlay);
+    await wrapper.find('.authSwitch').trigger('click');
+    expect(wrapper.find('#lobbyAuthConfirmPassword').exists()).toBe(false);
+    await wrapper.findAll('.authSwitch')[1].trigger('click');
+
+    await wrapper.find('#lobbyAuthName').setValue('New User');
+    await wrapper.find('#lobbyAuthEmail').setValue('new@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('password123');
+
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.find('.errorAlert').text()).toBe('Please fill out all fields.');
+
+    await wrapper.find('#lobbyAuthConfirmPassword').setValue('password124');
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.find('.errorAlert').text()).toBe('Passwords do not match.');
+    expect(signupMock).not.toHaveBeenCalled();
 
     wrapper.unmount();
   });
