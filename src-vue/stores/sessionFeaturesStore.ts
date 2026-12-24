@@ -503,7 +503,12 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (this.currentRoomName) return this.currentRoomName;
       if (this.hostSettingsSessionId) return this.hostSettingsSessionId;
       /* v8 ignore next */
-      return typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '').split('/').pop() || '' : '';
+      const segment = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '').split('/').pop() || '' : '';
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
     },
     setMediaLock(userId: string, locks: { mic?: boolean; camera?: boolean }) {
       if (!userId) return;
@@ -527,7 +532,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       const roomName = this.resolveRoomName();
       if (roomName && typeof fetch === 'function') {
         try {
-          const res = await fetch(`/api/meetings/state/${roomName}/background`, {
+          const res = await fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/background`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ gridBackgroundUrl: url }),
@@ -549,7 +554,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       /* v8 ignore start */
       const roomName = this.resolveRoomName();
       if (roomName && typeof fetch === 'function') {
-        fetch(`/api/meetings/state/${roomName}/background`, {
+        fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/background`, {
           method: 'DELETE',
         }).catch((err) => console.error('Failed to clear background:', err));
       }
@@ -601,7 +606,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (command.action === 'reload') {
         const roomName = this.resolveRoomName();
         if (roomName) {
-          fetch(`/api/meetings/state/${roomName}/background`, { cache: 'no-store' })
+          fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/background`, { cache: 'no-store' })
             .then((res) => res.json())
             .then((data) => {
               if (data && data.gridBackgroundUrl !== undefined) {
@@ -1103,7 +1108,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     },
     async fetchTimingEndpoint(roomName: string, method: 'GET' | 'POST'): Promise<boolean> {
       try {
-        const url = `/api/meetings/state/${roomName}/timing`;
+        const url = `/api/meetings/state/${encodeURIComponent(roomName)}/timing`;
         const res = await (method === 'POST' ? fetch(url, { method: 'POST' }) : fetch(url));
         const receivedAtMs = Date.now();
         if (!res.ok) return false;
@@ -1136,12 +1141,13 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     },
     async fetchRoomConfigAndRole(roomName: string, engine?: any) {
       this.currentRoomName = roomName;
+      const roomPath = encodeURIComponent(roomName);
       this.isFetchingConfig = true;
       this.needsLiveStartInit = true;
       try {
         let initialized = false;
         try {
-          const initRes = await fetch(`/api/meetings/state/${roomName}/init`);
+          const initRes = await fetch(`/api/meetings/state/${roomPath}/init`);
           const initReceivedAtMs = Date.now();
           if (this.currentRoomName !== roomName) return;
           if (initRes.ok) {
@@ -1203,14 +1209,14 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         if (!initialized) {
           let timingReceivedAtMs = 0;
           const [roleRes, configRes, wbRes, notesRes, accessRes, pollRes, bgRes, timingSample] = await Promise.all([
-            fetch(`/api/meetings/role/${roomName}`),
-            fetch(`/api/meetings/config/${roomName}`),
-            fetch(`/api/meetings/state/${roomName}/whiteboard`),
-            fetch(`/api/meetings/state/${roomName}/notes`),
-            fetch(`/api/meetings/state/${roomName}/access`),
-            fetch(`/api/meetings/state/${roomName}/poll`),
-            fetch(`/api/meetings/state/${roomName}/background`),
-            fetch(`/api/meetings/state/${roomName}/timing`)
+            fetch(`/api/meetings/role/${roomPath}`),
+            fetch(`/api/meetings/config/${roomPath}`),
+            fetch(`/api/meetings/state/${roomPath}/whiteboard`),
+            fetch(`/api/meetings/state/${roomPath}/notes`),
+            fetch(`/api/meetings/state/${roomPath}/access`),
+            fetch(`/api/meetings/state/${roomPath}/poll`),
+            fetch(`/api/meetings/state/${roomPath}/background`),
+            fetch(`/api/meetings/state/${roomPath}/timing`)
               .then(async (res) => {
                 timingReceivedAtMs = Date.now();
                 return res.ok ? await res.json() : null;
@@ -1316,7 +1322,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       engine: any
     ) {
       try {
-        const response = await fetch(`/api/meetings/config/${roomName}`, {
+        const response = await fetch(`/api/meetings/config/${encodeURIComponent(roomName)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updates),
