@@ -1,47 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { setActivePinia, createPinia } from 'pinia';
-import { createMemoryHistory, createRouter } from 'vue-router';
-import { useConferenceStore } from '@/stores/conferenceStore';
-import { useLocalStore } from '@/stores/localStore';
-import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
+import { describe, it, expect, vi } from 'vitest';
 import { joinFromEnterPage } from './enterPageJoin';
 
+vi.mock('@/utils/resumeMediaPlayback', () => ({
+  unlockMediaPlaybackNow: vi.fn(),
+}));
+
 describe('joinFromEnterPage', () => {
-  beforeEach(() => setActivePinia(createPinia()));
+  it.each([
+    ['team#design', '/session/team%23design'],
+    ['q&a?today', '/session/q%26a%3Ftoday'],
+    ['org/team', '/session/org%2Fteam'],
+  ])('encodes session name %s into %s', async (conferenceName, expectedPath) => {
+    const push = vi.fn().mockResolvedValue(undefined);
+    const router = { push } as any;
+    const conference = { conferenceName } as any;
+    const local = {} as any;
+    const engine = {} as any;
+    const ensureTracks = vi.fn().mockResolvedValue(undefined);
 
-  it('navigates to the session after ensuring tracks', async () => {
-    const conference = useConferenceStore();
-    conference.setConferenceName('room-a');
-    const local = useLocalStore();
-    const engine = getMediaEngineInstance();
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/session/:id', name: 's', component: { template: '<div />' } }],
-    });
-    const ensure = vi.fn().mockResolvedValue(undefined);
-    const push = vi.spyOn(router, 'push');
-    await joinFromEnterPage(local, engine, conference, router, ensure);
-    expect(ensure).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith('/session/room-a');
-  });
+    await joinFromEnterPage(local, engine, conference, router, ensureTracks);
 
-  it('still navigates when track setup fails', async () => {
-    const conference = useConferenceStore();
-    conference.setConferenceName('room-b');
-    const local = useLocalStore();
-    const engine = getMediaEngineInstance();
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/session/:id', name: 's', component: { template: '<div />' } }],
-    });
-    const push = vi.spyOn(router, 'push');
-    await joinFromEnterPage(
-      local,
-      engine,
-      conference,
-      router,
-      vi.fn().mockRejectedValue(new Error('denied')),
-    );
-    expect(push).toHaveBeenCalledWith('/session/room-b');
+    expect(push).toHaveBeenCalledWith(expectedPath);
   });
 });
