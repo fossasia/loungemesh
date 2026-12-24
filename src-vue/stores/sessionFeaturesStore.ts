@@ -503,7 +503,12 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (this.currentRoomName) return this.currentRoomName;
       if (this.hostSettingsSessionId) return this.hostSettingsSessionId;
       /* v8 ignore next */
-      return typeof window !== 'undefined' ? decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '') : '';
+      const segment = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '').split('/').pop() || '' : '';
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
     },
     setMediaLock(userId: string, locks: { mic?: boolean; camera?: boolean }) {
       if (!userId) return;

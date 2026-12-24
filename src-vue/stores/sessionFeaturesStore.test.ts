@@ -1135,6 +1135,11 @@ describe('sessionFeaturesStore', () => {
 
     // resolveRoomName priority
     expect(features.resolveRoomName()).toBe('');
+    window.history.pushState({}, '', '/session/team%23design');
+    expect(features.resolveRoomName()).toBe('team#design');
+    window.history.pushState({}, '', '/session/%');
+    expect(features.resolveRoomName()).toBe('%');
+    window.history.pushState({}, '', '/');
     features.hostSettingsSessionId = 'settings-room';
     expect(features.resolveRoomName()).toBe('settings-room');
     features.currentRoomName = 'active-room';
