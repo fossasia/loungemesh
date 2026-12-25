@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
 import { MAX_MEETING_DURATION_MINUTES } from '@/utils/meetingLimit';
@@ -81,7 +81,34 @@ function formatLocalDate(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-const minDate = computed(() => formatLocalDate(new Date()));
+const todayStr = ref(formatLocalDate(new Date()));
+const minDate = computed(() => todayStr.value);
+const unchangedExistingDate = computed(
+  () => !!props.meeting?.startTime && !!initialDate.value && date.value === initialDate.value,
+);
+const CLIENT_PAST_TOLERANCE_MS = 60 * 1000;
+
+let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleMidnightRefresh() {
+  if (midnightTimer) {
+    clearTimeout(midnightTimer);
+  }
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 50);
+  midnightTimer = setTimeout(refreshToday, Math.max(1000, nextMidnight.getTime() - now.getTime()));
+}
+
+function refreshToday() {
+  todayStr.value = formatLocalDate(new Date());
+  scheduleMidnightRefresh();
+}
+
+function handleVisibilityOrFocus() {
+  if (typeof document === 'undefined' || !document.hidden) {
+    refreshToday();
+  }
+}
 
 const userTimeZone = computed(() => {
   try {
@@ -241,6 +268,19 @@ onMounted(() => {
     date.value = formatLocalDate(tomorrow);
     time.value = '12:00';
   }
+
+  scheduleMidnightRefresh();
+  window.addEventListener('focus', handleVisibilityOrFocus);
+  document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+});
+
+onBeforeUnmount(() => {
+  if (midnightTimer) {
+    clearTimeout(midnightTimer);
+    midnightTimer = null;
+  }
+  window.removeEventListener('focus', handleVisibilityOrFocus);
+  document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
 });
 
 async function handleSubmit() {
@@ -273,7 +313,7 @@ async function handleSubmit() {
     return;
   }
 
-  if (!unchangedExistingStart && startDateTime.getTime() <= Date.now()) {
+  if (!unchangedExistingStart && startDateTime.getTime() <= Date.now() - CLIENT_PAST_TOLERANCE_MS) {
     pastTimeError.value = true;
     errorMsg.value = 'Please choose a date and time in the future.';
     return;
@@ -427,7 +467,7 @@ async function handleSubmit() {
             <input
               id="meetDate"
               v-model="date"
-              :min="minDate"
+              :min="unchangedExistingDate ? undefined : minDate"
               :class="{ 'input-error': dateError || pastTimeError }"
               type="date"
               @input="dateError = false; pastTimeError = false; errorMsg = ''"

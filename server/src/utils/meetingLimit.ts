@@ -29,15 +29,23 @@ export function validateMeetingWindow(start: Date | null, end: Date | null, isSc
   return null;
 }
 
-/** Reject a scheduled startTime in the past, while allowing edits that keep an existing startTime unchanged. */
+/** Reject a scheduled startTime in the past, while allowing unchanged edits or recurring series with upcoming occurrences. */
 export function validateFutureStartTime(
   start: Date | null,
   isScheduled: boolean,
   existingStart: Date | null = null,
   nowMs = Date.now(),
+  end: Date | null = null,
+  recurrence: string | null | undefined = null,
 ): string | null {
   if (!isScheduled || !start) return null;
   if (existingStart && start.getTime() === existingStart.getTime()) return null;
+  const kind = (recurrence || 'NONE').toUpperCase();
+  if (kind === 'DAILY' || kind === 'WEEKLY' || kind === 'MONTHLY' || kind === 'YEARLY') {
+    // Recurring series have no end date, so validate that an occurrence window resolves cleanly.
+    const { occEndMs } = resolveOccurrenceWindow(start, end ?? start, kind, nowMs);
+    if (Number.isFinite(occEndMs)) return null;
+  }
   if (start.getTime() <= nowMs) return 'Please choose a date and time in the future.';
   return null;
 }

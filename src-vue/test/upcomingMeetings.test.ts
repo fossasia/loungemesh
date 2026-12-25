@@ -434,4 +434,55 @@ describe('upcomingMeetings & auth email normalization', () => {
     expect(badRes.body).toEqual({ error: 'Please choose a date and time in the future.' });
     expect(updateCalls).toBe(1);
   });
+
+  it('updateMeeting allows recurring meetings whose base startTime is in the past', async () => {
+    const existingStart = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const existingEnd = new Date(existingStart.getTime() + 30 * 60 * 1000);
+    const movedPastStart = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const movedPastEnd = new Date(movedPastStart.getTime() + 30 * 60 * 1000);
+    let updateCalls = 0;
+
+    stubProp(prisma, 'meeting', {
+      findUnique: async () => ({
+        id: 'm-rec',
+        title: 'Weekly Standup',
+        roomName: 'weekly-standup',
+        hostId: 'host-1',
+        isScheduled: true,
+        startTime: existingStart,
+        endTime: existingEnd,
+        enforceLimit: false,
+        recurrence: 'WEEKLY',
+        description: null,
+        guestEmails: [],
+        moderatorEmails: [],
+        googleEventId: null,
+        configs: null,
+      }),
+      update: async ({ data }: any) => {
+        updateCalls += 1;
+        return { id: 'm-rec', roomName: 'weekly-standup', ...data, configs: null };
+      },
+    });
+    stubProp(redisClient, 'set', async () => 'OK');
+
+    const res = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-rec' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Weekly Standup',
+          startTime: movedPastStart.toISOString(),
+          endTime: movedPastEnd.toISOString(),
+          recurrence: 'WEEKLY',
+        },
+      } as any,
+      res as any,
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(updateCalls).toBe(1);
+  });
 });

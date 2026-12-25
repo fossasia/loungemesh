@@ -309,7 +309,7 @@ export async function createMeeting(req: Request, res: Response) {
   if (spanError) {
     return res.status(400).json({ error: spanError });
   }
-  const pastStartError = validateFutureStartTime(start, !!isScheduled);
+  const pastStartError = validateFutureStartTime(start, !!isScheduled, null, Date.now(), end, recurrence);
   if (pastStartError) {
     return res.status(400).json({ error: pastStartError });
   }
@@ -529,7 +529,8 @@ export async function updateMeeting(req: Request, res: Response) {
     if (spanError) {
       return res.status(400).json({ error: spanError });
     }
-    const pastStartError = validateFutureStartTime(start, meeting.isScheduled, meeting.startTime);
+    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
+    const pastStartError = validateFutureStartTime(start, meeting.isScheduled, meeting.startTime, Date.now(), end, rec);
     if (pastStartError) {
       return res.status(400).json({ error: pastStartError });
     }
@@ -537,7 +538,6 @@ export async function updateMeeting(req: Request, res: Response) {
     const nextEnforceLimit = enforceLimit !== undefined
       ? (meeting.isScheduled ? Boolean(enforceLimit) : false)
       : undefined;
-    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
     const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
