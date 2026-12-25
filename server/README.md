@@ -144,7 +144,7 @@ The scheduling form builds `guestEmails` and `moderatorEmails` lists before subm
 | `POST` | `/api/meetings/state/:roomName/whiteboard/stroke` | Add a collaborative whiteboard stroke. |
 | `POST` | `/api/meetings/state/:roomName/whiteboard/clear` | Clear collaborative whiteboard state. |
 | `GET` / `POST` | `/api/meetings/state/:roomName/notes` | Read or update synchronized shared notes. |
-| `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/poll` | Fetch, update, or clear active poll state. |
+| `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/poll` | Fetch, update, or clear active poll state. The client checks for duplicate option labels before creating a poll. |
 | `GET` | `/api/meetings/state/:roomName/access` | Read room feature toggles and capability grants. |
 | `POST` | `/api/meetings/state/:roomName/access/defaults` | Update room feature toggles. |
 | `POST` | `/api/meetings/state/:roomName/access/grants` | Update per-user capability grants. |
