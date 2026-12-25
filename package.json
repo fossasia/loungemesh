@@ -46,7 +46,7 @@
     "@lucide/vue": "^1.94.0",
     "@tiptap/extension-collaboration": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
-    "@tiptap/pm": "^3.35.2",
+    "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/vue-3": "^3.35.2",
     "emoji-mart-vue-fast": "^15.0.5",
