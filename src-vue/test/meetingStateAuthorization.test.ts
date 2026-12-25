@@ -285,21 +285,278 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
     expect(redisClient[expectedRedisCall]).toHaveBeenCalledTimes(1);
   });
 
-  it.each(privilegedActions)('$name allows legacy anonymous@loungemesh.local meeting', async ({
+  it.each(privilegedActions)('$name rejects unauthenticated and attendee callers on anonymous@loungemesh.local meeting', async ({
     handler,
     body,
     expectedRedisCall,
   }) => {
     const anonUser = { id: 'anon-1', email: 'anonymous@loungemesh.local' };
     const meeting = makeStandaloneMeeting({ hostId: 'anon-1', host: { email: 'anonymous@loungemesh.local' } });
-    stubAuthDb(meeting, {}, anonUser);
-    const res = makeRes();
+    const { upsertCalls } = stubAuthDb(
+      meeting,
+      {
+        'att-1': { id: 'att-1', email: 'attendee@example.com' },
+        'mod-1': { id: 'mod-1', email: 'mod@example.com' },
+      },
+      anonUser,
+    );
 
-    await handler({ params: { roomName: 'room-1' }, body } as any, res as any);
+    const unauthRes = makeRes();
+    await handler({ params: { roomName: 'room-1' }, body } as any, unauthRes as any);
+    expect(unauthRes.statusCode).toBe(401);
+    expect(unauthRes.body).toEqual({ error: 'Authentication required' });
 
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ success: true });
+    const attRes = makeRes();
+    await handler(
+      { params: { roomName: 'room-1' }, body, user: { id: 'att-1', email: 'attendee@example.com' } } as any,
+      attRes as any,
+    );
+    expect(attRes.statusCode).toBe(403);
+    expect(redisClient.setEx).not.toHaveBeenCalled();
+    expect(redisClient.del).not.toHaveBeenCalled();
+    expect(upsertCalls).toHaveLength(0);
+
+    const modRes = makeRes();
+    await handler(
+      { params: { roomName: 'room-1' }, body, user: { id: 'mod-1', email: 'mod@example.com' } } as any,
+      modRes as any,
+    );
+    expect(modRes.statusCode).toBe(200);
+    expect(modRes.body).toEqual({ success: true });
     expect(redisClient[expectedRedisCall]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(privilegedActions)('$name returns 500 when user role lookup throws instead of downgrading to 403', async ({
+    handler,
+    body,
+  }) => {
+    const meeting = makeStandaloneMeeting();
+    stubAuthDb(meeting, {});
+    stubProp(prisma, 'user', {
+      findUnique: vi.fn(async () => {
+        throw new Error('DB connection lost');
+      }),
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cleanups.push(() => consoleErrorSpy.mockRestore());
+
+    const res = makeRes();
+    await handler(
+      { params: { roomName: 'room-1' }, body, user: { id: 'host-1', email: 'host@example.com' } } as any,
+      res as any,
+    );
+
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
+    expect(redisClient.setEx).not.toHaveBeenCalled();
+    expect(redisClient.del).not.toHaveBeenCalled();
+  });
+
+  describe('attendee poll vote persistence', () => {
+    const activePoll = {
+      id: 'p1',
+      question: 'Lunch?',
+      open: true,
+      options: [
+        { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+        { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
+      ],
+    };
+
+    it('allows standalone attendee to persist a single vote on an existing open poll (Redis)', async () => {
+      const meeting = makeStandaloneMeeting();
+      const { upsertCalls } = stubAuthDb(meeting, {
+        'att-1': { id: 'att-1', email: 'attendee@example.com' },
+      });
+      (redisClient.get as any).mockResolvedValueOnce(JSON.stringify(activePoll));
+
+      const votedPoll = {
+        ...activePoll,
+        options: [
+          { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+          { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-att-1'] },
+        ],
+      };
+
+      const res = makeRes();
+      await updatePollState(
+        { params: { roomName: 'room-1' }, body: { poll: votedPoll }, user: { id: 'att-1', email: 'attendee@example.com' } } as any,
+        res as any,
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ success: true });
+      expect(redisClient.setEx).toHaveBeenCalledWith(
+        'meeting:state:room-1:poll',
+        86400,
+        JSON.stringify(votedPoll),
+      );
+      expect(upsertCalls).toHaveLength(1);
+    });
+
+    it('falls back to DB activePoll when Redis cache is empty for attendee vote', async () => {
+      const meeting = makeStandaloneMeeting({
+        configs: {
+          userGrants: null,
+          roomDefaults: null,
+          activePoll: JSON.stringify(activePoll),
+        },
+      });
+      stubAuthDb(meeting, {
+        'att-1': { id: 'att-1', email: 'attendee@example.com' },
+      });
+      (redisClient.get as any).mockResolvedValueOnce(null);
+
+      const votedPoll = {
+        ...activePoll,
+        options: [
+          { id: 'o0', label: 'Pizza', votes: 2, voters: ['voter-existing', 'voter-att-1'] },
+          { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
+        ],
+      };
+
+      const res = makeRes();
+      await updatePollState(
+        { params: { roomName: 'room-1' }, body: { poll: votedPoll }, user: { id: 'att-1', email: 'attendee@example.com' } } as any,
+        res as any,
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ success: true });
+      expect(redisClient.setEx).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects attendee poll replacement, closing, voter removal, and vote inflation with 403', async () => {
+      const meeting = makeStandaloneMeeting();
+      const { upsertCalls } = stubAuthDb(meeting, {
+        'att-1': { id: 'att-1', email: 'attendee@example.com' },
+      });
+
+      const invalidPayloads = [
+        // Replaced poll id / question
+        { ...activePoll, id: 'p2', question: 'Hijacked?' },
+        // Closed poll
+        { ...activePoll, open: false },
+        // Modified option label
+        {
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Hacked', votes: 1, voters: ['voter-existing'] },
+            { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
+          ],
+        },
+        // Removed existing voter
+        {
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Pizza', votes: 0, voters: [] },
+            { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-att-1'] },
+          ],
+        },
+        // Inflated vote count mismatching voters array
+        {
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Pizza', votes: 99, voters: ['voter-existing'] },
+            { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
+          ],
+        },
+        // Added multiple voters at once
+        {
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+            { id: 'o1', label: 'Sushi', votes: 2, voters: ['voter-a', 'voter-b'] },
+          ],
+        },
+      ];
+
+      for (const payload of invalidPayloads) {
+        (redisClient.get as any).mockResolvedValueOnce(JSON.stringify(activePoll));
+        const res = makeRes();
+        await updatePollState(
+          { params: { roomName: 'room-1' }, body: { poll: payload }, user: { id: 'att-1', email: 'attendee@example.com' } } as any,
+          res as any,
+        );
+        expect(res.statusCode).toBe(403);
+      }
+
+      // Voting on a closed existing poll
+      (redisClient.get as any).mockResolvedValueOnce(JSON.stringify({ ...activePoll, open: false }));
+      const closedRes = makeRes();
+      await updatePollState(
+        {
+          params: { roomName: 'room-1' },
+          body: {
+            poll: {
+              ...activePoll,
+              open: false,
+              options: [
+                { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+                { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-att-1'] },
+              ],
+            },
+          },
+          user: { id: 'att-1', email: 'attendee@example.com' },
+        } as any,
+        closedRes as any,
+      );
+      expect(closedRes.statusCode).toBe(403);
+      expect(redisClient.setEx).not.toHaveBeenCalled();
+      expect(upsertCalls).toHaveLength(0);
+    });
+
+    it('allows Eventyay attendee in same room to vote but rejects poll replacement and wrong room', async () => {
+      const meeting = makeStandaloneMeeting({ eventyayEventSlug: 'summit-2026' });
+      stubAuthDb(meeting, {});
+
+      const votedPoll = {
+        ...activePoll,
+        options: [
+          { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+          { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-ey-att'] },
+        ],
+      };
+
+      // Same-room attendee vote -> 200
+      (redisClient.get as any).mockResolvedValueOnce(JSON.stringify(activePoll));
+      const okRes = makeRes();
+      await updatePollState(
+        {
+          params: { roomName: 'room-1' },
+          body: { poll: votedPoll },
+          access: { sub: 'u1', name: 'Att', room: 'room-1', role: 'attendee', caps: ['notes'] },
+        } as any,
+        okRes as any,
+      );
+      expect(okRes.statusCode).toBe(200);
+
+      // Same-room attendee replacing poll -> 403
+      (redisClient.get as any).mockResolvedValueOnce(JSON.stringify(activePoll));
+      const replaceRes = makeRes();
+      await updatePollState(
+        {
+          params: { roomName: 'room-1' },
+          body: { poll: { ...activePoll, id: 'p2', question: 'New poll?' } },
+          access: { sub: 'u1', name: 'Att', room: 'room-1', role: 'attendee', caps: ['notes'] },
+        } as any,
+        replaceRes as any,
+      );
+      expect(replaceRes.statusCode).toBe(403);
+      expect(replaceRes.body).toEqual({ error: 'forbidden', required: 'poll_manage' });
+
+      // Wrong-room attendee vote -> 403
+      const wrongRoomRes = makeRes();
+      await updatePollState(
+        {
+          params: { roomName: 'room-1' },
+          body: { poll: votedPoll },
+          access: { sub: 'u1', name: 'Att', room: 'other-room', role: 'attendee', caps: ['notes'] },
+        } as any,
+        wrongRoomRes as any,
+      );
+      expect(wrongRoomRes.statusCode).toBe(403);
+    });
   });
 
   it.each(privilegedActions)('$name enforces Eventyay room and capability scope', async ({

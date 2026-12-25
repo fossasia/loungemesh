@@ -709,27 +709,22 @@ async function resolveMeetingRoleForUser(
   userId?: string,
 ): Promise<LoungeMeshRole> {
   if (!userId) return 'attendee';
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { email: true },
-    });
-    if (!user?.email) return 'attendee';
-    if (sameEmail(user.email, meeting.host?.email) || meeting.hostId === userId) return 'host';
-    if (meeting.configs?.userGrants) {
-      const grants = JSON.parse(meeting.configs.userGrants);
-      if (grants[userId]?.moderator) {
-        return 'moderator';
-      }
-    }
-    if (emailInList(meeting.moderatorEmails, user.email)) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  if (!user?.email) return 'attendee';
+  if (sameEmail(user.email, meeting.host?.email) || meeting.hostId === userId) return 'host';
+  if (meeting.configs?.userGrants) {
+    const grants = JSON.parse(meeting.configs.userGrants);
+    if (grants[userId]?.moderator) {
       return 'moderator';
     }
-    return 'attendee';
-  } catch (err) {
-    console.error('Error in resolveMeetingRoleForUser:', err);
-    return 'attendee';
   }
+  if (emailInList(meeting.moderatorEmails, user.email)) {
+    return 'moderator';
+  }
+  return 'attendee';
 }
 
 async function getMeetingRoleForUser(roomName: string, userId?: string): Promise<LoungeMeshRole> {
@@ -763,6 +758,7 @@ async function authorizePrivilegedRoomAction(
       res.status(401).json({ error: 'Authentication required' });
       return null;
     }
+    // Redis-only rooms have no persisted Meeting row or host/moderator record to authorize against.
     res.status(404).json({ error: 'Meeting not found' });
     return null;
   }
@@ -774,14 +770,6 @@ async function authorizePrivilegedRoomAction(
     }
     res.status(403).json({ error: 'forbidden', required: requiredCap });
     return null;
-  }
-
-  const anonUser = await prisma.user.findFirst({
-    where: { email: 'anonymous@loungemesh.local' },
-  });
-  const isAnonymousMeeting = Boolean(anonUser && meeting.hostId === anonUser.id);
-  if (isAnonymousMeeting) {
-    return meeting;
   }
 
   if (!req.user) {
@@ -1367,27 +1355,153 @@ export async function getPollState(req: Request, res: Response) {
   }
 }
 
+function buildVoterChoiceMap(options: any[]): Map<string, string> | null {
+  const choices = new Map<string, string>();
+  for (const option of options) {
+    if (option.voters === undefined) continue;
+    if (!Array.isArray(option.voters)) return null;
+    for (const voterId of option.voters) {
+      if (typeof voterId !== 'string' || !voterId.trim()) return null;
+      if (choices.has(voterId)) return null;
+      choices.set(voterId, option.id);
+    }
+  }
+  return choices;
+}
+
+function applySingleAttendeeVote(existingPoll: any, incomingPoll: any): any | null {
+  if (!existingPoll || typeof existingPoll !== 'object' || !incomingPoll || typeof incomingPoll !== 'object') {
+    return null;
+  }
+  if (existingPoll.open !== true || incomingPoll.open !== true) return null;
+  if (typeof existingPoll.id !== 'string' || existingPoll.id !== incomingPoll.id) return null;
+  if (typeof existingPoll.question !== 'string' || existingPoll.question !== incomingPoll.question) return null;
+  if (!Array.isArray(existingPoll.options) || !Array.isArray(incomingPoll.options)) return null;
+  if (existingPoll.options.length === 0 || existingPoll.options.length !== incomingPoll.options.length) return null;
+
+  const existingIds = new Set<string>();
+  const existingById = new Map<string, any>();
+  for (const opt of existingPoll.options) {
+    if (!opt || typeof opt !== 'object' || typeof opt.id !== 'string' || typeof opt.label !== 'string') {
+      return null;
+    }
+    if (existingIds.has(opt.id)) return null;
+    existingIds.add(opt.id);
+    existingById.set(opt.id, opt);
+  }
+
+  const incomingIds = new Set<string>();
+  for (const opt of incomingPoll.options) {
+    if (!opt || typeof opt !== 'object' || typeof opt.id !== 'string' || typeof opt.label !== 'string') {
+      return null;
+    }
+    const prev = existingById.get(opt.id);
+    if (!prev || incomingIds.has(opt.id) || opt.label !== prev.label) return null;
+    if (!Array.isArray(opt.voters) || opt.votes !== opt.voters.length) return null;
+    incomingIds.add(opt.id);
+  }
+
+  const prevChoices = buildVoterChoiceMap(existingPoll.options);
+  const nextChoices = buildVoterChoiceMap(incomingPoll.options);
+  if (!prevChoices || !nextChoices) return null;
+
+  // Reject any removal of existing voters.
+  for (const voterId of prevChoices.keys()) {
+    if (!nextChoices.has(voterId)) return null;
+  }
+
+  const changedVoters = new Set<string>();
+  for (const [voterId, optionId] of nextChoices.entries()) {
+    if (prevChoices.get(voterId) !== optionId) {
+      changedVoters.add(voterId);
+    }
+  }
+  if (changedVoters.size > 1) return null;
+
+  // Merge the single changed voter onto the authoritative existing poll.
+  const mergedChoices = new Map(prevChoices);
+  for (const voterId of changedVoters) {
+    mergedChoices.set(voterId, nextChoices.get(voterId)!);
+  }
+
+  return {
+    ...existingPoll,
+    options: existingPoll.options.map((opt: any) => {
+      const voters = [...mergedChoices.entries()]
+        .filter(([, optionId]) => optionId === opt.id)
+        .map(([voterId]) => voterId);
+      return { ...opt, voters, votes: voters.length };
+    }),
+  };
+}
+
 export async function updatePollState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const poll = req.body?.poll;
   const cacheKey = `meeting:state:${roomName}:poll`;
   try {
-    const meeting = await authorizePrivilegedRoomAction(
-      req,
-      res,
-      roomName,
-      'poll_manage',
-      'Forbidden: Only the host or a moderator can manage polls',
-    );
-    if (!meeting) return;
+    const meeting = await prisma.meeting.findUnique({
+      where: { roomName },
+      include: { configs: true, host: { select: { email: true } } },
+    });
+    if (!meeting) {
+      if (!req.user && !req.access) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      // Redis-only rooms have no persisted Meeting row or host/moderator record to authorize against.
+      return res.status(404).json({ error: 'Meeting not found' });
+    }
+
+    let canManagePoll = false;
+    if (meeting.eventyayEventSlug) {
+      const access = req.access;
+      if (!access || access.room !== roomName) {
+        return res.status(403).json({ error: 'forbidden', required: 'poll_manage' });
+      }
+      canManagePoll = access.caps.includes('poll_manage');
+    } else {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const callerRole = await resolveMeetingRoleForUser(meeting, req.user.id);
+      canManagePoll = callerRole === 'host' || callerRole === 'moderator';
+    }
+
     if (!poll) {
+      if (!canManagePoll) {
+        return res.status(403).json(
+          meeting.eventyayEventSlug
+            ? { error: 'forbidden', required: 'poll_manage' }
+            : { error: 'Forbidden: Only the host or a moderator can manage polls' },
+        );
+      }
       return res.status(400).json({ error: 'Missing poll payload' });
     }
-    await redisClient.setEx(cacheKey, 86400, JSON.stringify(poll));
+
+    let pollToPersist = poll;
+    if (!canManagePoll) {
+      const rawExisting = await redisClient.get(cacheKey);
+      const existingPoll = rawExisting
+        ? JSON.parse(rawExisting)
+        : meeting.configs?.activePoll
+          ? JSON.parse(meeting.configs.activePoll)
+          : null;
+      const votedPoll = applySingleAttendeeVote(existingPoll, poll);
+      if (!votedPoll) {
+        return res.status(403).json(
+          meeting.eventyayEventSlug
+            ? { error: 'forbidden', required: 'poll_manage' }
+            : { error: 'Forbidden: Only the host or a moderator can manage polls' },
+        );
+      }
+      pollToPersist = votedPoll;
+    }
+
+    await redisClient.setEx(cacheKey, 86400, JSON.stringify(pollToPersist));
     await prisma.meetingConfig.upsert({
       where: { meetingId: meeting.id },
-      update: { activePoll: JSON.stringify(poll) },
-      create: { meetingId: meeting.id, activePoll: JSON.stringify(poll) },
+      update: { activePoll: JSON.stringify(pollToPersist) },
+      create: { meetingId: meeting.id, activePoll: JSON.stringify(pollToPersist) },
     });
     return res.json({ success: true });
   } catch (err) {
