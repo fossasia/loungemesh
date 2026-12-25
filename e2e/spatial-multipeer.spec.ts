@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { setupE2EMocks, setE2EPeerId } from './mockJitsi';
+import { addRemoteAudio, setupE2EMocks, setE2EPeerId } from './mockJitsi';
 
 const baseInit = {
   lobbyEnabled: false,
@@ -54,7 +54,7 @@ async function worldPosLeft(page: Page, selector: string) {
   }, selector);
 }
 
-async function dragLocalPeer(page: Page, deltaX: number) {
+async function dragLocalPeer(page: Page, deltaX: number, deltaY = 0) {
   const surface = page.locator('.local .dragSurface');
   await expect(surface).toBeVisible();
   const box = await surface.boundingBox();
@@ -63,7 +63,7 @@ async function dragLocalPeer(page: Page, deltaX: number) {
   const cy = box.y + box.height / 2;
   await page.mouse.move(cx, cy);
   await page.mouse.down();
-  await page.mouse.move(cx + deltaX, cy, { steps: 12 });
+  await page.mouse.move(cx + deltaX, cy + deltaY, { steps: 12 });
   await page.mouse.up();
 }
 
@@ -145,26 +145,39 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
     const bob = await openPeerPair(context, room, 'peer-bob');
 
     try {
-      await expect(bob.locator('#peer-alice.userContainer')).toBeVisible({ timeout: 20000 });
+      const aliceTile = '#peer-alice.userContainer';
+      const remoteTile = bob.locator(aliceTile);
+      await expect(remoteTile).toBeVisible({ timeout: 20000 });
+      const playback = await addRemoteAudio(bob, 'peer-alice');
+      const appliedGain = () => playback.evaluate((node) => node.gain.value);
 
-      await expect
-        .poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 15000 })
-        .not.toBeNull();
-      const startVol = (await remoteProximityVolume(bob, 'peer-alice'))!;
-
-      let sawChange = false;
-      for (const delta of [350, -500, 750, -900, 1100, -1200]) {
-        await dragLocalPeer(alice, delta);
-        await expect
-          .poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 })
-          .not.toBeNull();
-        const nextVol = await remoteProximityVolume(bob, 'peer-alice');
-        if (nextVol != null && Math.abs(nextVol - startVol) >= 0.04) {
-          sawChange = true;
-          break;
-        }
+      // DOMRects and mouse deltas are both in viewport pixels. One rendered
+      // avatar width corresponds to one sphere diameter at the current zoom.
+      async function placeBob(diameters: number) {
+        // The tile is visible while its entrance animation still scales its bounds.
+        await expect.poll(() => remoteTile.evaluate((tile) =>
+          tile.getAnimations().every((animation) => animation.playState === 'finished'),
+        )).toBe(true);
+        const remote = await remoteTile.boundingBox();
+        const local = await bob.locator('.local.userContainer').boundingBox();
+        if (!remote || !local) throw new Error('missing participant positions');
+        await dragLocalPeer(bob, remote.x - local.x + diameters * remote.width, remote.y - local.y);
       }
-      expect(sawChange).toBe(true);
+      await placeBob(3);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeLessThan(0.04);
+      await expect.poll(appliedGain).toBeLessThan(0.04);
+      await placeBob(1);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice')).toBeGreaterThan(0.4);
+      await expect.poll(appliedGain).toBeGreaterThan(0.4);
+
+      // Move Alice away and wait for both the position and the audio worker.
+      const before = await worldPosLeft(bob, aliceTile);
+      const surface = await alice.locator('.local.userContainer').boundingBox();
+      if (!surface) throw new Error('missing local avatar');
+      await dragLocalPeer(alice, -2 * surface.width);
+      await expect.poll(() => worldPosLeft(bob, aliceTile)).not.toBe(before);
+      await expect.poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 }).toBeLessThan(0.04);
+      await expect.poll(appliedGain).toBeLessThan(0.04);
     } finally {
       await context.close();
     }
