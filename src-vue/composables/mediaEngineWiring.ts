@@ -30,6 +30,7 @@ import {
   stopLocalScreenshareIfNeeded,
 } from '@/utils/sessionStage';
 import { remoteAudioSlot } from '@/utils/remoteAudioSlot';
+import { resolveLocalAvatarUrl } from '@/utils/localAvatar';
 
 /** Wire media engine events into Pinia stores (called once per app lifetime). */
 export function wireStoreSync(engine: MediaService): void {
@@ -135,10 +136,9 @@ export function wireStoreSync(engine: MediaService): void {
     if (id) {
       local.setMyID(id);
       const auth = useAuthStore();
+      const avatarUrl = resolveLocalAvatarUrl(auth, conferenceStore.conferenceName);
+      engine.setLocalParticipantProperty('avatarUrl', avatarUrl || '');
       /* v8 ignore start */
-      if (auth.isAuthenticated && auth.user?.avatarUrl) {
-        engine.setLocalParticipantProperty('avatarUrl', auth.user.avatarUrl);
-      }
       if (features.isVerifiedHost) {
         engine.setLocalParticipantProperty('role', 'host');
       } else if (features.isVerifiedModerator) {
@@ -193,7 +193,7 @@ export function wireStoreSync(engine: MediaService): void {
   engine.on('userJoined', (id, user) => {
     conferenceStore.addUser(id, user);
     const props = sanitizeParticipantProperties(
-      (user as { _properties?: Record<string, unknown> })._properties,
+      (user as { _properties?: Record<string, unknown> | Map<string, unknown> })._properties,
     );
     if ('handRaised' in props) {
       applyParticipantHandRaised(id, parseHandRaised(props.handRaised));

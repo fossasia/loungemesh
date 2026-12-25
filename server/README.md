@@ -152,6 +152,12 @@ The scheduling form builds `guestEmails` and `moderatorEmails` lists before subm
 | `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/background` | Get, set, or clear room floorplan background URL (authorized for hosts and `moderate` capability; Express accepts up to `2mb` JSON payloads behind Nginx `5m` body size limit). |
 | `POST` | `/api/meetings/log/:roomName` | Record an audit log event in `SessionLog`. |
 
+### Eventyay Integration
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/integration/exchange` | Verify a signed Eventyay grant and return `{ status, role, capabilities, features, display_name, avatar, jitsi_room, jwt, participant_id, max_participants, expires_at }`. The client persists the room-matched `avatar` (with in-memory fallback), prefers it over the signed-in platform avatar (`auth.userAvatarUrl`), falls back to Dicebear `initials` only when neither exists, and publishes `avatarUrl` on conference join. |
+
 ---
 
 ## Pre-Commit & Pre-PR Quality Gates

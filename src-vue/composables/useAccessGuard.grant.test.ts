@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { defineComponent, nextTick, createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { routes } from '@/router/routes';
-import { useAccessGuard, clearStoredAccess } from './useAccessGuard';
+import { useAccessGuard, clearStoredAccess, getStoredAvatar } from './useAccessGuard';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { createPinia, setActivePinia } from 'pinia';
 
@@ -50,6 +50,7 @@ describe('useAccessGuard — signed grant flow', () => {
       role: 'moderator',
       capabilities: ['moderate', 'notes'],
       display_name: 'Alice',
+      avatar: ' https://example.com/alice.png ',
       jwt: 'mock-jwt-token',
       expires_at: new Date(Date.now() + 3600_000).toISOString(),
     };
@@ -71,8 +72,11 @@ describe('useAccessGuard — signed grant flow', () => {
       expect(result.role).toBe('moderator');
       expect(result.capabilities).toEqual(['moderate', 'notes']);
       expect(result.displayName).toBe('Alice');
+      expect(result.avatar).toBe('https://example.com/alice.png');
       expect(result.jwt).toBe('mock-jwt-token');
     }
+    expect(getStoredAvatar('room-abc')).toBe('https://example.com/alice.png');
+    expect(getStoredAvatar('other-room')).toBeNull();
 
     const sessionStore = useSessionFeaturesStore();
     expect(sessionStore.eventyayMeet).toBe(true);
@@ -234,5 +238,6 @@ describe('useAccessGuard — signed grant flow', () => {
     expect(sessionStore.canUseNotes).toBe(false);
     expect(sessionStore.canUseWhiteboard).toBe(false);
     expect(sessionStore.canUseChat).toBe(false);
+    expect(getStoredAvatar('room-features')).toBeNull();
   });
 });
