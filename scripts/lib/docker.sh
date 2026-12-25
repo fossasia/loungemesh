@@ -2,13 +2,14 @@
 # Deploy lock, Docker health polling, :prev image tagging, and rollback helpers.
 
 LOCK_DIR="${ROOT}/.deploy-lock"
+LOCK_FILE="${ROOT}/.deploy-lock.flock"
 PREV_SHA_FILE="${ROOT}/.deploy-prev-sha"
 LAST_BACKUP_FILE="${ROOT}/.deploy-last-backup"
 LOCK_HELD=0
 
 release_deploy_lock() {
   if [[ "$LOCK_HELD" -eq 1 ]]; then
-    if [[ "$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)" == "$$" ]]; then
+    if [[ -d "$LOCK_DIR" && "$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)" == "$$" ]]; then
       rm -f "${LOCK_DIR}/pid" 2>/dev/null || true
       rmdir "$LOCK_DIR" 2>/dev/null || true
     fi
@@ -17,14 +18,15 @@ release_deploy_lock() {
 }
 
 acquire_deploy_lock() {
-  if [[ -d "$LOCK_DIR" && -f "${LOCK_DIR}/pid" ]]; then
-    local pid
-    pid=$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)
-    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
-      echo "WARN: Clearing stale deploy lock from dead PID ${pid}"
-      rm -f "${LOCK_DIR}/pid"
-      rmdir "$LOCK_DIR" 2>/dev/null || true
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+      echo "ERROR: Another deploy is already running (${LOCK_FILE})."
+      exit 1
     fi
+    LOCK_HELD=1
+    trap release_deploy_lock EXIT
+    return 0
   fi
   if mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "$$" > "${LOCK_DIR}/pid"
@@ -32,6 +34,7 @@ acquire_deploy_lock() {
     trap release_deploy_lock EXIT
   else
     echo "ERROR: Another deploy is already running (${LOCK_DIR})."
+    echo "  If stale after a crash, remove it with: rm -rf ${LOCK_DIR}"
     exit 1
   fi
 }
