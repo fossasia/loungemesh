@@ -106,7 +106,7 @@ function sanitizeMeetingConfig(configs: any, enforceLimit?: boolean) {
 const liveStartFallback = new Map<string, { value: number; expiresAtMs: number }>();
 const MAX_LIVE_START_FALLBACK_ENTRIES = 1000;
 
-function setLiveStartFallback(key: string, value: number, nowMs: number) {
+function setLiveStartFallback(key: string, value: number, nowMs: number, ttlMs: number) {
   if (liveStartFallback.size >= MAX_LIVE_START_FALLBACK_ENTRIES) {
     for (const [k, entry] of liveStartFallback) {
       if (entry.expiresAtMs <= nowMs) liveStartFallback.delete(k);
@@ -116,7 +116,7 @@ function setLiveStartFallback(key: string, value: number, nowMs: number) {
       if (oldestKey !== undefined) liveStartFallback.delete(oldestKey);
     }
   }
-  liveStartFallback.set(key, { value, expiresAtMs: nowMs + 86400_000 });
+  liveStartFallback.set(key, { value, expiresAtMs: nowMs + ttlMs });
 }
 
 async function getOrInitLiveStartMs(
@@ -131,17 +131,21 @@ async function getOrInitLiveStartMs(
   const scope = meetingId ? `${roomName}:${meetingId}` : roomName;
   const key = occStartMs !== null ? `meeting:state:${scope}:liveStart:${occStartMs}` : `meeting:state:${scope}:liveStart`;
 
+  // An unscheduled room's window ends 8 hours after its first join, so a later visit starts a new one.
+  const ttlFor = (startMs: number) =>
+    occStartMs === null ? Math.max(startMs + MAX_MEETING_DURATION_MS - nowMs, 1) : 86400_000;
+
   const cached = liveStartFallback.get(key);
   const validFallback = cached && cached.expiresAtMs > nowMs ? cached.value : null;
 
   try {
     if (createIfMissing) {
       const seedValue = validFallback ?? nowMs;
-      await redisClient.set(key, String(seedValue), { NX: true, EX: 86400 });
+      await redisClient.set(key, String(seedValue), { NX: true, PX: ttlFor(seedValue) });
     }
     const parsed = Number(await redisClient.get(key));
     if (Number.isFinite(parsed) && parsed > 0) {
-      setLiveStartFallback(key, parsed, nowMs);
+      setLiveStartFallback(key, parsed, nowMs, ttlFor(parsed));
       return parsed;
     }
   } catch (err) {
@@ -151,7 +155,7 @@ async function getOrInitLiveStartMs(
   if (!createIfMissing) {
     return null;
   }
-  setLiveStartFallback(key, nowMs, nowMs);
+  setLiveStartFallback(key, nowMs, nowMs, ttlFor(nowMs));
   return nowMs;
 }
 
