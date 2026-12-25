@@ -10,7 +10,7 @@ function trimLinkEnd(url: string): string {
       depth--;
     }
     // A later URL character keeps any preceding punctuation in the path.
-    if (!`.,'"’”`.includes(char)) end = i + 1;
+    if (!`.,:;!?'"’”`.includes(char)) end = i + 1;
   }
   return url.slice(0, end);
 }
