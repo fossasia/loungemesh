@@ -10,6 +10,7 @@ import oauthRoutes from './oauth/routes.js';
 import integrationRoutes from './integration/routes.js';
 import { parseUserSession, apiLimiter } from './middleware/auth.js';
 import { parseAccessSession } from './integration/access.js';
+import { prisma } from './config/db.js';
 
 dotenv.config();
 
@@ -99,8 +100,18 @@ app.use(parseAccessSession);
 // Apply rate limiting to all API endpoints
 app.use('/api', apiLimiter);
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
+// Health check endpoint (?deep=1 verifies database connectivity with a 3s timeout)
+app.get('/api/health', async (req, res) => {
+  if (req.query.deep === '1' && process.env.DATABASE_URL) {
+    try {
+      await Promise.race([
+        prisma.$queryRaw`SELECT 1`,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('db timeout')), 3000)),
+      ]);
+    } catch {
+      return res.status(503).json({ status: 'error', database: 'unreachable' });
+    }
+  }
   res.json({ status: 'ok' });
 });
 

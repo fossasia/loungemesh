@@ -94,8 +94,14 @@ npm --prefix server run dev    # Backend Express API server (port 5000)
 | `npm run test:e2e` | Run Playwright end-to-end integration tests |
 | `npm run setup` | Generate `.env` from template and detect LAN IP (`loungemesh.sh dev`) |
 | `npm run docker:up` | Launch full stack in Docker Compose |
-| `npm run deploy` | Rebuild and deploy Docker stack on server (`loungemesh.sh deploy`) |
+| `npm run deploy` | Safe non-breaking deploy with pre-deploy backup, healthchecks, and auto-rollback (`loungemesh.sh deploy`) |
+| `npm run backup` | Create gzipped PostgreSQL backup with retention (`loungemesh.sh backup`) |
+| `npm run restore` | Restore a PostgreSQL backup safely (`loungemesh.sh restore <file>`) |
+| `npm run rollback` | Roll back app containers to `:prev` images and previous commit (`loungemesh.sh rollback`) |
+| `npm run status` | Show git SHA, container health, latest backups, and timer status (`loungemesh.sh status`) |
 | `npm run fix:jvb` | Re-advertise public IP on a running JVB instance |
+
+A root `Makefile` wraps all common workflows — run `make` to see every command (`make setup`, `make up`, `make deploy`, `make backup`, `make restore FILE=...`, `make rollback`, `make status`, `make timer`, `make logs`, `make test`, `make typecheck`, `make docs`).
 
 Production server provisioning uses `./scripts/loungemesh.sh bootstrap` — see [Deployment Guide](docs-site/guide/deployment.md).
 
