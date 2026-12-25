@@ -26,7 +26,7 @@ if [[ "$ASSUME_YES" -ne 1 ]]; then
 fi
 
 echo "==> Protecting selected archive before safety backup..."
-protected_archive=$(mktemp "${TMPDIR:-/tmp}/loungemesh-restore.XXXXXX.sql.gz")
+protected_archive=$(mktemp "${TMPDIR:-/tmp}/loungemesh-restore.XXXXXX")
 chmod 600 "$protected_archive"
 trap 'rm -f "$protected_archive"' EXIT
 cp "$BACKUP_FILE" "$protected_archive"

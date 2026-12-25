@@ -9,7 +9,7 @@ EXTRA_DEPLOY_ARGS=()
 for arg in "$@"; do
   case "$arg" in
     --public-ip=*) PUBLIC_IP="${arg#*=}" ;;
-    --force|--rotate-passwords|--force-passwords) EXTRA_DEPLOY_ARGS+=("$arg") ;;
+    --force|--rotate-passwords) EXTRA_DEPLOY_ARGS+=("$arg") ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done

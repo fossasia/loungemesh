@@ -143,12 +143,10 @@ If a host variable is unset, CI still runs all checks and cleanly skips the depl
 
 ### Password Rotation (Manual Only)
 
-Passwords are never rotated automatically on a schedule or during normal deploys. When you explicitly want to rotate all Jitsi component passwords (`JICOFO_*`, `JVB_*`, etc. — note that `--rotate-passwords` only replaces placeholders, while `--force-passwords` rotates established passwords):
+Passwords are never rotated automatically on a schedule or during normal deploys. `--rotate-passwords` only replaces placeholder values; existing secrets are preserved.
 
-```bash
-node scripts/setup-env.mjs production --from-env --force-passwords
-make deploy
-```
+> [!CAUTION]
+> Do **not** run `setup-env.mjs --force-passwords` in production for routine Jitsi rotation — it also overwrites `JWT_SECRET` and `ENCRYPTION_KEY`, which invalidates all active sessions and prevents decrypting stored Google OAuth tokens (breaking Calendar sync). Rotate Jitsi component credentials individually in `.env` until a scoped rotation command exists, and keep `ENCRYPTION_KEY` unchanged unless migrating existing encrypted tokens.
 
 ---
 

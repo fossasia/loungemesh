@@ -16,7 +16,7 @@ for arg in "$@"; do
     --no-cache)        NO_CACHE=1 ;;
     --skip-backup)     SKIP_BACKUP=1 ;;
     --ref=*)           TARGET_REF="${arg#*=}" ;;
-    --force|--rotate-passwords|--force-passwords) FORCE_FLAGS="$arg" ;;
+    --force|--rotate-passwords) FORCE_FLAGS="$arg" ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
