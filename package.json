@@ -42,12 +42,12 @@
     "vite-plugin-compression2": "^2.5.4",
     "vitepress": "^1.6.4",
     "vitest": "^4.1.7",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.4"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
-    "@lucide/vue": "^1.91.0",
+    "@lucide/vue": "^1.94.0",
     "@tiptap/extension-collaboration": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
