@@ -53,5 +53,6 @@ server/.env.production
 /backups
 .deploy-prev-sha
 .deploy-lock
+.deploy-lock.flock
 .deploy-last-backup
 

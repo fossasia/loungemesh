@@ -146,7 +146,7 @@ If a host variable is unset, CI still runs all checks and cleanly skips the depl
 Passwords are never rotated automatically on a schedule or during normal deploys. `--rotate-passwords` only replaces placeholder values; existing secrets are preserved.
 
 > [!CAUTION]
-> Do **not** run `setup-env.mjs --force-passwords` in production for routine Jitsi rotation — it also overwrites `JWT_SECRET` and `ENCRYPTION_KEY`, which invalidates all active sessions and prevents decrypting stored Google OAuth tokens (breaking Calendar sync). Rotate Jitsi component credentials individually in `.env` until a scoped rotation command exists, and keep `ENCRYPTION_KEY` unchanged unless migrating existing encrypted tokens.
+> Do **not** run `setup-env.mjs --force-passwords` in production for routine Jitsi rotation — it also overwrites `JWT_SECRET` and `ENCRYPTION_KEY`, which invalidates all active sessions and prevents decrypting stored Google OAuth tokens (breaking Calendar sync). A scoped automated Jitsi rotation command is not yet available. To rotate Jitsi component credentials manually, update only those keys in `.env`, recreate the affected containers so they pick up the new values (`docker compose up -d --force-recreate prosody jicofo jvb jitsi-web`), and verify connectivity with `make status`. Keep `ENCRYPTION_KEY` unchanged unless migrating existing encrypted tokens.
 
 ---
 
