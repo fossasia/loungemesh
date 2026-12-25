@@ -49,3 +49,9 @@ server/.env.local
 server/.env.development
 server/.env.production
 
+# Local database backups & deploy state
+/backups
+.deploy-prev-sha
+.deploy-lock
+.deploy-last-backup
+
