@@ -48,7 +48,7 @@
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
-    "@tiptap/vue-3": "^3.35.2",
+    "@tiptap/vue-3": "^3.35.3",
     "emoji-mart-vue-fast": "^15.0.5",
     "mediabunny": "^1.66.7",
     "pinia": "^4.1.1",
