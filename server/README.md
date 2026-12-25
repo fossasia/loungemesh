@@ -94,6 +94,12 @@ If you had to manually restore database state from a backup or revert a migratio
 DATABASE_URL="postgresql://loungemesh:loungemesh@postgres:5432/loungemesh?schema=public" npx prisma migrate resolve --rolled-back <migration_folder_name> --schema=server/prisma/schema.prisma
 ```
 
+### 5. Automated Backups & Health Check
+
+- **Health endpoint**: `GET /api/health` returns `{ "status": "ok" }`; `GET /api/health?deep=1` verifies live PostgreSQL connectivity (`503` if unreachable) and is used by the Docker Compose healthcheck.
+- **Automated backups**: `./scripts/loungemesh.sh deploy` takes a pre-deploy compressed `pg_dump` before recreating `server` (which runs `prisma migrate deploy` on startup), and the `loungemesh-backup.timer` systemd unit runs daily backups at `03:15 UTC` (retaining 7 daily, 4 weekly, and 5 pre-deploy dumps in `./backups/`).
+- **Restore**: `npm run restore -- ./backups/pre-deploy/<file>.sql.gz` (takes a safety dump first).
+
 ---
 
 ## Prisma Studio

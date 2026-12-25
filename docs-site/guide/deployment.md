@@ -56,13 +56,34 @@ After pulling the latest code via git:
 npm run deploy         # = ./scripts/loungemesh.sh deploy
 ```
 
-`deploy` safely re-merges `.env` with `env.example` (**preserving existing database secrets, JWT keys, and passwords**) and initiates a rebuild:
-1. Re-validates the host address.
-2. Builds the LoungeMesh SPA with production Brotli/gzip compression.
-3. Automatically awaits Prosody configuration files via `wait_for_prosody_config` (90s finite deadline).
-4. Applies Prosody rate limit (128 kb/s) and stream buffer (25 stanzas) patches.
-5. Reloads Prosody safely (`prosodyctl reload`).
-6. Verifies WebSocket endpoints on the bridge.
+`deploy` safely re-merges `.env` with `env.example` (**preserving existing database secrets, JWT keys, and passwords**) and runs a non-breaking update:
+1. Acquires `.deploy-lock` to prevent concurrent deploys.
+2. Re-validates the host address and only marks Jitsi configs dirty when IP/URL actually changed.
+3. Ensures the daily `loungemesh-backup.timer` systemd unit is enabled on Linux production hosts.
+4. Tags current `loungemesh-app:latest` and `loungemesh-server:latest` images as `:prev` and records the previous git SHA.
+5. Takes a pre-deploy compressed `pg_dump` into `./backups/pre-deploy/` (verified with `gzip -t`).
+6. Builds `loungemesh` and `server` using Docker layer cache (pass `--no-cache` to force a clean build).
+7. Runs `docker compose up -d --remove-orphans` without blanket `--force-recreate` — leaving `postgres`, `redis`, `prosody`, `jvb`, and `jicofo` running when only app code changed.
+8. Awaits and patches Jitsi nginx / Prosody configs only if needed.
+9. Polls Docker healthchecks for `postgres`, `redis`, `server` (`/api/health?deep=1`), and `loungemesh`, then verifies WebSocket endpoints.
+10. If `up` or any healthcheck fails, automatically rolls back `loungemesh` and `server` to `:prev` images and the previous commit, and prints the exact `restore` command for the pre-deploy backup (the DB is never auto-restored).
+
+### Automated Backups, Restore, Rollback & Status
+
+Run `make` at the repo root to see all shortcuts, or use the commands directly:
+
+```bash
+make deploy                                        # = ./scripts/loungemesh.sh deploy
+make deploy ARGS="--auto-ip"                       # auto-detect public IP first
+make backup                                        # daily gzipped pg_dump (or TYPE=manual)
+make restore FILE=./backups/pre-deploy/<file>.sql.gz # restores with safety dump first
+make rollback                                      # manually revert to :prev images
+make status                                        # git SHA, health, backups, timer
+make timer                                         # daily systemd timer (03:15 UTC)
+make fix-jvb                                       # repair JVB advertised public IP
+```
+
+Backups are stored locally in `./backups/` (configurable via `BACKUP_DIR`) with automatic retention: **7 daily**, **4 weekly** (auto-promoted on Sundays), and **5 pre-deploy**.
 
 ### Dynamic Public IP Handling
 If the host server IP can change (e.g., an AWS EC2 instance without an Elastic IP), pass `--auto-ip`:
@@ -73,19 +94,61 @@ If the host server IP can change (e.g., an AWS EC2 instance without an Elastic I
 
 ---
 
+## Upgrading an Existing Server
+
+No manual migration is required when pulling these deployment updates:
+
+```bash
+cd /opt/loungemesh
+git pull
+make deploy ARGS="--auto-ip"
+```
+
+On the first deploy, `deploy.sh` automatically:
+1. Installs and enables `loungemesh-backup.timer` (daily at `03:15 UTC`, running as the deploy user).
+2. Tags existing app images as `:prev` for instant rollback.
+3. Takes a pre-deploy compressed `pg_dump` into `./backups/pre-deploy/`.
+4. Performs a cached build and selective `docker compose up -d` (keeping `postgres`, `redis`, and Jitsi running unless their config changed).
+
+Run `make status` anytime to verify git SHA, container health, latest backups, backup timer, and WebSocket checks.
+
+---
+
 ## CI / Auto-Deployment
 
-`.github/workflows/ci.yml` runs type-checking, unit tests with 100% coverage, production builds, docs build, Docker config validation, and Playwright e2e tests.
+`.github/workflows/ci.yml` runs backend build, frontend type-checking, unit tests with 100% coverage, production builds, docs build, shell syntax checks (`bash -n`), Docker Compose validation, and Playwright e2e tests.
 
-On merges to `main`, CI triggers deployment over SSH if the `DEPLOY_HOST` variable is configured.
+A single `deploy` job targets the right GitHub Environment automatically:
+- Pushes (or manual `workflow_dispatch`) on `main`/`master` deploy to `production` when `DEPLOY_HOST` is set.
+- Pushes (or manual `workflow_dispatch`) on `dev` deploy to `staging` when `STAGING_HOST` is set.
+- Top-level concurrency cancels stale runs only on `pull_request`; branch deploys are never aborted mid-flight and always capture `PREV_SHA` before `git reset --hard`.
 
-### Required GitHub Secrets & Variables
-| Kind | Name | Description |
-|---|---|---|
-| Variable | `DEPLOY_HOST` | Server public IP or domain name |
-| Variable | `DEPLOY_PATH` | Application directory on server (default: `/opt/loungemesh`) |
-| Secret | `DEPLOY_USER` | SSH user (e.g., `ubuntu`) |
-| Secret | `DEPLOY_SSH_PRIVATE_KEY` | Private SSH key for automated deployment |
+### One-Time GitHub Environment Setup
+
+1. Open **Repository Settings → Environments** and create `production` (and optionally `staging`).
+2. Add the matching variables and secrets in each environment:
+
+| Environment | Kind | Name | Description |
+|---|---|---|---|
+| `production` | Variable | `DEPLOY_HOST` | Production server public IP or domain |
+| `production` | Variable | `DEPLOY_PATH` | App directory on server (default: `/opt/loungemesh`) |
+| `production` | Secret | `DEPLOY_USER` | SSH user (e.g., `ubuntu`) |
+| `production` | Secret | `DEPLOY_SSH_PRIVATE_KEY` | Private SSH key for production deploys |
+| `staging` | Variable | `STAGING_HOST` | Staging server public IP or domain |
+| `staging` | Variable | `STAGING_PATH` | App directory on server (default: `/opt/loungemesh`) |
+| `staging` | Secret | `STAGING_USER` | SSH user for staging |
+| `staging` | Secret | `STAGING_SSH_PRIVATE_KEY` | Private SSH key for staging deploys |
+
+If a host variable is unset, CI still runs all checks and cleanly skips the deploy step.
+
+### Password Rotation (Manual Only)
+
+Passwords are never rotated automatically on a schedule or during normal deploys. When you explicitly want to rotate Jitsi component passwords (`JICOFO_*`, `JVB_*`, etc.):
+
+```bash
+node scripts/setup-env.mjs production --from-env --rotate-passwords
+make deploy
+```
 
 ---
 
