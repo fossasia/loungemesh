@@ -129,4 +129,30 @@ describe('meetingLimit', () => {
       inProgress: false,
     });
   });
+
+  it('matches supported recurrence frequencies case-insensitively and treats unsupported values as single occurrences', () => {
+    const lowercaseDaily = resolveScheduledOccurrence(
+      '2026-12-20T10:00:00.000Z',
+      '2026-12-20T10:30:00.000Z',
+      'daily',
+      Date.parse('2026-12-23T10:15:00.000Z'),
+    );
+    expect(lowercaseDaily).toEqual({
+      occStartMs: Date.parse('2026-12-23T10:00:00.000Z'),
+      occEndMs: Date.parse('2026-12-23T10:30:00.000Z'),
+      inProgress: true,
+    });
+
+    const unsupported = resolveScheduledOccurrence(
+      '2026-12-20T10:00:00.000Z',
+      '2026-12-20T10:30:00.000Z',
+      'CUSTOM',
+      Date.parse('2026-12-23T10:15:00.000Z'),
+    );
+    expect(unsupported).toEqual({
+      occStartMs: Date.parse('2026-12-20T10:00:00.000Z'),
+      occEndMs: Date.parse('2026-12-20T10:30:00.000Z'),
+      inProgress: false,
+    });
+  });
 });

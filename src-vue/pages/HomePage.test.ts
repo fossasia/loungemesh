@@ -405,9 +405,16 @@ describe('HomePage', () => {
 
       const cards = wrapper.findAll('.meetingCard');
       expect(cards).toHaveLength(3);
+      // Sorted chronologically by resolved occStartMs:
+      // 1. Legacy Open Meeting (2026-12-23T09:00Z, inProgress)
+      // 2. Daily Standup (2026-12-23T10:00Z, inProgress)
+      // 3. Afternoon Check-in (2026-12-24T09:00Z, upcoming)
+      expect(cards[0].find('.meetTitle').text()).toBe('Legacy Open Meeting');
       expect(cards[0].find('.statusBadge.inProgress').exists()).toBe(true);
-      expect(cards[1].find('.statusBadge.inProgress').exists()).toBe(false);
-      expect(cards[2].find('.statusBadge.inProgress').exists()).toBe(true);
+      expect(cards[1].find('.meetTitle').text()).toBe('Daily Standup');
+      expect(cards[1].find('.statusBadge.inProgress').exists()).toBe(true);
+      expect(cards[2].find('.meetTitle').text()).toBe('Afternoon Check-in');
+      expect(cards[2].find('.statusBadge.inProgress').exists()).toBe(false);
 
       // Verify monthly 31st-of-month edge case via helper directly
       const febCheck = resolveScheduledOccurrence(
@@ -427,6 +434,50 @@ describe('HomePage', () => {
       );
       expect(marCheck?.inProgress).toBe(true);
       expect(marCheck?.occStartMs).toBe(Date.parse('2026-03-31T10:00:00.000Z'));
+
+      wrapper.unmount();
+    });
+
+    it('sorts recurring and single meetings chronologically by resolved occurrence without mutating startTime', async () => {
+      vi.setSystemTime(new Date('2026-12-23T10:00:00.000Z'));
+      const payload = [
+        {
+          id: 'meet-weekly-later',
+          title: 'Weekly Sync',
+          roomName: 'weekly-sync',
+          hostId: 'host-1',
+          startTime: '2026-12-18T12:00:00.000Z',
+          endTime: '2026-12-18T13:00:00.000Z',
+          recurrence: 'WEEKLY', // next occurrence: 2026-12-25T12:00Z
+        },
+        {
+          id: 'meet-single-soon',
+          title: 'One-off Review',
+          roomName: 'one-off-review',
+          hostId: 'host-1',
+          startTime: '2026-12-24T09:00:00.000Z',
+          endTime: '2026-12-24T10:00:00.000Z',
+          recurrence: 'NONE', // occurrence: 2026-12-24T09:00Z
+        },
+        {
+          id: 'meet-daily-earliest',
+          title: 'Daily Huddle',
+          roomName: 'daily-huddle',
+          hostId: 'host-1',
+          startTime: '2026-12-20T11:00:00.000Z',
+          endTime: '2026-12-20T11:15:00.000Z',
+          recurrence: 'DAILY', // next occurrence: 2026-12-23T11:00Z
+        },
+      ];
+      setupSignedInUser(payload);
+
+      const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+      await flushPromises();
+
+      const titles = wrapper.findAll('.meetingCard .meetTitle').map((el) => el.text());
+      expect(titles).toEqual(['Daily Huddle', 'One-off Review', 'Weekly Sync']);
+      expect(payload[0].startTime).toBe('2026-12-18T12:00:00.000Z');
+      expect(payload[2].startTime).toBe('2026-12-20T11:00:00.000Z');
 
       wrapper.unmount();
     });

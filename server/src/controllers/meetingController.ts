@@ -409,8 +409,9 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
           SELECT "id" FROM "Meeting"
           WHERE "isScheduled" = true
             AND (
-              COALESCE("endTime", "startTime" + interval '8 hours') > ${now}
-              OR ("recurrence" IS NOT NULL AND "recurrence" <> 'NONE')
+              "startTime" >= ${now}
+              OR COALESCE("endTime", "startTime" + interval '8 hours') > ${now}
+              OR UPPER("recurrence") IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')
             )
             AND (
               "hostId" = ${hostId}

@@ -204,14 +204,17 @@ describe('upcomingMeetings & auth email normalization', () => {
     expect(res.body).toEqual([inProgressMeeting]);
 
     const normalizedSql = sqlStrings.replace(/\s+/g, ' ');
-    expect(normalizedSql).toContain(`COALESCE("endTime", "startTime" + interval '8 hours') > ?`);
-    expect(normalizedSql).toContain(`("recurrence" IS NOT NULL AND "recurrence" <> 'NONE')`);
-    expect(normalizedSql).not.toContain(`"startTime" >= ?`);
+    expect(normalizedSql).toContain(
+      `AND ( "startTime" >= ? OR COALESCE("endTime", "startTime" + interval '8 hours') > ? OR UPPER("recurrence") IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY') )`,
+    );
 
-    const queryNow = sqlValues[0] as Date;
-    expect(queryNow).toBeInstanceOf(Date);
-    expect(queryNow.getTime()).toBeGreaterThanOrEqual(nowBefore);
-    expect(queryNow.getTime()).toBeLessThanOrEqual(nowAfter);
+    const startNow = sqlValues[0] as Date;
+    const endNow = sqlValues[1] as Date;
+    expect(startNow).toBeInstanceOf(Date);
+    expect(endNow).toBeInstanceOf(Date);
+    expect(startNow.getTime()).toBe(endNow.getTime());
+    expect(startNow.getTime()).toBeGreaterThanOrEqual(nowBefore);
+    expect(startNow.getTime()).toBeLessThanOrEqual(nowAfter);
   });
 
   it.skipIf(!pgAvailable)('getUpcomingMeetings retains in-progress single meetings, legacy null-endTime meetings within 8h, and recurring meetings in PostgreSQL', async () => {
@@ -288,6 +291,45 @@ describe('upcomingMeetings & auth email normalization', () => {
       });
       createdIds.push(recurring.id);
 
+      const legacyFutureNullEnd = await prisma.meeting.create({
+        data: {
+          title: `Legacy Future Null End ${suffix}`,
+          roomName: `legacy-future-null-end-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now + 12 * 3600_000),
+          endTime: null,
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(legacyFutureNullEnd.id);
+
+      const recurringLowercase = await prisma.meeting.create({
+        data: {
+          title: `Recurring Lowercase ${suffix}`,
+          roomName: `recurring-lower-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 24 * 3600_000),
+          endTime: new Date(now - 23 * 3600_000),
+          recurrence: 'daily',
+        },
+      });
+      createdIds.push(recurringLowercase.id);
+
+      const unsupportedRecurrence = await prisma.meeting.create({
+        data: {
+          title: `Unsupported Recurrence ${suffix}`,
+          roomName: `unsupported-recurrence-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 24 * 3600_000),
+          endTime: new Date(now - 23 * 3600_000),
+          recurrence: 'CUSTOM',
+        },
+      });
+      createdIds.push(unsupportedRecurrence.id);
+
       const res = makeRes();
       await getUpcomingMeetings(
         { user: { id: host.id, email: host.email } } as any,
@@ -298,9 +340,12 @@ describe('upcomingMeetings & auth email normalization', () => {
       const ids = (res.body as Array<{ id: string }>).map((m) => m.id);
       expect(ids).toContain(inProgress.id);
       expect(ids).toContain(legacyActive.id);
+      expect(ids).toContain(legacyFutureNullEnd.id);
       expect(ids).toContain(recurring.id);
+      expect(ids).toContain(recurringLowercase.id);
       expect(ids).not.toContain(ended.id);
       expect(ids).not.toContain(legacyExpired.id);
+      expect(ids).not.toContain(unsupportedRecurrence.id);
     } finally {
       if (createdIds.length > 0) {
         await prisma.meeting.deleteMany({ where: { id: { in: createdIds } } });

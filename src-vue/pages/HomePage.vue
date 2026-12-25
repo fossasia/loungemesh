@@ -328,14 +328,25 @@ function copyLink(roomName: string) {
   setTimeout(() => { infoMsg.value = ''; }, 3000);
 }
 
-function isMeetingInProgress(meet: ScheduledMeeting): boolean {
-  return resolveScheduledOccurrence(meet.startTime, meet.endTime, meet.recurrence, nowMs.value)?.inProgress ?? false;
-}
-
-function getDisplayStartTime(meet: ScheduledMeeting): string | null {
-  const occ = resolveScheduledOccurrence(meet.startTime, meet.endTime, meet.recurrence, nowMs.value);
-  return occ ? new Date(occ.occStartMs).toISOString() : meet.startTime;
-}
+const upcomingMeetingEntries = computed(() => {
+  return upcomingMeetings.value
+    .map((meet) => {
+      const occ = resolveScheduledOccurrence(meet.startTime, meet.endTime, meet.recurrence, nowMs.value);
+      const fallbackStartMs = meet.startTime ? Date.parse(meet.startTime) : Number.NaN;
+      const sortMs = occ
+        ? occ.occStartMs
+        : Number.isFinite(fallbackStartMs)
+          ? fallbackStartMs
+          : Number.POSITIVE_INFINITY;
+      return {
+        meet,
+        inProgress: occ?.inProgress ?? false,
+        displayStartTime: occ ? new Date(occ.occStartMs).toISOString() : meet.startTime,
+        sortMs,
+      };
+    })
+    .sort((a, b) => a.sortMs - b.sortMs);
+});
 
 function formatMeetingDate(dateStr: string | null): string {
   if (!dateStr) return '';
@@ -603,11 +614,11 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
 
             <div v-else class="meetingsList">
               <div
-                v-for="meet in upcomingMeetings"
+                v-for="{ meet, inProgress, displayStartTime } in upcomingMeetingEntries"
                 :key="meet.id"
                 :class="[
                   'meetingCard',
-                  isMeetingInProgress(meet) ? 'in-progress' : '',
+                  inProgress ? 'in-progress' : '',
                   getUserRole(meet) === 'host' ? 'host-role' : '',
                   getUserRole(meet) === 'moderator' ? 'moderator-role' : '',
                 ]"
@@ -615,7 +626,7 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                 <div class="cardMainContent">
                   <div class="titleRow">
                     <span class="meetTitle">{{ meet.title }}</span>
-                    <span v-if="isMeetingInProgress(meet)" class="statusBadge inProgress">In Progress</span>
+                    <span v-if="inProgress" class="statusBadge inProgress">In Progress</span>
                     <span v-if="getUserRole(meet) === 'host'" class="roleBadge host">Host</span>
                     <span v-else-if="getUserRole(meet) === 'moderator'" class="roleBadge moderator">Mod</span>
                     <span v-if="meet.recurrence && meet.recurrence !== 'NONE'" class="recurrenceBadge">
@@ -627,7 +638,7 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                       <circle cx="12" cy="12" r="10"></circle>
                       <polyline points="12 6 12 12 16 14"></polyline>
                     </svg>
-                    <span class="timeText">{{ formatMeetingDate(getDisplayStartTime(meet)) }}</span>
+                    <span class="timeText">{{ formatMeetingDate(displayStartTime) }}</span>
                     <span v-if="meet.guestEmails && meet.guestEmails.length > 0" class="cardGuestCount" :title="meet.guestEmails.join(', ')">
                       <svg class="guestIcon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
