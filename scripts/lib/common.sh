@@ -51,6 +51,9 @@ load_env() {
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     if [[ ( "$val" == \"*\" && "$val" == *\" ) || ( "$val" == \'*\' && "$val" == *\' ) ]]; then
       val="${val:1:${#val}-2}"
+    elif [[ "$val" == *" #"* ]]; then
+      val="${val%% #*}"
+      val="${val%"${val##*[![:space:]]}"}"
     fi
     export "${key}=${val}"
   done < .env

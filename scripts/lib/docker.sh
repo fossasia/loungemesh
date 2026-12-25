@@ -8,8 +8,10 @@ LOCK_HELD=0
 
 release_deploy_lock() {
   if [[ "$LOCK_HELD" -eq 1 ]]; then
-    rm -f "${LOCK_DIR}/pid" 2>/dev/null || true
-    rmdir "$LOCK_DIR" 2>/dev/null || true
+    if [[ "$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)" == "$$" ]]; then
+      rm -f "${LOCK_DIR}/pid" 2>/dev/null || true
+      rmdir "$LOCK_DIR" 2>/dev/null || true
+    fi
     LOCK_HELD=0
   fi
 }
@@ -61,8 +63,19 @@ wait_for_health() {
 }
 
 tag_prev_images() {
-  docker image inspect loungemesh-app:latest >/dev/null 2>&1 && docker tag loungemesh-app:latest loungemesh-app:prev || true
-  docker image inspect loungemesh-server:latest >/dev/null 2>&1 && docker tag loungemesh-server:latest loungemesh-server:prev || true
+  local svc img cid running_img
+  for pair in "loungemesh:loungemesh-app" "server:loungemesh-server"; do
+    svc="${pair%%:*}"
+    img="${pair#*:}"
+    cid=$(docker compose ps -q "$svc" 2>/dev/null || true)
+    running_img=""
+    [[ -n "$cid" ]] && running_img=$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)
+    if [[ -n "$running_img" ]]; then
+      docker tag "$running_img" "${img}:prev"
+    elif docker image inspect "${img}:latest" >/dev/null 2>&1; then
+      docker tag "${img}:latest" "${img}:prev"
+    fi
+  done
 }
 
 rollback_app() {
@@ -89,12 +102,14 @@ rollback_app() {
     fi
   fi
 
+  local rc=0
   if [[ "$restored" -eq 1 ]]; then
-    docker compose up -d --no-build loungemesh server
-    wait_for_health server 90 || true
-    wait_for_health loungemesh 60 || true
+    docker compose up -d --no-build loungemesh server || rc=1
+    wait_for_health server 90 || rc=1
+    wait_for_health loungemesh 60 || rc=1
   else
     echo "WARN: No :prev images found to restore."
+    rc=1
   fi
 
   if [[ -f "$LAST_BACKUP_FILE" ]]; then
@@ -105,4 +120,5 @@ rollback_app() {
       echo "  ./scripts/loungemesh.sh restore ${bkp}"
     fi
   fi
+  return "$rc"
 }

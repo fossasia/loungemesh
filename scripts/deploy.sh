@@ -8,6 +8,7 @@ AUTO_IP=0
 NO_CACHE=0
 SKIP_BACKUP=0
 TARGET_REF=""
+FORCE_FLAGS=""
 
 for arg in "$@"; do
   case "$arg" in
@@ -15,19 +16,23 @@ for arg in "$@"; do
     --no-cache)        NO_CACHE=1 ;;
     --skip-backup)     SKIP_BACKUP=1 ;;
     --ref=*)           TARGET_REF="${arg#*=}" ;;
+    --force|--rotate-passwords|--force-passwords) FORCE_FLAGS="$arg" ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
 
 load_env --require
-ensure_docker
+ensure_docker "$@"
 acquire_deploy_lock
 
 mode=$(detect_mode)
 
-prev_sha="${PREV_SHA:-$(git rev-parse HEAD 2>/dev/null || true)}"
-[[ -n "$prev_sha" ]] && echo "$prev_sha" > "$PREV_SHA_FILE"
-[[ -n "$TARGET_REF" ]] && echo "==> Deploying ref ${TARGET_REF} (previous: ${prev_sha:-none})"
+if [[ -n "${PREV_SHA:-}" ]]; then
+  echo "$PREV_SHA" > "$PREV_SHA_FILE"
+elif [[ -n "$(git rev-parse HEAD 2>/dev/null || true)" ]]; then
+  git rev-parse HEAD > "$PREV_SHA_FILE"
+fi
+[[ -n "$TARGET_REF" ]] && echo "==> Deploying ref ${TARGET_REF} (previous: $(cat "$PREV_SHA_FILE" 2>/dev/null || echo 'none'))"
 
 if [[ "$AUTO_IP" -eq 1 && "$mode" == "prod" ]]; then
   echo "==> Auto-detecting server public IP..."
@@ -60,7 +65,7 @@ fi
 tag_prev_images
 
 if [[ "$SKIP_BACKUP" -ne 1 ]]; then
-  bash "${ROOT}/scripts/backup.sh" --type=pre-deploy
+  bash "${ROOT}/scripts/backup.sh" --type=pre-deploy --allow-missing
 fi
 
 build_flags=(--pull)
@@ -75,7 +80,7 @@ fi
 echo "==> Applying service updates (non-breaking)"
 if ! docker compose up -d --remove-orphans; then
   echo "ERROR: docker compose up failed."
-  ROLLBACK_FORCE=1 rollback_app
+  rollback_app
   exit 1
 fi
 
@@ -91,7 +96,7 @@ if ! wait_for_health postgres 60 || \
    ! wait_for_health server 90 || \
    ! wait_for_health loungemesh 60; then
   echo "ERROR: Post-deploy healthcheck failed."
-  ROLLBACK_FORCE=1 rollback_app
+  rollback_app
   exit 1
 fi
 

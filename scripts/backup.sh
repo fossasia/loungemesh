@@ -4,9 +4,11 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 BACKUP_TYPE="daily"
+ALLOW_MISSING=0
 for arg in "$@"; do
   case "$arg" in
     --type=*) BACKUP_TYPE="${arg#*=}" ;;
+    --allow-missing) ALLOW_MISSING=1 ;;
     daily|weekly|pre-deploy|manual) BACKUP_TYPE="$arg" ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
@@ -21,8 +23,12 @@ load_env --require
 ensure_docker
 
 if ! is_running postgres; then
-  echo "WARN: postgres container is not running — skipping backup"
-  exit 0
+  if [[ "$ALLOW_MISSING" -eq 1 ]]; then
+    echo "WARN: postgres container is not running yet — skipping backup"
+    exit 0
+  fi
+  echo "ERROR: postgres container is not running — cannot create backup" >&2
+  exit 1
 fi
 
 umask 077
@@ -61,7 +67,9 @@ prune() {
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     count=$((count + 1))
-    [[ "$count" -gt "$keep" ]] && rm -f "$f"
+    if [[ "$count" -gt "$keep" ]]; then
+      rm -f "$f"
+    fi
   done < <(list_backups_desc "$dir")
 }
 

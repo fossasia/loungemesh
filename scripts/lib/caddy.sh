@@ -25,9 +25,13 @@ write_caddyfile() {
   if [[ "$app_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || "$app_host" == "localhost" ]]; then
     :
   elif [[ "$app_host" == www.* ]]; then
-    redir_block=$'\n'"${app_host#www.} { redir https://${app_host}{uri} }"
+    redir_block=$'\n'"${app_host#www.} {
+	redir https://${app_host}{uri}
+}"
   else
-    redir_block=$'\n'"www.${app_host} { redir https://${app_host}{uri} }"
+    redir_block=$'\n'"www.${app_host} {
+	redir https://${app_host}{uri}
+}"
   fi
 
   sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
@@ -38,10 +42,29 @@ ${redir_block}
 
 ${app_host} {
 	route {
-		handle /xmpp-websocket* { reverse_proxy 127.0.0.1:8001 { transport http { versions 1.1 }; stream_timeout 24h } }
-		handle /http-bind* { reverse_proxy 127.0.0.1:8001 }
-		handle /colibri-ws* { reverse_proxy 127.0.0.1:8001 { transport http { versions 1.1 }; stream_timeout 24h } }
-		handle { encode gzip zstd; reverse_proxy 127.0.0.1:8780 }
+		handle /xmpp-websocket* {
+			reverse_proxy 127.0.0.1:8001 {
+				transport http {
+					versions 1.1
+				}
+				stream_timeout 24h
+			}
+		}
+		handle /http-bind* {
+			reverse_proxy 127.0.0.1:8001
+		}
+		handle /colibri-ws* {
+			reverse_proxy 127.0.0.1:8001 {
+				transport http {
+					versions 1.1
+				}
+				stream_timeout 24h
+			}
+		}
+		handle {
+			encode gzip zstd
+			reverse_proxy 127.0.0.1:8780
+		}
 	}
 }
 EOF

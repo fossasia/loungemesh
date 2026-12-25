@@ -106,7 +106,7 @@ make deploy ARGS="--auto-ip"
 
 On the first deploy, `deploy.sh` automatically:
 1. Installs and enables `loungemesh-backup.timer` (daily at `03:15 UTC`, running as the deploy user).
-2. Tags existing app images as `:prev` for instant rollback.
+2. Tags currently running app images as `:prev` for instant rollback (note: on the very first upgrade before `:prev` tags exist, run `docker compose up -d` only after verifying the pre-deploy backup).
 3. Takes a pre-deploy compressed `pg_dump` into `./backups/pre-deploy/`.
 4. Performs a cached build and selective `docker compose up -d` (keeping `postgres`, `redis`, and Jitsi running unless their config changed).
 
@@ -143,10 +143,10 @@ If a host variable is unset, CI still runs all checks and cleanly skips the depl
 
 ### Password Rotation (Manual Only)
 
-Passwords are never rotated automatically on a schedule or during normal deploys. When you explicitly want to rotate Jitsi component passwords (`JICOFO_*`, `JVB_*`, etc.):
+Passwords are never rotated automatically on a schedule or during normal deploys. When you explicitly want to rotate all Jitsi component passwords (`JICOFO_*`, `JVB_*`, etc. — note that `--rotate-passwords` only replaces placeholders, while `--force-passwords` rotates established passwords):
 
 ```bash
-node scripts/setup-env.mjs production --from-env --rotate-passwords
+node scripts/setup-env.mjs production --from-env --force-passwords
 make deploy
 ```
 

@@ -35,7 +35,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Validate shell scripts
-        run: bash -n scripts/*.sh scripts/lib/*.sh
+        run: |
+          for f in scripts/*.sh scripts/lib/*.sh; do
+            bash -n "$f" || exit 1
+          done
       - name: Validate compose config
         run: |
           cp env.example .env
@@ -68,38 +71,64 @@ jobs:
        github.ref == 'refs/heads/master' ||
        github.ref == 'refs/heads/dev')
     environment: ${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
-    env:
-      TARGET_ENV: ${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
-      DEPLOY_HOST: ${{ github.ref == 'refs/heads/dev' && vars.STAGING_HOST || vars.DEPLOY_HOST }}
-      DEPLOY_PATH: ${{ github.ref == 'refs/heads/dev' && (vars.STAGING_PATH || '/opt/loungemesh') || (vars.DEPLOY_PATH || '/opt/loungemesh') }}
-      DEPLOY_USER: ${{ github.ref == 'refs/heads/dev' && secrets.STAGING_USER || secrets.DEPLOY_USER }}
-      DEPLOY_KEY: ${{ github.ref == 'refs/heads/dev' && secrets.STAGING_SSH_PRIVATE_KEY || secrets.DEPLOY_SSH_PRIVATE_KEY }}
     steps:
-      - name: Check deploy target
+      - name: Resolve deploy config
         id: target
+        env:
+          TARGET_ENV: ${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
+          PROD_HOST: ${{ vars.DEPLOY_HOST }}
+          PROD_PATH: ${{ vars.DEPLOY_PATH }}
+          PROD_USER: ${{ secrets.DEPLOY_USER }}
+          PROD_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          STAGE_HOST: ${{ vars.STAGING_HOST }}
+          STAGE_PATH: ${{ vars.STAGING_PATH }}
+          STAGE_USER: ${{ secrets.STAGING_USER }}
+          STAGE_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
         run: |
-          if [ -z "${DEPLOY_HOST:-}" ]; then
+          if [ "$TARGET_ENV" = "staging" ]; then
+            HOST="${STAGE_HOST:-}"
+            APP_PATH="${STAGE_PATH:-/opt/loungemesh}"
+            USER_NAME="${STAGE_USER:-}"
+            SSH_KEY="${STAGE_KEY:-}"
+          else
+            HOST="${PROD_HOST:-}"
+            APP_PATH="${PROD_PATH:-/opt/loungemesh}"
+            USER_NAME="${PROD_USER:-}"
+            SSH_KEY="${PROD_KEY:-}"
+          fi
+          if [ -z "$HOST" ]; then
             echo "Skipping deploy: host variable is not configured for ${TARGET_ENV}."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          {
+            echo "enabled=true"
+            echo "env=$TARGET_ENV"
+            echo "host=$HOST"
+            echo "path=$APP_PATH"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "DEPLOY_USER=$USER_NAME"
+            echo "DEPLOY_KEY<<__EOF__"
+            printf '%s\n' "$SSH_KEY"
+            echo "__EOF__"
+          } >> "$GITHUB_ENV"
 
       - name: Deploy over SSH
         if: steps.target.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.2.5
         with:
-          host: ${{ env.DEPLOY_HOST }}
+          host: ${{ steps.target.outputs.host }}
           username: ${{ env.DEPLOY_USER }}
           key: ${{ env.DEPLOY_KEY }}
           script_stop: true
           script: |
             set -euo pipefail
-            APP_DIR="${{ env.DEPLOY_PATH }}"
+            APP_DIR="${{ steps.target.outputs.path }}"
             BRANCH="${{ github.ref_name }}"
             cd "$APP_DIR"
             PREV_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
-            echo "==> Deploying ${{ github.sha }} (${BRANCH}) to ${{ env.TARGET_ENV }} (prev: ${PREV_SHA:-none})"
+            echo "==> Deploying ${{ github.sha }} (${BRANCH}) to ${{ steps.target.outputs.env }} (prev: ${PREV_SHA:-none})"
             git fetch origin "$BRANCH"
             git reset --hard "origin/$BRANCH"
             PREV_SHA="$PREV_SHA" bash scripts/loungemesh.sh deploy --auto-ip --ref="${{ github.sha }}"

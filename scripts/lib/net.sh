@@ -65,13 +65,17 @@ verify_websockets() {
   local ws_line
   ws_line=$(check_ws "http://127.0.0.1:${http_port}/xmpp-websocket")
   echo "  xmpp-websocket (direct): ${ws_line:-no response}"
-  [[ "$ws_line" != *"101"* ]] && echo "  WARN: WebSocket not 101 — Jitsi may still be starting up"
+  if [[ "$ws_line" != *"101"* ]]; then
+    echo "  WARN: WebSocket not 101 — Jitsi may still be starting up"
+  fi
 
   local pub_url="${VITE_JITSI_PUBLIC_URL:-${PUBLIC_URL:-}}"
   if [[ "$pub_url" == *https://* ]]; then
     local pub_line
     pub_line=$(check_ws "https://${pub_url#https://}/xmpp-websocket" "${LOUNGEMESH_PUBLIC_URL:-}")
     echo "  xmpp-websocket (Caddy):  ${pub_line:-no response (is Caddy running?)}"
-    [[ "$pub_line" != *"101"* ]] && echo "  WARN: Run ./scripts/loungemesh.sh bootstrap --update-caddy ..."
+    if [[ "$pub_line" != *"101"* ]]; then
+      echo "  WARN: Run ./scripts/loungemesh.sh bootstrap --update-caddy ..."
+    fi
   fi
 }

@@ -24,7 +24,7 @@ case "$COMMAND" in
   fix-jvb)              exec bash "${DIR}/fix-jvb.sh" "$@" ;;
   backup)               exec bash "${DIR}/backup.sh" "$@" ;;
   restore)              exec bash "${DIR}/restore.sh" "$@" ;;
-  rollback)             source "${DIR}/lib.sh"; ensure_docker; rollback_app ;;
+  rollback)             source "${DIR}/lib.sh"; ensure_docker; acquire_deploy_lock; rollback_app ;;
   status)               exec bash "${DIR}/status.sh" "$@" ;;
   install-backup-timer) exec bash "${DIR}/install-backup-timer.sh" "$@" ;;
   help|-h|--help)       sed -n '2,13p' "${BASH_SOURCE[0]}" ;;

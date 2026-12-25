@@ -5,9 +5,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/jitsi.sh"
 
 PUBLIC_IP=""
+EXTRA_DEPLOY_ARGS=()
 for arg in "$@"; do
   case "$arg" in
     --public-ip=*) PUBLIC_IP="${arg#*=}" ;;
+    --force|--rotate-passwords|--force-passwords) EXTRA_DEPLOY_ARGS+=("$arg") ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -25,7 +27,7 @@ node scripts/setup-env.mjs production --app-host="$app_host" --public-ip="$PUBLI
 update_ip_in_env "$PUBLIC_IP"
 set_env_var ENABLE_COLIBRI_WEBSOCKET 0
 
-bash "${ROOT}/scripts/deploy.sh"
+bash "${ROOT}/scripts/deploy.sh" ${EXTRA_DEPLOY_ARGS[@]+"${EXTRA_DEPLOY_ARGS[@]}"}
 
 echo ""
 echo "==> JVB container env:"
