@@ -374,7 +374,7 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
         ...activePoll,
         options: [
           { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
-          { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-att-1'] },
+          { id: 'o1', label: 'Sushi', votes: 1, voters: ['att-1'] },
         ],
       };
 
@@ -410,7 +410,7 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
       const votedPoll = {
         ...activePoll,
         options: [
-          { id: 'o0', label: 'Pizza', votes: 2, voters: ['voter-existing', 'voter-att-1'] },
+          { id: 'o0', label: 'Pizza', votes: 2, voters: ['voter-existing', 'att-1'] },
           { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
         ],
       };
@@ -445,12 +445,20 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
             { id: 'o1', label: 'Sushi', votes: 0, voters: [] },
           ],
         },
-        // Removed existing voter
+        // Spoofing another voter's identity
+        {
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+            { id: 'o1', label: 'Sushi', votes: 1, voters: ['someone-else'] },
+          ],
+        },
+        // Changing existing voter's choice to another option
         {
           ...activePoll,
           options: [
             { id: 'o0', label: 'Pizza', votes: 0, voters: [] },
-            { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-att-1'] },
+            { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-existing'] },
           ],
         },
         // Inflated vote count mismatching voters array
@@ -506,6 +514,41 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
       expect(upsertCalls).toHaveLength(0);
     });
 
+    it('preserves existing voters when an attendee submits from a stale client snapshot', async () => {
+      const meeting = makeStandaloneMeeting();
+      stubAuthDb(meeting, {
+        'att-1': { id: 'att-1', email: 'attendee@example.com' },
+      });
+      (redisClient.get as any).mockResolvedValueOnce(JSON.stringify(activePoll));
+
+      const staleSnapshot = {
+        ...activePoll,
+        options: [
+          { id: 'o0', label: 'Pizza', votes: 0, voters: [] },
+          { id: 'o1', label: 'Sushi', votes: 1, voters: ['att-1'] },
+        ],
+      };
+
+      const res = makeRes();
+      await updatePollState(
+        { params: { roomName: 'room-1' }, body: { poll: staleSnapshot }, user: { id: 'att-1', email: 'attendee@example.com' } } as any,
+        res as any,
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(redisClient.setEx).toHaveBeenCalledWith(
+        'meeting:state:room-1:poll',
+        86400,
+        JSON.stringify({
+          ...activePoll,
+          options: [
+            { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
+            { id: 'o1', label: 'Sushi', votes: 1, voters: ['att-1'] },
+          ],
+        }),
+      );
+    });
+
     it('allows Eventyay attendee in same room to vote but rejects poll replacement and wrong room', async () => {
       const meeting = makeStandaloneMeeting({ eventyayEventSlug: 'summit-2026' });
       stubAuthDb(meeting, {});
@@ -514,7 +557,7 @@ describe('meeting poll, background, and whiteboard-clear authorization', () => {
         ...activePoll,
         options: [
           { id: 'o0', label: 'Pizza', votes: 1, voters: ['voter-existing'] },
-          { id: 'o1', label: 'Sushi', votes: 1, voters: ['voter-ey-att'] },
+          { id: 'o1', label: 'Sushi', votes: 1, voters: ['u1'] },
         ],
       };
 

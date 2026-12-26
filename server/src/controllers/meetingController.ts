@@ -1369,10 +1369,15 @@ function buildVoterChoiceMap(options: any[]): Map<string, string> | null {
   return choices;
 }
 
-function applySingleAttendeeVote(existingPoll: any, incomingPoll: any): any | null {
+function applySingleAttendeeVote(
+  existingPoll: any,
+  incomingPoll: any,
+  allowedVoterIds: Set<string>,
+): any | null {
   if (!existingPoll || typeof existingPoll !== 'object' || !incomingPoll || typeof incomingPoll !== 'object') {
     return null;
   }
+  if (allowedVoterIds.size === 0) return null;
   if (existingPoll.open !== true || incomingPoll.open !== true) return null;
   if (typeof existingPoll.id !== 'string' || existingPoll.id !== incomingPoll.id) return null;
   if (typeof existingPoll.question !== 'string' || existingPoll.question !== incomingPoll.question) return null;
@@ -1405,20 +1410,17 @@ function applySingleAttendeeVote(existingPoll: any, incomingPoll: any): any | nu
   const nextChoices = buildVoterChoiceMap(incomingPoll.options);
   if (!prevChoices || !nextChoices) return null;
 
-  // Reject any removal of existing voters.
-  for (const voterId of prevChoices.keys()) {
-    if (!nextChoices.has(voterId)) return null;
-  }
-
+  // Only consider changes to verified caller voter IDs; missing voters from a stale client snapshot are preserved.
   const changedVoters = new Set<string>();
   for (const [voterId, optionId] of nextChoices.entries()) {
     if (prevChoices.get(voterId) !== optionId) {
+      if (!allowedVoterIds.has(voterId)) return null;
       changedVoters.add(voterId);
     }
   }
   if (changedVoters.size > 1) return null;
 
-  // Merge the single changed voter onto the authoritative existing poll.
+  // Merge the caller's verified vote onto the authoritative existing poll.
   const mergedChoices = new Map(prevChoices);
   for (const voterId of changedVoters) {
     mergedChoices.set(voterId, nextChoices.get(voterId)!);
@@ -1486,7 +1488,14 @@ export async function updatePollState(req: Request, res: Response) {
         : meeting.configs?.activePoll
           ? JSON.parse(meeting.configs.activePoll)
           : null;
-      const votedPoll = applySingleAttendeeVote(existingPoll, poll);
+      const callerVoterIds = new Set<string>();
+      if (meeting.eventyayEventSlug && req.access?.sub) {
+        callerVoterIds.add(req.access.sub);
+      } else if (req.user) {
+        if (req.user.id) callerVoterIds.add(req.user.id);
+        if (req.user.email) callerVoterIds.add(req.user.email);
+      }
+      const votedPoll = applySingleAttendeeVote(existingPoll, poll, callerVoterIds);
       if (!votedPoll) {
         return res.status(403).json(
           meeting.eventyayEventSlug
