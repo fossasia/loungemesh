@@ -158,6 +158,202 @@ describe('upcomingMeetings & auth email normalization', () => {
     expect(findManyCalled).toBe(false);
   });
 
+  it('getUpcomingMeetings keeps in-progress single meetings via COALESCE(endTime, startTime + 8h) > now while keeping recurring meetings', async () => {
+    let sqlStrings = '';
+    let sqlValues: unknown[] = [];
+    const nowBefore = Date.now();
+    const inProgressMeeting = {
+      id: 'm-active',
+      title: 'Ongoing Sync',
+      roomName: 'ongoing-sync',
+      hostId: 'host-1',
+      isScheduled: true,
+      startTime: new Date(nowBefore - 15 * 60_000),
+      endTime: new Date(nowBefore + 45 * 60_000),
+      recurrence: 'NONE',
+      description: null,
+      guestEmails: [],
+      moderatorEmails: [],
+      googleEventId: null,
+      configs: null,
+    };
+
+    const tx = {
+      $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        sqlStrings = strings.join('?');
+        sqlValues = values;
+        return [{ id: 'm-active' }];
+      },
+      meeting: {
+        findMany: async (args: any) => {
+          expect(args.where).toEqual({ id: { in: ['m-active'] } });
+          return [inProgressMeeting];
+        },
+      },
+    };
+    stubProp(prisma, '$transaction', async (fn: (client: typeof tx) => Promise<unknown>, opts?: any) => {
+      expect(opts?.isolationLevel).toBe(Prisma.TransactionIsolationLevel.RepeatableRead);
+      return fn(tx);
+    });
+
+    const res = makeRes();
+    await getUpcomingMeetings({ user: { id: 'host-1', email: 'host@example.com' } } as any, res as any);
+    const nowAfter = Date.now();
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual([inProgressMeeting]);
+
+    const normalizedSql = sqlStrings.replace(/\s+/g, ' ');
+    expect(normalizedSql).toContain(
+      `AND ( "startTime" >= ? OR COALESCE("endTime", "startTime" + interval '8 hours') > ? OR UPPER("recurrence") IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY') )`,
+    );
+
+    const startNow = sqlValues[0] as Date;
+    const endNow = sqlValues[1] as Date;
+    expect(startNow).toBeInstanceOf(Date);
+    expect(endNow).toBeInstanceOf(Date);
+    expect(startNow.getTime()).toBe(endNow.getTime());
+    expect(startNow.getTime()).toBeGreaterThanOrEqual(nowBefore);
+    expect(startNow.getTime()).toBeLessThanOrEqual(nowAfter);
+  });
+
+  it.skipIf(!pgAvailable)('getUpcomingMeetings retains in-progress single meetings, legacy null-endTime meetings within 8h, and recurring meetings in PostgreSQL', async () => {
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const host = await prisma.user.create({
+      data: { email: `host-active-${suffix}@example.com`, displayName: 'Host' },
+    });
+    const createdIds: string[] = [];
+
+    try {
+      const now = Date.now();
+      const inProgress = await prisma.meeting.create({
+        data: {
+          title: `In Progress ${suffix}`,
+          roomName: `in-progress-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 15 * 60_000),
+          endTime: new Date(now + 45 * 60_000),
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(inProgress.id);
+
+      const ended = await prisma.meeting.create({
+        data: {
+          title: `Ended ${suffix}`,
+          roomName: `ended-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 120 * 60_000),
+          endTime: new Date(now - 60 * 60_000),
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(ended.id);
+
+      const legacyActive = await prisma.meeting.create({
+        data: {
+          title: `Legacy Active ${suffix}`,
+          roomName: `legacy-active-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 60 * 60_000),
+          endTime: null,
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(legacyActive.id);
+
+      const legacyExpired = await prisma.meeting.create({
+        data: {
+          title: `Legacy Expired ${suffix}`,
+          roomName: `legacy-expired-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 9 * 3600_000),
+          endTime: null,
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(legacyExpired.id);
+
+      const recurring = await prisma.meeting.create({
+        data: {
+          title: `Recurring ${suffix}`,
+          roomName: `recurring-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 24 * 3600_000),
+          endTime: new Date(now - 23 * 3600_000),
+          recurrence: 'DAILY',
+        },
+      });
+      createdIds.push(recurring.id);
+
+      const legacyFutureNullEnd = await prisma.meeting.create({
+        data: {
+          title: `Legacy Future Null End ${suffix}`,
+          roomName: `legacy-future-null-end-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now + 12 * 3600_000),
+          endTime: null,
+          recurrence: 'NONE',
+        },
+      });
+      createdIds.push(legacyFutureNullEnd.id);
+
+      const recurringLowercase = await prisma.meeting.create({
+        data: {
+          title: `Recurring Lowercase ${suffix}`,
+          roomName: `recurring-lower-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 24 * 3600_000),
+          endTime: new Date(now - 23 * 3600_000),
+          recurrence: 'daily',
+        },
+      });
+      createdIds.push(recurringLowercase.id);
+
+      const unsupportedRecurrence = await prisma.meeting.create({
+        data: {
+          title: `Unsupported Recurrence ${suffix}`,
+          roomName: `unsupported-recurrence-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(now - 24 * 3600_000),
+          endTime: new Date(now - 23 * 3600_000),
+          recurrence: 'CUSTOM',
+        },
+      });
+      createdIds.push(unsupportedRecurrence.id);
+
+      const res = makeRes();
+      await getUpcomingMeetings(
+        { user: { id: host.id, email: host.email } } as any,
+        res as any,
+      );
+
+      expect(res.statusCode).toBe(200);
+      const ids = (res.body as Array<{ id: string }>).map((m) => m.id);
+      expect(ids).toContain(inProgress.id);
+      expect(ids).toContain(legacyActive.id);
+      expect(ids).toContain(legacyFutureNullEnd.id);
+      expect(ids).toContain(recurring.id);
+      expect(ids).toContain(recurringLowercase.id);
+      expect(ids).not.toContain(ended.id);
+      expect(ids).not.toContain(legacyExpired.id);
+      expect(ids).not.toContain(unsupportedRecurrence.id);
+    } finally {
+      if (createdIds.length > 0) {
+        await prisma.meeting.deleteMany({ where: { id: { in: createdIds } } });
+      }
+      await prisma.user.deleteMany({ where: { id: host.id } });
+    }
+  });
+
   it.skipIf(!pgAvailable)('getUpcomingMeetings matches legacy mixed-case guestEmails in PostgreSQL', async () => {
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const host = await prisma.user.create({
