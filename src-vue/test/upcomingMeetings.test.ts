@@ -204,6 +204,77 @@ describe('upcomingMeetings & auth email normalization', () => {
     }
   });
 
+  it('getUpcomingMeetings selects and returns enforceLimit for scheduled meetings', async () => {
+    const meeting = {
+      id: 'm-limit',
+      title: 'Strict Sync',
+      roomName: 'strict-sync',
+      hostId: 'host-1',
+      enforceLimit: true,
+      guestEmails: [],
+      moderatorEmails: [],
+      configs: null,
+    };
+
+    const tx = {
+      $queryRaw: async () => [{ id: 'm-limit' }],
+      meeting: {
+        findMany: async (args: any) => {
+          expect(args.select.enforceLimit).toBe(true);
+          expect(args.select.joinPin).toBeUndefined();
+          return [meeting];
+        },
+      },
+    };
+    stubProp(prisma, '$transaction', async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
+
+    const res = makeRes();
+    await getUpcomingMeetings({ user: { id: 'host-1', email: 'host@example.com' } } as any, res as any);
+
+    expect(res.statusCode).toBe(200);
+    expect((res.body as any[])[0].enforceLimit).toBe(true);
+  });
+
+  it.skipIf(!pgAvailable)('getUpcomingMeetings returns persisted enforceLimit=true from PostgreSQL', async () => {
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const host = await prisma.user.create({
+      data: { email: `host-limit-${suffix}@example.com`, displayName: 'Host Limit' },
+    });
+    let meetingId: string | undefined;
+
+    try {
+      const meeting = await prisma.meeting.create({
+        data: {
+          title: `PG Enforce Limit Test ${suffix}`,
+          roomName: `pg-limit-${suffix}`,
+          hostId: host.id,
+          isScheduled: true,
+          startTime: new Date(Date.now() + 3600_000),
+          endTime: new Date(Date.now() + 7200_000),
+          enforceLimit: true,
+          recurrence: 'NONE',
+          guestEmails: [],
+          moderatorEmails: [],
+        },
+      });
+      meetingId = meeting.id;
+
+      const res = makeRes();
+      await getUpcomingMeetings(
+        { user: { id: host.id, email: host.email } } as any,
+        res as any,
+      );
+      expect(res.statusCode).toBe(200);
+      const found = (res.body as any[]).find((m) => m.id === meeting.id);
+      expect(found?.enforceLimit).toBe(true);
+    } finally {
+      if (meetingId) {
+        await prisma.meeting.deleteMany({ where: { id: meetingId } });
+      }
+      await prisma.user.deleteMany({ where: { id: host.id } });
+    }
+  });
+
   it('createMeeting ignores non-string invite entries safely inside try block', async () => {
     let createdData: any;
     stubProp(prisma, 'meeting', {
