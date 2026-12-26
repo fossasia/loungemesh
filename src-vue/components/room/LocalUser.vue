@@ -56,7 +56,7 @@ const reaction = computed(() => (local.id ? features.userReactions[local.id]?.em
 const handUp = computed(() => features.handRaised);
 const isStageOccupant = computed(() => features.isLocalStageOccupant);
 
-function releaseVideoPreview() {
+function releaseVideoPreview(stopTracks = true) {
   if (attachedVideoTrack && videoEl.value) {
     try {
       attachedVideoTrack.detach?.(videoEl.value);
@@ -65,7 +65,7 @@ function releaseVideoPreview() {
     }
   }
   attachedVideoTrack = undefined;
-  clearMediaElement(videoEl.value, { stopTracks: true });
+  clearMediaElement(videoEl.value, { stopTracks });
 }
 
 function attach() {
@@ -113,8 +113,12 @@ function detach() {
 }
 
 watch(
-  () => [local.video, local.cameraOff, showCameraVideo.value],
+  () => [local.video, local.cameraOff, showCameraVideo.value, showAvatar.value],
   async () => {
+    if (showAvatar.value && showCameraVideo.value) {
+      releaseVideoPreview(false);
+      return;
+    }
     await nextTick();
     attach();
   },
