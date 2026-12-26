@@ -86,7 +86,6 @@ const minDate = computed(() => todayStr.value);
 const unchangedExistingDate = computed(
   () => !!props.meeting?.startTime && !!initialDate.value && date.value === initialDate.value,
 );
-const CLIENT_PAST_TOLERANCE_MS = 60 * 1000;
 
 let midnightTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -313,7 +312,7 @@ async function handleSubmit() {
     return;
   }
 
-  if (!unchangedExistingStart && startDateTime.getTime() <= Date.now() - CLIENT_PAST_TOLERANCE_MS) {
+  if (!unchangedExistingStart && startDateTime.getTime() <= Date.now()) {
     pastTimeError.value = true;
     errorMsg.value = 'Please choose a date and time in the future.';
     return;
@@ -467,7 +466,7 @@ async function handleSubmit() {
             <input
               id="meetDate"
               v-model="date"
-              :min="unchangedExistingDate ? undefined : minDate"
+              :min="unchangedExistingDate && initialDate < minDate ? undefined : minDate"
               :class="{ 'input-error': dateError || pastTimeError }"
               type="date"
               @input="dateError = false; pastTimeError = false; errorMsg = ''"

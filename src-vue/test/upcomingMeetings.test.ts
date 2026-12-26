@@ -474,8 +474,8 @@ describe('upcomingMeetings & auth email normalization', () => {
         headers: {},
         body: {
           title: 'Weekly Standup',
-          startTime: movedPastStart.toISOString(),
-          endTime: movedPastEnd.toISOString(),
+          startTime: existingStart.toISOString(),
+          endTime: existingEnd.toISOString(),
           recurrence: 'WEEKLY',
         },
       } as any,
@@ -483,6 +483,26 @@ describe('upcomingMeetings & auth email normalization', () => {
     );
 
     expect(res.statusCode).toBe(200);
+    expect(updateCalls).toBe(1);
+
+    const changedRes = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-rec' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Weekly Standup',
+          startTime: movedPastStart.toISOString(),
+          endTime: movedPastEnd.toISOString(),
+          recurrence: 'WEEKLY',
+        },
+      } as any,
+      changedRes as any,
+    );
+
+    expect(changedRes.statusCode).toBe(400);
+    expect(changedRes.body?.error).toContain('future');
     expect(updateCalls).toBe(1);
   });
 });
