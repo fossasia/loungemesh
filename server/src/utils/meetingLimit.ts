@@ -29,6 +29,21 @@ export function validateMeetingWindow(start: Date | null, end: Date | null, isSc
   return null;
 }
 
+/** Reject a scheduled startTime in the past, while allowing unchanged edits to existing meetings. */
+export function validateFutureStartTime(
+  start: Date | null,
+  isScheduled: boolean,
+  existingStart: Date | null = null,
+  nowMs = Date.now(),
+  _end: Date | null = null,
+  _recurrence: unknown = null,
+): string | null {
+  if (!isScheduled || !start) return null;
+  if (existingStart && start.getTime() === existingStart.getTime()) return null;
+  if (start.getTime() <= nowMs) return 'Please choose a date and time in the future.';
+  return null;
+}
+
 function occurrenceAtStepUtc(baseMs: number, kind: string, step: number): number | null {
   if (step <= 0) return baseMs;
   const d = new Date(baseMs);

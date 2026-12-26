@@ -12,6 +12,7 @@ import {
   computeRoomEndsAtMs,
   parseOptionalDate,
   resolveOccurrenceWindow,
+  validateFutureStartTime,
   validateMeetingWindow,
 } from '../utils/meetingLimit.js';
 
@@ -308,6 +309,10 @@ export async function createMeeting(req: Request, res: Response) {
   if (spanError) {
     return res.status(400).json({ error: spanError });
   }
+  const pastStartError = validateFutureStartTime(start, !!isScheduled, null, Date.now(), end, recurrence);
+  if (pastStartError) {
+    return res.status(400).json({ error: pastStartError });
+  }
   try {
     const guests = mergeEmailLists(attendeeEmails ?? guestEmails);
     const moderators = mergeEmailLists(moderatorEmails);
@@ -524,11 +529,15 @@ export async function updateMeeting(req: Request, res: Response) {
     if (spanError) {
       return res.status(400).json({ error: spanError });
     }
+    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
+    const pastStartError = validateFutureStartTime(start, meeting.isScheduled, meeting.startTime, Date.now(), end, rec);
+    if (pastStartError) {
+      return res.status(400).json({ error: pastStartError });
+    }
 
     const nextEnforceLimit = enforceLimit !== undefined
       ? (meeting.isScheduled ? Boolean(enforceLimit) : false)
       : undefined;
-    const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
     const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
