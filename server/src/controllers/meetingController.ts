@@ -570,7 +570,7 @@ export async function updateMeeting(req: Request, res: Response) {
 
     // Only check a changed start, so started or recurring meetings stay editable.
     const startChanged =
-      !!startTime && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
+      startTime !== undefined && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
     if (meeting.isScheduled && startChanged) {
       const startError = scheduledStartError(startTime, rec);
