@@ -105,7 +105,7 @@ make deploy ARGS="--auto-ip"
 ```
 
 On the first deploy, `deploy.sh` automatically:
-1. Installs and enables `loungemesh-backup.timer` (daily at `03:15 UTC`, running as the deploy user).
+1. Installs and enables `loungemesh-backup.timer` on production when `/etc/systemd/system/loungemesh-backup.timer` is absent (best-effort; an existing disabled timer is not re-enabled). Confirm it is active with `make status`, or run `make timer` to reinstall/enable it.
 2. Tags currently running app images as `:prev` for instant rollback (note: on the very first upgrade before `:prev` tags exist, run `docker compose up -d` only after verifying the pre-deploy backup).
 3. Takes a pre-deploy compressed `pg_dump` into `./backups/pre-deploy/`.
 4. Performs a cached build and selective `docker compose up -d` (keeping `postgres`, `redis`, and Jitsi running unless their config changed).
