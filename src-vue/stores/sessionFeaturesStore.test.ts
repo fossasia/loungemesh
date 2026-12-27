@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
+import * as Y from 'yjs';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { encodeNotesForWire } from '@/utils/notesSync';
@@ -1652,5 +1653,29 @@ describe('sessionFeaturesStore', () => {
     expect(features.meetingDeadlineMs).toBe(30_800);
 
     vi.useRealTimers();
+  });
+
+  it('encodes 160 KiB incremental Yjs updates without RangeError', () => {
+    const features = useSessionFeaturesStore();
+    features.setRoomDefault('notes', true);
+    const engine = { sendCommand: vi.fn() };
+    features.setupYjsSync(engine);
+
+    const largeText = 'c'.repeat(160 * 1024);
+    expect(() => {
+      features.ydoc.transact(() => {
+        features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText(largeText)]);
+      });
+    }).not.toThrow();
+
+    const updateCall = engine.sendCommand.mock.calls.find(([name]) => name === 'notes');
+    expect(updateCall).toBeDefined();
+    const payload = JSON.parse(updateCall![1] as string);
+    expect(payload.action).toBe('yjs_update');
+
+    const receiver = useSessionFeaturesStore();
+    receiver.ydoc = new Y.Doc();
+    receiver.applyYjsCommand(payload);
+    expect(receiver.ydoc.getXmlFragment('default').toString()).toContain(largeText);
   });
 });

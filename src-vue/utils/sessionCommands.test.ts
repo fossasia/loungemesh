@@ -1541,4 +1541,32 @@ describe('handleSessionCommand', () => {
     );
     expect(features.guestEmails).toEqual(['invited@example.com']);
   });
+
+  it('handles yjs_request for a 160 KiB document without RangeError and round-trips cleanly', () => {
+    const features = useSessionFeaturesStore();
+    const largeText = 'b'.repeat(160 * 1024);
+    features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText(largeText)]);
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+
+    expect(() =>
+      handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_request' }) }),
+    ).not.toThrow();
+
+    const commands = cmdSpy.mock.calls
+      .filter(([name]) => name === 'notes')
+      .map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    const chunks = commands.filter((c) => c.action === 'yjs_chunk');
+    expect(begin.total).toBeGreaterThan(1);
+    expect(chunks).toHaveLength(begin.total);
+
+    const encoded = chunks
+      .sort((a, b) => a.index - b.index)
+      .map((c) => c.data)
+      .join('');
+    const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    const targetDoc = new Y.Doc();
+    Y.applyUpdate(targetDoc, binary);
+    expect(targetDoc.getXmlFragment('default').toString()).toContain(largeText);
+  });
 });

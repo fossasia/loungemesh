@@ -25,12 +25,20 @@ export function seedNotesDocument(ydoc: Y.Doc, markdown: string): void {
   }, 'remote');
 }
 
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
 export function broadcastYjsState(
   engine: { sendCommand: (name: string, value: string) => void },
   ydoc: Y.Doc,
 ): void {
   const state = Y.encodeStateAsUpdate(ydoc);
-  const base64 = btoa(String.fromCharCode(...state));
+  const base64 = uint8ArrayToBase64(state);
   const total = Math.max(1, Math.ceil(base64.length / NOTES_CHUNK_SIZE));
   engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total }));
   for (let index = 0, offset = 0; index < total; index += 1, offset += NOTES_CHUNK_SIZE) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import * as Y from 'yjs';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
@@ -273,6 +274,31 @@ describe('SessionFeaturePanels', () => {
     expect(features.sharedNotes).toBe('# Agenda');
     expect((wrapper.find('.notesTa').element as HTMLTextAreaElement).value).toBe('# Agenda');
     expect(cmdSpy).toHaveBeenCalledWith('notes', JSON.stringify({ action: 'yjs_begin', total: 1 }));
+    wrapper.unmount();
+  });
+
+  it('resets shared notes to template without RangeError for a 160 KiB Yjs document', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
+    features.setNotesTemplate('# Agenda');
+    features.sharedNotes = 'edited';
+    features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText('d'.repeat(160 * 1024))]);
+    features.panel = 'notes';
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const { wrapper } = await mountPanels();
+    await flushPromises();
+
+    await wrapper.find('.notesResetBtn').trigger('click');
+
+    const commands = cmdSpy.mock.calls
+      .filter(([name]) => name === 'notes')
+      .map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    const chunks = commands.filter((c) => c.action === 'yjs_chunk');
+    expect(begin.total).toBeGreaterThan(1);
+    expect(chunks).toHaveLength(begin.total);
     wrapper.unmount();
   });
 
