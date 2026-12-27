@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { onBeforeUnmount, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
+import { buildHelloCommand } from '@/utils/sessionCommands';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const features = useSessionFeaturesStore();
@@ -15,7 +16,13 @@ const local = useLocalStore();
 const auth = useAuthStore();
 const reconnectStore = useReconnectStore();
 const { engine, leaveRoom, disconnect } = useMediaEngine();
+const route = useRoute();
 const router = useRouter();
+
+let isUnmounted = false;
+onBeforeUnmount(() => {
+  isUnmounted = true;
+});
 
 // Waiting form fields
 const guestName = ref('');
@@ -69,6 +76,20 @@ async function handleAuthSubmit() {
       await auth.login(authEmail.value, authPassword.value);
     } else {
       await auth.signup(authEmail.value, authPassword.value, authName.value);
+    }
+    if (isUnmounted || reconnectStore.isIntentionalLeave) return;
+    authPassword.value = '';
+    const roomName = features.currentRoomName || String(route.params.id || '');
+    if (roomName) {
+      await features.fetchRoomConfigAndRole(roomName, engine);
+      if (isUnmounted || reconnectStore.isIntentionalLeave) return;
+    }
+    if (features.isLobbyBlocked) {
+      if (auth.user?.displayName) guestName.value = auth.user.displayName;
+      if (auth.user?.email) guestEmail.value = auth.user.email;
+      activeTab.value = 'guest';
+    } else if (local.id && conference.isJoined) {
+      engine.sendCommand('hello', buildHelloCommand(local.id));
     }
   } catch (err: any) {
     authError.value = err.message || 'Authentication failed. Please try again.';
