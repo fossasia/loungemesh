@@ -169,6 +169,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     mediaLocks: {} as Record<string, { mic?: boolean; camera?: boolean }>,
     meetingEnforceLimit: false,
     meetingDeadlineMs: null as number | null,
+    meetingServerEndsAtMs: null as number | null,
     needsLiveStartInit: false,
   }),
   getters: {
@@ -845,6 +846,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.lobbyRejected = false;
       this.meetingEnforceLimit = false;
       this.meetingDeadlineMs = null;
+      this.meetingServerEndsAtMs = null;
       this.needsLiveStartInit = false;
     },
     setStageMessage(message: string) {
@@ -903,6 +905,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.isInvited = false;
       this.meetingEnforceLimit = false;
       this.meetingDeadlineMs = null;
+      this.meetingServerEndsAtMs = null;
       this.needsLiveStartInit = false;
       this.clearAllModerationTimers();
     },
@@ -1095,10 +1098,12 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       timing: { serverNowMs?: unknown; endsAtMs?: unknown; enforceLimit?: unknown } | null | undefined,
       receivedAtMs = Date.now(),
     ) {
-      // Keep a deadline that has already passed, so a new window opened by others can't extend this session.
-      if (this.meetingDeadlineMs !== null && this.meetingDeadlineMs <= receivedAtMs) return;
       if (timing && typeof timing.endsAtMs === 'number') {
         const serverNow = typeof timing.serverNowMs === 'number' ? timing.serverNowMs : receivedAtMs;
+        const prevEndsAt = this.meetingServerEndsAtMs;
+        // Once this session's window has ended on the server, a new window opened by others can't extend it.
+        if (prevEndsAt !== null && serverNow >= prevEndsAt && timing.endsAtMs !== prevEndsAt) return;
+        this.meetingServerEndsAtMs = timing.endsAtMs;
         this.meetingDeadlineMs = receivedAtMs + (timing.endsAtMs - serverNow);
         this.meetingEnforceLimit = !!timing.enforceLimit;
       }
