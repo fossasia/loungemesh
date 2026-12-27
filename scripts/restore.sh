@@ -17,7 +17,7 @@ done
 [[ -f "$BACKUP_FILE" ]] || { echo "ERROR: Backup file not found: ${BACKUP_FILE}"; exit 1; }
 gzip -t "$BACKUP_FILE" || { echo "ERROR: Backup file is corrupted (gzip -t failed): ${BACKUP_FILE}"; exit 1; }
 load_env --require
-ensure_docker
+ensure_docker "$@"
 
 if [[ "$ASSUME_YES" -ne 1 ]]; then
   echo "This will OVERWRITE database '${POSTGRES_DB:-loungemesh}' with: ${BACKUP_FILE}"

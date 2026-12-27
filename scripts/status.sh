@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ensure_docker
+ensure_docker "$@"
 load_env
 bkp_root="${BACKUP_DIR:-${ROOT}/backups}"
 

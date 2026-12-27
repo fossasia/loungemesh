@@ -20,7 +20,7 @@ case "$BACKUP_TYPE" in
 esac
 
 load_env --require
-ensure_docker
+ensure_docker "$@"
 
 if ! is_running postgres; then
   if [[ "$ALLOW_MISSING" -eq 1 ]]; then
