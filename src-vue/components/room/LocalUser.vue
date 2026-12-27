@@ -79,7 +79,7 @@ function attach() {
   }
   if (!showCameraVideo.value) {
     releaseVideoPreview();
-  } else if (local.video && videoEl.value) {
+  } else if (!showAvatar.value && local.video && videoEl.value) {
     mediaDebugVideoElement('LocalUser', 'attach:before', local.id || 'local', videoEl.value, {
       cameraOff: local.cameraOff,
       trackMuted: local.video.isMuted?.(),
@@ -112,14 +112,22 @@ function detach() {
   clearMediaElement(audioEl.value);
 }
 
+let watchSeq = 0;
+
 watch(
   () => [local.video, local.cameraOff, showCameraVideo.value, showAvatar.value],
   async () => {
-    if (showAvatar.value && showCameraVideo.value) {
+    const seq = ++watchSeq;
+    if (!showCameraVideo.value) {
+      releaseVideoPreview(true);
+      return;
+    }
+    if (showAvatar.value) {
       releaseVideoPreview(false);
       return;
     }
     await nextTick();
+    if (seq !== watchSeq) return;
     attach();
   },
   { flush: 'sync' },

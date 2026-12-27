@@ -186,6 +186,37 @@ describe('LocalUser', () => {
     wrapper.unmount();
   });
 
+  it('cancels a pending stage-exit attach when re-entering stage before nextTick', async () => {
+    await connectAndJoinTestConference();
+    const local = useLocalStore();
+    const features = useSessionFeaturesStore();
+    const track = makeTrack('video');
+
+    local.setMyID('presenter');
+    local.video = track;
+    local.videoType = 'camera';
+    local.cameraOff = false;
+    features.stageOccupantId = 'presenter';
+    local.onStage = true;
+
+    const { wrapper } = await mountWithApp(LocalUser);
+    await nextTick();
+    await flushPromises();
+    track.attach.mockClear();
+
+    features.stageOccupantId = '';
+    local.onStage = false;
+    features.stageOccupantId = 'presenter';
+    local.onStage = true;
+
+    await nextTick();
+    await flushPromises();
+
+    expect(track.attach).not.toHaveBeenCalled();
+    expect(wrapper.find('video.vid').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('shows mute control while on stage', async () => {
     await connectAndJoinTestConference();
     const local = useLocalStore();
