@@ -262,4 +262,77 @@ describe('HomePage', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(getFullEmojiIndexSpy).not.toHaveBeenCalled();
   });
+
+  it('ignores stale upcoming meetings responses after a newer refresh', async () => {
+    let resolveFirst!: (val: Response) => void;
+    let resolveSecond!: (val: Response) => void;
+    let upcomingCall = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).includes('/api/meetings/upcoming')) {
+        upcomingCall += 1;
+        if (upcomingCall === 1) {
+          return new Promise((r) => { resolveFirst = r; });
+        }
+        return new Promise((r) => { resolveSecond = r; });
+      }
+      return Promise.resolve({ ok: false, json: async () => ({}) } as Response);
+    });
+
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = true;
+    auth.user = { id: 'host-1', displayName: 'Alex', email: 'alex@example.com' } as any;
+
+    const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+    await flushPromises();
+    expect(upcomingCall).toBe(1);
+
+    // Trigger a newer refresh (simulating post-save refresh or next poll tick)
+    vi.advanceTimersByTime(5000);
+    await flushPromises();
+    expect(upcomingCall).toBe(2);
+
+    // Newer response resolves first
+    resolveSecond({
+      ok: true,
+      json: async () => [
+        {
+          id: 'm-1',
+          title: 'Updated Meeting',
+          roomName: 'room-1',
+          hostId: 'host-1',
+          startTime: '2027-01-10T10:00:00.000Z',
+          endTime: '2027-01-10T10:30:00.000Z',
+          enforceLimit: true,
+          recurrence: 'NONE',
+          configs: null,
+        },
+      ],
+    } as Response);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Updated Meeting');
+
+    // Older response resolves late and must not overwrite the newer list
+    resolveFirst({
+      ok: true,
+      json: async () => [
+        {
+          id: 'm-1',
+          title: 'Stale Meeting',
+          roomName: 'room-1',
+          hostId: 'host-1',
+          startTime: '2027-01-10T10:00:00.000Z',
+          endTime: '2027-01-10T10:30:00.000Z',
+          enforceLimit: false,
+          recurrence: 'NONE',
+          configs: null,
+        },
+      ],
+    } as Response);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Updated Meeting');
+    expect(wrapper.text()).not.toContain('Stale Meeting');
+    wrapper.unmount();
+  });
 });
