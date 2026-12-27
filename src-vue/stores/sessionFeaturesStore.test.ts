@@ -1673,8 +1673,8 @@ describe('sessionFeaturesStore', () => {
     const payload = JSON.parse(updateCall![1] as string);
     expect(payload.action).toBe('yjs_update');
 
+    setActivePinia(createPinia());
     const receiver = useSessionFeaturesStore();
-    receiver.ydoc = new Y.Doc();
     receiver.applyYjsCommand(payload);
     expect(receiver.ydoc.getXmlFragment('default').toString()).toContain(largeText);
   });

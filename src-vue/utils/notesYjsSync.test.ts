@@ -46,9 +46,14 @@ describe('notesYjsSync', () => {
     }
     const decodedLarge = atob(uint8ArrayToBase64(largeBytes));
     expect(decodedLarge.length).toBe(largeBytes.length);
-    for (let i = 0; i < largeBytes.length; i += 1024) {
-      expect(decodedLarge.charCodeAt(i)).toBe(largeBytes[i]);
+    let mismatchIndex = -1;
+    for (let i = 0; i < largeBytes.length; i += 1) {
+      if (decodedLarge.charCodeAt(i) !== largeBytes[i]) {
+        mismatchIndex = i;
+        break;
+      }
     }
+    expect(mismatchIndex).toBe(-1);
   });
 
   it('broadcasts a 160 KiB Yjs document in multiple chunks and round-trips cleanly', () => {
