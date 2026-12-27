@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Core environment, path, and dependency helpers.
 
+SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 
@@ -27,7 +28,7 @@ ensure_docker() {
       escaped_args+=" $(printf '%q' "$arg")"
     done
     export LOUNGEMESH_DOCKER_REEXEC=1
-    exec sg docker -c "cd $(printf '%q' "$ROOT") && LOUNGEMESH_DOCKER_REEXEC=1 bash $(printf '%q' "$0")${escaped_args}"
+    exec sg docker -c "cd $(printf '%q' "$ROOT") && LOUNGEMESH_DOCKER_REEXEC=1 bash $(printf '%q' "$SCRIPT_PATH")${escaped_args}"
   fi
   echo "Docker permission denied. Run: sudo usermod -aG docker \$USER && newgrp docker"
   exit 1
