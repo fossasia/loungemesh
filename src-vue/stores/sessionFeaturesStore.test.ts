@@ -1398,26 +1398,6 @@ describe('sessionFeaturesStore', () => {
     expect(features.eventyayFeatures).toBeNull();
   });
 
-  it('keeps a server-ended window but lets the same window correct or extend the deadline', () => {
-    setActivePinia(createPinia());
-    const features = useSessionFeaturesStore();
-    features.applyMeetingTiming({ serverNowMs: 1_000, endsAtMs: 12_000 }, 2_000);
-    expect(features.meetingDeadlineMs).toBe(13_000);
-
-    // A local clock jump forward is corrected by a same-window response
-    features.applyMeetingTiming({ serverNowMs: 11_000, endsAtMs: 12_000, windowStartMs: 500 }, 20_000);
-    expect(features.meetingDeadlineMs).toBe(21_000);
-
-    // A scheduled meeting extended after its old end keeps the same window, so it still applies
-    features.applyMeetingTiming({ serverNowMs: 12_500, endsAtMs: 15_000, windowStartMs: 500 }, 21_500);
-    expect(features.meetingDeadlineMs).toBe(24_000);
-
-    // Once the window has ended on the server, a new window can't extend the session,
-    // and the kept deadline is rebased so a backward local clock still ends it
-    features.applyMeetingTiming({ serverNowMs: 16_000, endsAtMs: 44_000, windowStartMs: 16_000 }, 10_000);
-    expect(features.meetingDeadlineMs).toBe(9_000);
-  });
-
   it('loads and resets meeting limit timing from /init and fallback /config', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(2_000);
@@ -1501,7 +1481,6 @@ describe('sessionFeaturesStore', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await features.refreshMeetingTiming('room-a');
     expect(features.meetingDeadlineMs).toBe(13_000);
-
 
     features.currentRoomName = '';
     await features.refreshMeetingTiming();

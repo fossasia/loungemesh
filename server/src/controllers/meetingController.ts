@@ -171,7 +171,7 @@ async function computeMeetingTiming(
   roomName: string,
   nowMs: number,
   createIfMissing = false,
-): Promise<{ serverNowMs: number; endsAtMs: number | null; windowStartMs: number | null; enforceLimit: boolean }> {
+): Promise<{ serverNowMs: number; endsAtMs: number | null; enforceLimit: boolean }> {
   const occStartMs =
     meeting?.isScheduled && meeting.startTime && meeting.endTime
       ? resolveOccurrenceWindow(meeting.startTime, meeting.endTime, meeting.recurrence, nowMs).occStartMs
@@ -181,8 +181,6 @@ async function computeMeetingTiming(
   return {
     serverNowMs: nowMs,
     endsAtMs,
-    // Identifies the window, so clients can tell a schedule change from a new window.
-    windowStartMs: occStartMs ?? liveStartedAtMs,
     enforceLimit: !!meeting?.enforceLimit,
   };
 }
