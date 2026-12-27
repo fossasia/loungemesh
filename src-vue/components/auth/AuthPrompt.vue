@@ -235,6 +235,7 @@ function clearErrors() {
   box-shadow: 0 20px 40px -10px rgba(30, 34, 64, 0.12), 0 5px 15px -3px rgba(30, 34, 64, 0.04);
   width: 360px;
   /* Keep the submit button reachable on short screens. */
+  max-height: calc(100vh - 128px);
   max-height: calc(100dvh - 128px);
   overflow-y: auto;
   padding: 24px;
