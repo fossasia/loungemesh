@@ -1567,6 +1567,6 @@ describe('handleSessionCommand', () => {
     const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
     const targetDoc = new Y.Doc();
     Y.applyUpdate(targetDoc, binary);
-    expect(targetDoc.getXmlFragment('default').toString()).toContain(largeText);
+    expect(targetDoc.getXmlFragment('default').toString()).toBe(largeText);
   });
 });

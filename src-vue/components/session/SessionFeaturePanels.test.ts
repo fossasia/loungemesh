@@ -277,15 +277,15 @@ describe('SessionFeaturePanels', () => {
     wrapper.unmount();
   });
 
-  it('resets shared notes to template without RangeError for a 160 KiB Yjs document', async () => {
+  it('resets shared notes to template without RangeError for a 160 KiB Yjs template', async () => {
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
     local.setMyID('host');
     features.setHost('host');
-    features.setNotesTemplate('# Agenda');
-    features.sharedNotes = 'edited';
-    const largeText = 'd'.repeat(160 * 1024);
-    features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText(largeText)]);
+    const largeTemplate = 'd'.repeat(160 * 1024);
+    features.setNotesTemplate(largeTemplate);
+    features.sharedNotes = 'old content';
+    features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText('old content')]);
     features.panel = 'notes';
     const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
     const { wrapper } = await mountPanels();
@@ -300,6 +300,9 @@ describe('SessionFeaturePanels', () => {
       const chunks = commands.filter((c) => c.action === 'yjs_chunk');
       expect(begin.total).toBeGreaterThan(1);
       expect(chunks).toHaveLength(begin.total);
+      for (const chunk of chunks) {
+        expect(chunk.data.length).toBeLessThanOrEqual(8000);
+      }
 
       const encoded = chunks
         .sort((a, b) => a.index - b.index)
@@ -308,7 +311,9 @@ describe('SessionFeaturePanels', () => {
       const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
       const targetDoc = new Y.Doc();
       Y.applyUpdate(targetDoc, binary);
-      expect(targetDoc.getXmlFragment('default').toString()).toContain(largeText);
+      expect(targetDoc.getXmlFragment('default').toString()).toBe(
+        `<paragraph>${largeTemplate}</paragraph>`,
+      );
     } finally {
       cmdSpy.mockRestore();
       wrapper.unmount();

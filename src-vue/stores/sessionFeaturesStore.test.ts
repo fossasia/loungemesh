@@ -1655,7 +1655,7 @@ describe('sessionFeaturesStore', () => {
     vi.useRealTimers();
   });
 
-  it('encodes 160 KiB incremental Yjs updates without RangeError', () => {
+  it('chunks 160 KiB incremental Yjs updates and round-trips cleanly without RangeError', () => {
     const features = useSessionFeaturesStore();
     features.setRoomDefault('notes', true);
     const engine = { sendCommand: vi.fn() };
@@ -1668,14 +1668,41 @@ describe('sessionFeaturesStore', () => {
       });
     }).not.toThrow();
 
-    const updateCall = engine.sendCommand.mock.calls.find(([name]) => name === 'notes');
-    expect(updateCall).toBeDefined();
-    const payload = JSON.parse(updateCall![1] as string);
-    expect(payload.action).toBe('yjs_update');
+    const commands = engine.sendCommand.mock.calls
+      .filter(([name]) => name === 'notes')
+      .map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    const chunks = commands.filter((c) => c.action === 'yjs_chunk');
+    expect(commands.some((c) => c.action === 'yjs_update')).toBe(false);
+    expect(begin.total).toBeGreaterThan(1);
+    expect(chunks).toHaveLength(begin.total);
+    for (const chunk of chunks) {
+      expect(chunk.data.length).toBeLessThanOrEqual(8000);
+    }
 
     setActivePinia(createPinia());
     const receiver = useSessionFeaturesStore();
-    receiver.applyYjsCommand(payload);
-    expect(receiver.ydoc.getXmlFragment('default').toString()).toContain(largeText);
+    for (const cmd of commands) {
+      receiver.applyYjsCommand(cmd);
+    }
+    expect(receiver.ydoc.getXmlFragment('default').toString()).toBe(largeText);
+
+    // Small incremental edit still sends a single yjs_update command
+    setActivePinia(createPinia());
+    const smallSender = useSessionFeaturesStore();
+    smallSender.setRoomDefault('notes', true);
+    const smallEngine = { sendCommand: vi.fn() };
+    smallSender.setupYjsSync(smallEngine);
+    smallSender.ydoc.transact(() => {
+      smallSender.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText('hello')]);
+    });
+    expect(smallEngine.sendCommand).toHaveBeenCalledTimes(1);
+    const smallPayload = JSON.parse(smallEngine.sendCommand.mock.calls[0]![1] as string);
+    expect(smallPayload.action).toBe('yjs_update');
+
+    setActivePinia(createPinia());
+    const smallReceiver = useSessionFeaturesStore();
+    smallReceiver.applyYjsCommand(smallPayload);
+    expect(smallReceiver.ydoc.getXmlFragment('default').toString()).toBe('hello');
   });
 });

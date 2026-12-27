@@ -33,12 +33,10 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function broadcastYjsState(
+function sendYjsBase64Chunks(
   engine: { sendCommand: (name: string, value: string) => void },
-  ydoc: Y.Doc,
+  base64: string,
 ): void {
-  const state = Y.encodeStateAsUpdate(ydoc);
-  const base64 = uint8ArrayToBase64(state);
   const total = Math.max(1, Math.ceil(base64.length / NOTES_CHUNK_SIZE));
   engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total }));
   for (let index = 0, offset = 0; index < total; index += 1, offset += NOTES_CHUNK_SIZE) {
@@ -48,4 +46,24 @@ export function broadcastYjsState(
       data: base64.slice(offset, offset + NOTES_CHUNK_SIZE),
     }));
   }
+}
+
+export function broadcastYjsState(
+  engine: { sendCommand: (name: string, value: string) => void },
+  ydoc: Y.Doc,
+): void {
+  const state = Y.encodeStateAsUpdate(ydoc);
+  sendYjsBase64Chunks(engine, uint8ArrayToBase64(state));
+}
+
+export function broadcastYjsUpdate(
+  engine: { sendCommand: (name: string, value: string) => void },
+  update: Uint8Array,
+): void {
+  const base64 = uint8ArrayToBase64(update);
+  if (base64.length > NOTES_CHUNK_SIZE) {
+    sendYjsBase64Chunks(engine, base64);
+    return;
+  }
+  engine.sendCommand('notes', JSON.stringify({ action: 'yjs_update', update: base64 }));
 }

@@ -30,7 +30,7 @@ import type { NotesCommand } from '@/utils/notesSync';
 import { decodeNotesFromWire } from '@/utils/notesSync';
 import type { RoomBackgroundCommand } from '@/utils/roomBackgroundSync';
 import { broadcastHostRoomSettings } from '@/utils/hostRoomSettings';
-import { broadcastYjsState, notesDocumentHasContent, seedNotesDocument, uint8ArrayToBase64 } from '@/utils/notesYjsSync';
+import { broadcastYjsState, broadcastYjsUpdate, notesDocumentHasContent, seedNotesDocument } from '@/utils/notesYjsSync';
 
 function gatedFeatureAllowed(
   store: {
@@ -684,6 +684,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     /** Replace shared notes with the room template. Host or moderator. */
     resetSharedNotesToTemplate(): boolean {
       if ((!this.isHost && !this.isModerator) || !this.notesTemplate.trim()) return false;
+      seedNotesDocument(this.ydoc, this.notesTemplate);
       this.updateSharedNotes(this.notesTemplate, true);
       return true;
     },
@@ -1341,8 +1342,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this._yjsListener = (update: Uint8Array, origin: any) => {
         if (origin === 'remote') return;
         if (!this.canUseNotes) return;
-        const base64 = uint8ArrayToBase64(update);
-        engine.sendCommand('notes', JSON.stringify({ action: 'yjs_update', update: base64 }));
+        broadcastYjsUpdate(engine, update);
       };
       this.ydoc.on('update', this._yjsListener);
     },

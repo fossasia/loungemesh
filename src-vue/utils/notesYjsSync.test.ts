@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   broadcastYjsState,
+  broadcastYjsUpdate,
   notesDocumentHasContent,
   seedNotesDocument,
   uint8ArrayToBase64,
@@ -77,6 +78,43 @@ describe('notesYjsSync', () => {
     const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
     const targetDoc = new Y.Doc();
     Y.applyUpdate(targetDoc, binary);
-    expect(targetDoc.getXmlFragment('default').toString()).toContain(largeText);
+    expect(targetDoc.getXmlFragment('default').toString()).toBe(`<paragraph>${largeText}</paragraph>`);
+  });
+
+  it('sends small updates inline and chunks large incremental updates', () => {
+    const smallDoc = new Y.Doc();
+    smallDoc.getXmlFragment('default').insert(0, [new Y.XmlText('hi')]);
+    const smallUpdate = Y.encodeStateAsUpdate(smallDoc);
+    const smallSend = vi.fn();
+    broadcastYjsUpdate({ sendCommand: smallSend }, smallUpdate);
+    expect(smallSend).toHaveBeenCalledTimes(1);
+    const smallPayload = JSON.parse(smallSend.mock.calls[0]![1] as string);
+    expect(smallPayload.action).toBe('yjs_update');
+
+    const largeText = 'e'.repeat(160 * 1024);
+    const largeDoc = new Y.Doc();
+    largeDoc.getXmlFragment('default').insert(0, [new Y.XmlText(largeText)]);
+    const largeUpdate = Y.encodeStateAsUpdate(largeDoc);
+    const largeSend = vi.fn();
+    expect(() => broadcastYjsUpdate({ sendCommand: largeSend }, largeUpdate)).not.toThrow();
+
+    const commands = largeSend.mock.calls.map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    const chunks = commands.filter((c) => c.action === 'yjs_chunk');
+    expect(commands.some((c) => c.action === 'yjs_update')).toBe(false);
+    expect(begin.total).toBeGreaterThan(1);
+    expect(chunks).toHaveLength(begin.total);
+    for (const chunk of chunks) {
+      expect(chunk.data.length).toBeLessThanOrEqual(8000);
+    }
+
+    const encoded = chunks
+      .sort((a, b) => a.index - b.index)
+      .map((c) => c.data)
+      .join('');
+    const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    const targetDoc = new Y.Doc();
+    Y.applyUpdate(targetDoc, binary);
+    expect(targetDoc.getXmlFragment('default').toString()).toBe(largeText);
   });
 });
