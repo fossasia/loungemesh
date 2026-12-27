@@ -20,6 +20,10 @@
     "setup:prod": "node scripts/setup-env.mjs production",
     "docker:up": "docker compose up -d --build",
     "deploy": "bash scripts/loungemesh.sh deploy",
+    "backup": "bash scripts/loungemesh.sh backup",
+    "restore": "bash scripts/loungemesh.sh restore",
+    "rollback": "bash scripts/loungemesh.sh rollback",
+    "status": "bash scripts/loungemesh.sh status",
     "fix:jvb": "bash scripts/loungemesh.sh fix-jvb"
   },
   "devDependencies": {
