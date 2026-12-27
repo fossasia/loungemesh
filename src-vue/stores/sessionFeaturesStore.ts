@@ -165,6 +165,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     enabledFeatures: { ...DEFAULT_ENABLED_FEATURES } as Record<GatedFeatureKey, boolean>,
     roleSnapshotToken: '' as string,
     currentRoomName: '' as string,
+    configFetchGen: 0,
     roomBgPersisted: true,
     mediaLocks: {} as Record<string, { mic?: boolean; camera?: boolean }>,
     meetingEnforceLimit: false,
@@ -883,6 +884,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.notesTemplate = '';
       this.hostSettingsSessionId = '';
       this.currentRoomName = '';
+      this.configFetchGen += 1;
       this.roomBgPersisted = true;
       this.mediaLocks = {};
       this.roomBgAssembly = null;
@@ -1116,13 +1118,14 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       }
     },
     async fetchTimingEndpoint(roomName: string, method: 'GET' | 'POST'): Promise<boolean> {
+      const fetchGen = this.configFetchGen;
       try {
         const url = `/api/meetings/state/${roomName}/timing`;
         const res = await (method === 'POST' ? fetch(url, { method: 'POST' }) : fetch(url));
         const receivedAtMs = Date.now();
         if (!res.ok) return false;
         const data = await res.json();
-        if (this.currentRoomName !== roomName) return false;
+        if (this.configFetchGen !== fetchGen || this.currentRoomName !== roomName) return false;
         this.applyMeetingTiming(data, receivedAtMs);
         return true;
       } catch {
@@ -1133,9 +1136,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       const targetRoom = roomName || this.currentRoomName;
       if (!targetRoom || !this.needsLiveStartInit) return;
       if (!useConferenceStore().isJoined) return;
+      const fetchGen = this.configFetchGen;
       this.needsLiveStartInit = false;
       const ok = await this.fetchTimingEndpoint(targetRoom, 'POST');
-      if (!ok && this.currentRoomName === targetRoom) {
+      if (!ok && this.configFetchGen === fetchGen && this.currentRoomName === targetRoom) {
         this.needsLiveStartInit = true;
       }
     },
@@ -1149,6 +1153,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       await this.fetchTimingEndpoint(targetRoom, 'GET');
     },
     async fetchRoomConfigAndRole(roomName: string, engine?: any) {
+      const fetchGen = ++this.configFetchGen;
+      const isStale = () => this.configFetchGen !== fetchGen || this.currentRoomName !== roomName;
       this.currentRoomName = roomName;
       this.isFetchingConfig = true;
       this.needsLiveStartInit = true;
@@ -1157,10 +1163,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         try {
           const initRes = await fetch(`/api/meetings/state/${roomName}/init`);
           const initReceivedAtMs = Date.now();
-          if (this.currentRoomName !== roomName) return;
+          if (isStale()) return;
           if (initRes.ok) {
             const data = await initRes.json();
-            if (this.currentRoomName !== roomName) return;
+            if (isStale()) return;
             if (data && data.role) {
               if (!this.eventyayMeet) {
                 this.isVerifiedHost = data.role.role === 'host';
@@ -1231,10 +1237,11 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
               })
               .catch(() => null),
           ]);
-          if (this.currentRoomName !== roomName) return;
+          if (isStale()) return;
 
           if (roleRes.ok) {
             const data = await roleRes.json();
+            if (isStale()) return;
             if (!this.eventyayMeet) {
               this.isVerifiedHost = data.role === 'host';
               this.isVerifiedModerator = data.role === 'moderator';
@@ -1248,8 +1255,9 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             this.guestEmails = Array.isArray(data.guestEmails) ? data.guestEmails : [];
           }
           if (configRes.ok) {
-            this.meetingExists = true;
             const config = await configRes.json();
+            if (isStale()) return;
+            this.meetingExists = true;
             this.allowParticipantRecording = !!config.allowParticipantRecording;
             this.lobbyEnabled = !!config.lobbyEnabled;
             this.stagePromotionEnabled = !!config.stagePromotionEnabled;
@@ -1261,14 +1269,17 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
           }
           if (wbRes.ok) {
             const wbData = await wbRes.json();
+            if (isStale()) return;
             this.whiteboardStrokes = wbData.strokes || [];
           }
           if (notesRes.ok) {
             const notesData = await notesRes.json();
+            if (isStale()) return;
             this.sharedNotes = notesData.notes || '';
           }
           if (accessRes.ok) {
             const accessData = await accessRes.json();
+            if (isStale()) return;
             if (accessData.defaults) this.roomDefaults = accessData.defaults;
             if (accessData.grants) this.userGrants = accessData.grants;
             if (accessData.enabledFeatures) {
@@ -1281,6 +1292,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
           }
           if (pollRes.ok) {
             const pollData = await pollRes.json();
+            if (isStale()) return;
             if (pollData.poll) {
               this.activePoll = pollData.poll;
               this.syncMyPollVoteFromPoll();
@@ -1288,7 +1300,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
           }
           if (bgRes.ok) {
             const bgData = await bgRes.json();
-            if (this.currentRoomName !== roomName) return;
+            if (isStale()) return;
             this.gridBackgroundUrl = bgData.gridBackgroundUrl || '';
           }
           if (timingSample) {
@@ -1298,7 +1310,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       } catch (err) {
         console.error('Failed to fetch room config/role:', err);
       } finally {
-        if (this.currentRoomName !== roomName) return;
+        if (isStale()) return;
         this.isFetchingConfig = false;
         this.configLoaded = true;
         this.seedNotesDocumentIfEmpty();

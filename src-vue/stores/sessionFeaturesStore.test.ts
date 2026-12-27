@@ -1708,4 +1708,132 @@ describe('sessionFeaturesStore', () => {
     expect(features.enabledFeatures).toEqual(DEFAULT_ENABLED_FEATURES);
     expect(features.roleSnapshotToken).toBe('');
   });
+
+  it('ignores stale /init response from an earlier session after leaving and rejoining the same room', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('local-1');
+
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    let initCall = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/same-room/init')) {
+          initCall += 1;
+          return new Promise((resolve) => {
+            if (initCall === 1) resolveFirst = resolve;
+            else resolveSecond = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false });
+      }),
+    );
+
+    try {
+      const firstFetch = features.fetchRoomConfigAndRole('same-room');
+      features.resetForLeave();
+      const secondFetch = features.fetchRoomConfigAndRole('same-room');
+
+      resolveFirst({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'old-host', isInvited: true },
+          poll: {
+            poll: {
+              id: 'stale-poll',
+              question: 'Old room poll?',
+              options: [{ id: 'o0', label: 'Yes', votes: 1, voters: ['local-1'] }],
+              open: true,
+            },
+          },
+        }),
+      });
+      await firstFetch;
+
+      expect(features.activePoll).toBeNull();
+      expect(features.myPollVote).toBe('');
+      expect(features.hostId).toBe('');
+      expect(features.isFetchingConfig).toBe(true);
+      expect(features.configLoaded).toBe(false);
+
+      resolveSecond({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'new-host', isInvited: true },
+          poll: { poll: null },
+        }),
+      });
+      await secondFetch;
+
+      expect(features.hostId).toBe('new-host');
+      expect(features.activePoll).toBeNull();
+      expect(features.isFetchingConfig).toBe(false);
+      expect(features.configLoaded).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores stale fallback poll response from an earlier session after leaving and rejoining the same room', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('local-1');
+
+    let resolveStalePoll!: (value: unknown) => void;
+    let initCall = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/same-room/init')) {
+          initCall += 1;
+          if (initCall === 1) return Promise.resolve({ ok: false });
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              role: { role: 'host', hostId: 'fresh-host', isInvited: true },
+              poll: { poll: null },
+            }),
+          });
+        }
+        if (url.includes('/same-room/poll')) {
+          return new Promise((resolve) => {
+            resolveStalePoll = resolve;
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }),
+    );
+
+    try {
+      const firstFetch = features.fetchRoomConfigAndRole('same-room');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      features.resetForLeave();
+      await features.fetchRoomConfigAndRole('same-room');
+
+      resolveStalePoll({
+        ok: true,
+        json: async () => ({
+          poll: {
+            id: 'stale-fb-poll',
+            question: 'Old?',
+            options: [{ id: 'o0', label: 'Yes', votes: 1, voters: ['local-1'] }],
+            open: true,
+          },
+        }),
+      });
+      await firstFetch;
+
+      expect(features.activePoll).toBeNull();
+      expect(features.myPollVote).toBe('');
+      expect(features.hostId).toBe('fresh-host');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
