@@ -129,6 +129,9 @@ export function wireStoreSync(engine: MediaService): void {
     const id = engine.getLocalUserId();
     const local = useLocalStore();
     const features = useSessionFeaturesStore();
+    if (!features.isFetchingConfig && features.needsLiveStartInit) {
+      void features.ensureMeetingTiming();
+    }
     if (id) {
       local.setMyID(id);
       const auth = useAuthStore();
