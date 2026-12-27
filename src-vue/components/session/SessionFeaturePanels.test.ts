@@ -273,7 +273,11 @@ describe('SessionFeaturePanels', () => {
     await wrapper.find('.notesResetBtn').trigger('click');
     expect(features.sharedNotes).toBe('# Agenda');
     expect((wrapper.find('.notesTa').element as HTMLTextAreaElement).value).toBe('# Agenda');
-    expect(cmdSpy).toHaveBeenCalledWith('notes', JSON.stringify({ action: 'yjs_begin', total: 1 }));
+    const commands = cmdSpy.mock.calls
+      .filter(([name]) => name === 'notes')
+      .map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    expect(begin).toEqual({ action: 'yjs_begin', total: 1, transferId: expect.any(String) });
     wrapper.unmount();
   });
 

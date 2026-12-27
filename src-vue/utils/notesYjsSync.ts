@@ -33,17 +33,26 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+let yjsTransferSeq = 0;
+
+function nextYjsTransferId(): string {
+  yjsTransferSeq += 1;
+  return `${Date.now().toString(36)}-${yjsTransferSeq}`;
+}
+
 function sendYjsBase64Chunks(
   engine: { sendCommand: (name: string, value: string) => void },
   base64: string,
 ): void {
+  const transferId = nextYjsTransferId();
   const total = Math.max(1, Math.ceil(base64.length / NOTES_CHUNK_SIZE));
-  engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total }));
+  engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total, transferId }));
   for (let index = 0, offset = 0; index < total; index += 1, offset += NOTES_CHUNK_SIZE) {
     engine.sendCommand('notes', JSON.stringify({
       action: 'yjs_chunk',
       index,
       data: base64.slice(offset, offset + NOTES_CHUNK_SIZE),
+      transferId,
     }));
   }
 }

@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { encodeNotesForWire } from '@/utils/notesSync';
+import { broadcastYjsUpdate } from '@/utils/notesYjsSync';
 import { useSessionFeaturesStore } from './sessionFeaturesStore';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -1704,5 +1705,78 @@ describe('sessionFeaturesStore', () => {
     const smallReceiver = useSessionFeaturesStore();
     smallReceiver.applyYjsCommand(smallPayload);
     expect(smallReceiver.ydoc.getXmlFragment('default').toString()).toBe('hello');
+  });
+
+  it('isolates interleaved chunked Yjs transfers by sender and transferId and ignores invalid chunks', () => {
+    const textA = 'a'.repeat(160 * 1024);
+    const textB = 'b'.repeat(160 * 1024);
+    const docA = new Y.Doc();
+    docA.getXmlFragment('default').insert(0, [new Y.XmlText(textA)]);
+    const docB = new Y.Doc();
+    docB.getXmlFragment('default').insert(0, [new Y.XmlText(textB)]);
+
+    const sendA = vi.fn();
+    const sendB = vi.fn();
+    broadcastYjsUpdate({ sendCommand: sendA }, Y.encodeStateAsUpdate(docA));
+    broadcastYjsUpdate({ sendCommand: sendB }, Y.encodeStateAsUpdate(docB));
+    const cmdsA = sendA.mock.calls.map(([, raw]) => JSON.parse(raw as string));
+    const cmdsB = sendB.mock.calls.map(([, raw]) => JSON.parse(raw as string));
+
+    setActivePinia(createPinia());
+    const receiver = useSessionFeaturesStore();
+
+    // Invalid begin and orphan/out-of-range chunks are ignored
+    receiver.applyYjsCommand({ action: 'yjs_begin', total: 0, transferId: 'bad' }, 'peer-a');
+    receiver.applyYjsCommand({ action: 'yjs_chunk', index: 0, data: 'abc', transferId: 'unknown' }, 'peer-a');
+    receiver.applyYjsCommand(cmdsA[0], 'peer-a');
+    receiver.applyYjsCommand({ action: 'yjs_chunk', index: 999, data: 'bad', transferId: cmdsA[0].transferId }, 'peer-a');
+
+    // Interleave peer-a and peer-b begin/chunk commands
+    receiver.applyYjsCommand(cmdsB[0], 'peer-b');
+    const maxLen = Math.max(cmdsA.length, cmdsB.length);
+    for (let i = 1; i < maxLen; i += 1) {
+      if (i < cmdsA.length) receiver.applyYjsCommand(cmdsA[i], 'peer-a');
+      if (i < cmdsB.length) receiver.applyYjsCommand(cmdsB[i], 'peer-b');
+    }
+
+    expect(receiver.yjsAssemblies).toEqual({});
+    const merged = receiver.ydoc.getXmlFragment('default').toString();
+    expect(merged.length).toBe(textA.length + textB.length);
+    expect(merged === textA + textB || merged === textB + textA).toBe(true);
+
+    // Same sender with two overlapping distinct transferIds also stay isolated
+    const docC = new Y.Doc();
+    docC.getXmlFragment('default').insert(0, [new Y.XmlText('c'.repeat(160 * 1024))]);
+    const docD = new Y.Doc();
+    docD.getXmlFragment('default').insert(0, [new Y.XmlText('d'.repeat(160 * 1024))]);
+    const sendC = vi.fn();
+    const sendD = vi.fn();
+    broadcastYjsUpdate({ sendCommand: sendC }, Y.encodeStateAsUpdate(docC));
+    broadcastYjsUpdate({ sendCommand: sendD }, Y.encodeStateAsUpdate(docD));
+    const cmdsC = sendC.mock.calls.map(([, raw]) => JSON.parse(raw as string));
+    const cmdsD = sendD.mock.calls.map(([, raw]) => JSON.parse(raw as string));
+
+    setActivePinia(createPinia());
+    const sameSenderReceiver = useSessionFeaturesStore();
+    sameSenderReceiver.applyYjsCommand(cmdsC[0], 'peer-a');
+    sameSenderReceiver.applyYjsCommand(cmdsD[0], 'peer-a');
+    const maxCD = Math.max(cmdsC.length, cmdsD.length);
+    for (let i = 1; i < maxCD; i += 1) {
+      if (i < cmdsC.length) sameSenderReceiver.applyYjsCommand(cmdsC[i], 'peer-a');
+      if (i < cmdsD.length) sameSenderReceiver.applyYjsCommand(cmdsD[i], 'peer-a');
+    }
+    expect(sameSenderReceiver.yjsAssemblies).toEqual({});
+    const mergedCD = sameSenderReceiver.ydoc.getXmlFragment('default').toString();
+    expect(mergedCD.length).toBe(320 * 1024);
+    expect(
+      mergedCD === 'c'.repeat(160 * 1024) + 'd'.repeat(160 * 1024) ||
+        mergedCD === 'd'.repeat(160 * 1024) + 'c'.repeat(160 * 1024),
+    ).toBe(true);
+
+    // resetForLeave clears incomplete assemblies
+    sameSenderReceiver.applyYjsCommand({ action: 'yjs_begin', total: 2, transferId: 'pending' }, 'peer-z');
+    expect(Object.keys(sameSenderReceiver.yjsAssemblies)).toHaveLength(1);
+    sameSenderReceiver.resetForLeave();
+    expect(sameSenderReceiver.yjsAssemblies).toEqual({});
   });
 });

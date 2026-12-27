@@ -330,7 +330,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
           data.action === 'yjs_chunk' ||
           data.action === 'yjs_update'
         ) {
-          features.applyYjsCommand(data);
+          features.applyYjsCommand(data, senderId);
         } else {
           features.applyNotesCommand(data);
         }

@@ -1569,4 +1569,30 @@ describe('handleSessionCommand', () => {
     Y.applyUpdate(targetDoc, binary);
     expect(targetDoc.getXmlFragment('default').toString()).toBe(largeText);
   });
+
+  it('isolates interleaved chunked yjs commands from different senders via senderId', () => {
+    const features = useSessionFeaturesStore();
+    const textA = 'a'.repeat(100);
+    const textB = 'b'.repeat(100);
+    const docA = new Y.Doc();
+    docA.getXmlFragment('default').insert(0, [new Y.XmlText(textA)]);
+    const docB = new Y.Doc();
+    docB.getXmlFragment('default').insert(0, [new Y.XmlText(textB)]);
+    const b64A = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(docA)));
+    const b64B = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(docB)));
+    const midA = Math.floor(b64A.length / 2);
+    const midB = Math.floor(b64B.length / 2);
+
+    // Even when transferId is omitted/identical, senderId keeps both assemblies isolated
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_begin', total: 2, transferId: 'same' }) }, 'peer-a');
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_begin', total: 2, transferId: 'same' }) }, 'peer-b');
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_chunk', index: 0, data: b64A.slice(0, midA), transferId: 'same' }) }, 'peer-a');
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_chunk', index: 0, data: b64B.slice(0, midB), transferId: 'same' }) }, 'peer-b');
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_chunk', index: 1, data: b64A.slice(midA), transferId: 'same' }) }, 'peer-a');
+    handleSessionCommand('notes', { value: JSON.stringify({ action: 'yjs_chunk', index: 1, data: b64B.slice(midB), transferId: 'same' }) }, 'peer-b');
+
+    expect(features.yjsAssemblies).toEqual({});
+    const merged = features.ydoc.getXmlFragment('default').toString();
+    expect(merged === textA + textB || merged === textB + textA).toBe(true);
+  });
 });
