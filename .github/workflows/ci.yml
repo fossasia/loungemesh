@@ -4,10 +4,11 @@ on:
   push:
     branches: [main, master, dev]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-and-build:
@@ -21,17 +22,23 @@ jobs:
       - run: npm ci
       - run: npm --prefix server ci
       - run: npm --prefix server run prisma:generate
+      - run: npm --prefix server run build
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run build
       - run: npm run docs:build
 
   docker:
-    name: Docker Compose
+    name: Docker & Scripts
     runs-on: ubuntu-24.04
     needs: test-and-build
     steps:
       - uses: actions/checkout@v7
+      - name: Validate shell scripts
+        run: |
+          for f in scripts/*.sh scripts/lib/*.sh; do
+            bash -n "$f" || exit 1
+          done
       - name: Validate compose config
         run: |
           cp env.example .env
@@ -52,32 +59,76 @@ jobs:
       - run: npx playwright test
 
   deploy:
-    name: Deploy to server
+    name: Deploy (${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }})
     runs-on: ubuntu-24.04
     needs: [test-and-build, docker, e2e]
+    concurrency:
+      group: deploy-${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
+      cancel-in-progress: false
     if: >-
-      github.event_name == 'push' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' ||
        github.ref == 'refs/heads/master' ||
-       github.ref == 'refs/heads/dev') &&
-      vars.DEPLOY_HOST != ''
-    environment: production
+       github.ref == 'refs/heads/dev')
+    environment: ${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
     steps:
+      - name: Resolve deploy config
+        id: target
+        env:
+          TARGET_ENV: ${{ github.ref == 'refs/heads/dev' && 'staging' || 'production' }}
+          PROD_HOST: ${{ vars.DEPLOY_HOST }}
+          PROD_PATH: ${{ vars.DEPLOY_PATH }}
+          PROD_USER: ${{ secrets.DEPLOY_USER }}
+          PROD_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          STAGE_HOST: ${{ vars.STAGING_HOST }}
+          STAGE_PATH: ${{ vars.STAGING_PATH }}
+          STAGE_USER: ${{ secrets.STAGING_USER }}
+          STAGE_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+        run: |
+          if [ "$TARGET_ENV" = "staging" ]; then
+            HOST="${STAGE_HOST:-}"
+            APP_PATH="${STAGE_PATH:-/opt/loungemesh}"
+            USER_NAME="${STAGE_USER:-}"
+            SSH_KEY="${STAGE_KEY:-}"
+          else
+            HOST="${PROD_HOST:-}"
+            APP_PATH="${PROD_PATH:-/opt/loungemesh}"
+            USER_NAME="${PROD_USER:-}"
+            SSH_KEY="${PROD_KEY:-}"
+          fi
+          if [ -z "$HOST" ]; then
+            echo "Skipping deploy: host variable is not configured for ${TARGET_ENV}."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "enabled=true"
+            echo "env=$TARGET_ENV"
+            echo "host=$HOST"
+            echo "path=$APP_PATH"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "DEPLOY_USER=$USER_NAME"
+            echo "DEPLOY_KEY<<__EOF__"
+            printf '%s\n' "$SSH_KEY"
+            echo "__EOF__"
+          } >> "$GITHUB_ENV"
+
       - name: Deploy over SSH
+        if: steps.target.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.2.5
         with:
-          host: ${{ vars.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          host: ${{ steps.target.outputs.host }}
+          username: ${{ env.DEPLOY_USER }}
+          key: ${{ env.DEPLOY_KEY }}
           script_stop: true
           script: |
             set -euo pipefail
-            APP_DIR="${{ vars.DEPLOY_PATH || '/opt/loungemesh' }}"
+            APP_DIR="${{ steps.target.outputs.path }}"
             BRANCH="${{ github.ref_name }}"
             cd "$APP_DIR"
-            echo "==> Deploying ${{ github.sha }} (${BRANCH})"
-            git fetch --depth=1 origin "$BRANCH"
+            PREV_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+            echo "==> Deploying ${{ github.sha }} (${BRANCH}) to ${{ steps.target.outputs.env }} (prev: ${PREV_SHA:-none})"
+            git fetch origin "$BRANCH"
             git reset --hard "origin/$BRANCH"
-            # --auto-ip detects the current server public IP and updates DOCKER_HOST_ADDRESS
-            # automatically, so deploys keep working even after an Elastic IP reassignment.
-            bash scripts/loungemesh.sh deploy --auto-ip
+            PREV_SHA="$PREV_SHA" bash scripts/loungemesh.sh deploy --auto-ip --ref="${{ github.sha }}"
