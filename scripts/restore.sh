@@ -25,17 +25,26 @@ if [[ "$ASSUME_YES" -ne 1 ]]; then
   [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
 fi
 
+acquire_deploy_lock
+
 echo "==> Protecting selected archive before safety backup..."
 protected_archive=$(mktemp "${TMPDIR:-/tmp}/loungemesh-restore.XXXXXX")
 chmod 600 "$protected_archive"
-trap 'rm -f "$protected_archive"' EXIT
+cleanup() {
+  rm -f "$protected_archive"
+  release_deploy_lock
+}
+trap cleanup EXIT
 cp "$BACKUP_FILE" "$protected_archive"
 
 echo "==> Taking safety backup before restore..."
 bash "${ROOT}/scripts/backup.sh" --type=pre-deploy
 
 echo "==> Stopping server briefly during restore..."
-docker compose stop server || true
+if ! docker compose stop server; then
+  echo "ERROR: Failed to stop server — aborting restore without modifying the database." >&2
+  exit 1
+fi
 
 pg_user="${POSTGRES_USER:-loungemesh}"
 pg_db="${POSTGRES_DB:-loungemesh}"
