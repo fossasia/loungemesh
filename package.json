@@ -20,6 +20,10 @@
     "setup:prod": "node scripts/setup-env.mjs production",
     "docker:up": "docker compose up -d --build",
     "deploy": "bash scripts/loungemesh.sh deploy",
+    "backup": "bash scripts/loungemesh.sh backup",
+    "restore": "bash scripts/loungemesh.sh restore",
+    "rollback": "bash scripts/loungemesh.sh rollback",
+    "status": "bash scripts/loungemesh.sh status",
     "fix:jvb": "bash scripts/loungemesh.sh fix-jvb"
   },
   "devDependencies": {
@@ -50,7 +54,7 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/vue-3": "^3.35.2",
     "emoji-mart-vue-fast": "^15.0.5",
-    "mediabunny": "^1.66.7",
+    "mediabunny": "^1.66.8",
     "pinia": "^4.1.1",
     "tiptap-markdown": "^0.9.0",
     "vue": "^3.5.48",

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { toRaw } from 'vue';
 import { mount } from '@vue/test-utils';
 import { EmojiIndex } from 'emoji-mart-vue-fast/src';
 import { triggerLastResizeObserver } from '@/test/setup';
@@ -61,7 +62,7 @@ describe('EmojiPickerPanel', () => {
     await wrapper.vm.$nextTick();
     const picker = wrapper.findComponent({ name: 'Picker' });
     expect(picker.props('perLine')).toBe(9);
-    expect(picker.props('data')).toBe(mockIndex);
+    expect(toRaw(picker.props('data'))).toBe(mockIndex);
     expect(picker.props('showCategories')).toBe(true);
     expect(picker.props('emoji')).toBe('grinning');
     expect(picker.props('pickerStyles')).toEqual({ width: '100%', maxWidth: '100%' });
