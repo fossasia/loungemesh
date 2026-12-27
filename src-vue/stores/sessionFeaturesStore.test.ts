@@ -1482,6 +1482,13 @@ describe('sessionFeaturesStore', () => {
     await features.refreshMeetingTiming('room-a');
     expect(features.meetingDeadlineMs).toBe(13_000);
 
+    // A deadline that has already passed is kept when a new window is reported
+    vi.setSystemTime(14_000);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ serverNowMs: 14_000, endsAtMs: 40_000 }) }));
+    await features.refreshMeetingTiming('room-a');
+    expect(features.meetingDeadlineMs).toBe(13_000);
+    vi.setSystemTime(2_000);
+
     features.currentRoomName = '';
     await features.refreshMeetingTiming();
 

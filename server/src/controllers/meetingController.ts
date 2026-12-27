@@ -134,6 +134,7 @@ async function getOrInitLiveStartMs(
   // An unscheduled room's window ends 8 hours after its first join, so a later visit starts a new one.
   const ttlFor = (startMs: number) =>
     occStartMs === null ? Math.max(startMs + MAX_MEETING_DURATION_MS - nowMs, 1) : 86400_000;
+  const windowEnded = (startMs: number) => occStartMs === null && startMs + MAX_MEETING_DURATION_MS <= nowMs;
 
   const cached = liveStartFallback.get(key);
   const validFallback = cached && cached.expiresAtMs > nowMs ? cached.value : null;
@@ -143,7 +144,13 @@ async function getOrInitLiveStartMs(
       const seedValue = validFallback ?? nowMs;
       await redisClient.set(key, String(seedValue), { NX: true, PX: ttlFor(seedValue) });
     }
-    const parsed = Number(await redisClient.get(key));
+    let parsed = Number(await redisClient.get(key));
+    // Also catches keys with the old 24-hour expiry, or one Redis keeps a moment past its window.
+    if (Number.isFinite(parsed) && parsed > 0 && windowEnded(parsed)) {
+      if (!createIfMissing) return null;
+      await redisClient.set(key, String(nowMs), { PX: ttlFor(nowMs) });
+      parsed = nowMs;
+    }
     if (Number.isFinite(parsed) && parsed > 0) {
       setLiveStartFallback(key, parsed, nowMs, ttlFor(parsed));
       return parsed;

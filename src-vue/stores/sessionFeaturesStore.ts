@@ -1095,6 +1095,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       timing: { serverNowMs?: unknown; endsAtMs?: unknown; enforceLimit?: unknown } | null | undefined,
       receivedAtMs = Date.now(),
     ) {
+      // Keep a deadline that has already passed, so a new window opened by others can't extend this session.
+      if (this.meetingDeadlineMs !== null && this.meetingDeadlineMs <= receivedAtMs) return;
       if (timing && typeof timing.endsAtMs === 'number') {
         const serverNow = typeof timing.serverNowMs === 'number' ? timing.serverNowMs : receivedAtMs;
         this.meetingDeadlineMs = receivedAtMs + (timing.endsAtMs - serverNow);
