@@ -37,8 +37,8 @@ target_dir="${bkp_root}/${BACKUP_TYPE}"
 mkdir -p "$target_dir"
 
 ts=$(date -u +"%Y%m%d-%H%M%S")
-final_file="${target_dir}/loungemesh-${BACKUP_TYPE}-${ts}.sql.gz"
-tmp_file="${final_file}.tmp"
+final_file="${target_dir}/loungemesh-${BACKUP_TYPE}-${ts}-$$.sql.gz"
+tmp_file=$(mktemp "${target_dir}/.loungemesh-${BACKUP_TYPE}.XXXXXX")
 trap 'rm -f "$tmp_file"' EXIT
 pg_user="${POSTGRES_USER:-loungemesh}"
 pg_db="${POSTGRES_DB:-loungemesh}"
