@@ -345,7 +345,7 @@ describe('refreshJwt', () => {
     expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!)).toEqual(newerSession);
   });
 
-  it('renews the captured session when its original expiresAt elapses mid-refresh', async () => {
+  it('renews the legacy session when its original expiresAt elapses mid-refresh', async () => {
     vi.useFakeTimers();
     try {
       const startMs = Date.now();
@@ -354,31 +354,83 @@ describe('refreshJwt', () => {
       sessionStorage.setItem(
         'loungemesh:access',
         JSON.stringify({
-          jwt: 'old-jwt',
+          jwt: 'old-legacy-jwt',
           displayName: 'Alice',
           jitsiRoom: 'room-a',
-          grant: 'grant-a',
+          opaqueToken: 'opaque-a',
           expiresAt: origExpiresAt,
         }),
       );
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockImplementation(async () => {
-          vi.setSystemTime(startMs + 1500);
-          return {
-            ok: true,
-            json: async () => ({ jwt: 'renewed-jwt', expires_at: nextExpiresAt }),
-          };
-        }),
-      );
+      vi.stubEnv('VITE_EVENTYAY_JWT_ENDPOINT', 'https://eventyay.com/api/v1/loungemesh/token/');
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+        if (url === '/api/integration/session') {
+          return { ok: false, status: 404 };
+        }
+        vi.setSystemTime(startMs + 1500);
+        return {
+          ok: true,
+          json: async () => ({ jwt: 'renewed-legacy-jwt', expires_at: nextExpiresAt }),
+        };
+      });
+      vi.stubGlobal('fetch', fetchMock);
 
-      expect(await refreshJwt()).toBe('renewed-jwt');
+      expect(await refreshJwt()).toBe('renewed-legacy-jwt');
+      expect(fetchMock).toHaveBeenCalledWith('https://eventyay.com/api/v1/loungemesh/token/refresh/', expect.any(Object));
       const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
-      expect(stored.jwt).toBe('renewed-jwt');
+      expect(stored.jwt).toBe('renewed-legacy-jwt');
       expect(stored.expiresAt).toBe(nextExpiresAt);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps the newer refresh result when overlapping refreshes finish out of order', async () => {
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    const newerExpiresAt = new Date(Date.now() + 7200_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'old-jwt',
+        displayName: 'Alice',
+        jitsiRoom: 'room-a',
+        grant: 'grant-a',
+        expiresAt,
+      }),
+    );
+
+    let resolveFirst!: (val: unknown) => void;
+    let resolveSecond!: (val: unknown) => void;
+    let callCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            callCount += 1;
+            if (callCount === 1) resolveFirst = resolve;
+            else resolveSecond = resolve;
+          }),
+      ),
+    );
+
+    const firstPromise = refreshJwt();
+    const secondPromise = refreshJwt();
+
+    resolveSecond({
+      ok: true,
+      json: async () => ({ jwt: 'newer-jwt', expires_at: newerExpiresAt }),
+    });
+    expect(await secondPromise).toBe('newer-jwt');
+
+    resolveFirst({
+      ok: true,
+      json: async () => ({ jwt: 'older-jwt', expires_at: expiresAt }),
+    });
+    expect(await firstPromise).toBeNull();
+
+    const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
+    expect(stored.jwt).toBe('newer-jwt');
+    expect(stored.expiresAt).toBe(newerExpiresAt);
   });
 
   it('refreshes jwt from API', async () => {
@@ -570,6 +622,41 @@ describe('useAccessGuard.check', () => {
     const result = await withRouter('/join/room-a', (guard) => guard.check('room-a'));
     expect(result.status).toBe('granted');
     if (result.status === 'granted') expect(result.jwt).toBe(expiredJwt);
+  });
+
+  it('rejects cached-session fallback when stored session changes mid-refresh', async () => {
+    const expiredJwt = `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }))}.s`;
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: expiredJwt,
+        displayName: 'Alice',
+        jitsiRoom: 'room-a',
+        grant: 'grant-a',
+        expiresAt,
+      }),
+    );
+    const newerSession = {
+      jwt: 'room-b-fresh',
+      displayName: 'Alice',
+      jitsiRoom: 'room-b',
+      grant: 'grant-b',
+      expiresAt,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        sessionStorage.setItem('loungemesh:access', JSON.stringify(newerSession));
+        return {
+          ok: true,
+          json: async () => ({ jwt: 'room-a-stale', expires_at: expiresAt }),
+        };
+      }),
+    );
+
+    const result = await withRouter('/join/room-a', (guard) => guard.check('room-a'));
+    expect(result).toEqual({ status: 'denied', reason: 'superseded' });
   });
 
   it('treats malformed cached JWT payload as non-expired', async () => {

@@ -55,62 +55,68 @@ describe('integration currentSession', () => {
   });
 
   it('returns a fresh Jitsi JWT preserving avatar, renews expires_at, and slides lm_access cookie', () => {
-    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
-    process.env.JITSI_APP_ID = 'loungemesh-test';
-    process.env.XMPP_DOMAIN = 'meet.test';
+    vi.useFakeTimers();
+    try {
+      const nowMs = 1_700_000_000_000;
+      vi.setSystemTime(nowMs);
+      process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+      process.env.JITSI_APP_ID = 'loungemesh-test';
+      process.env.XMPP_DOMAIN = 'meet.test';
 
-    const beforeSec = Math.floor(Date.now() / 1000);
-    const maxExp = beforeSec + 6 * 3600;
-    const beforeMs = Date.now();
-    const res = createMockRes();
-    currentSession(
-      {
-        headers: {},
-        access: {
-          sub: 'u-1',
-          name: 'Alice Moderator',
-          avatar: 'https://example.com/alice.png',
-          room: 'lms-ev-1',
-          role: 'moderator',
-          caps: ['moderate', 'notes'],
-          maxExp,
-          features: { notes: true, whiteboard: true },
-        },
-      } as never,
-      res as never,
-    );
+      const beforeSec = Math.floor(nowMs / 1000);
+      const maxExp = beforeSec + 6 * 3600;
+      const res = createMockRes();
+      currentSession(
+        {
+          headers: {},
+          access: {
+            sub: 'u-1',
+            name: 'Alice Moderator',
+            avatar: 'https://example.com/alice.png',
+            room: 'lms-ev-1',
+            role: 'moderator',
+            caps: ['moderate', 'notes'],
+            maxExp,
+            features: { notes: true, whiteboard: true },
+          },
+        } as never,
+        res as never,
+      );
 
-    expect(res.getStatus()).toBe(200);
-    const body = res.getBody();
-    expect(body.role).toBe('moderator');
-    expect(body.capabilities).toEqual(['moderate', 'notes']);
-    expect(body.features).toEqual({ notes: true, whiteboard: true });
-    expect(body.room).toBe('lms-ev-1');
-    expect(body.name).toBe('Alice Moderator');
-    expect(typeof body.jwt).toBe('string');
-    expect(typeof body.expires_at).toBe('string');
-    expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(beforeMs + 7000_000);
+      expect(res.getStatus()).toBe(200);
+      const body = res.getBody();
+      expect(body.role).toBe('moderator');
+      expect(body.capabilities).toEqual(['moderate', 'notes']);
+      expect(body.features).toEqual({ notes: true, whiteboard: true });
+      expect(body.room).toBe('lms-ev-1');
+      expect(body.name).toBe('Alice Moderator');
+      expect(typeof body.jwt).toBe('string');
+      expect(typeof body.expires_at).toBe('string');
+      expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(nowMs + 7000_000);
 
-    const decoded = jwt.verify(body.jwt as string, 'test-jitsi-secret') as Record<string, any>;
-    expect(decoded.room).toBe('lms-ev-1');
-    expect(decoded.aud).toBe('loungemesh-test');
-    expect(decoded.iss).toBe('loungemesh-test');
-    expect(decoded.sub).toBe('meet.test');
-    expect(decoded.context.user.name).toBe('Alice Moderator');
-    expect(decoded.context.user.avatar).toBe('https://example.com/alice.png');
-    expect(decoded.context.user.moderator).toBe(true);
-    // Jitsi JWT expires in 1h (3600s), well before the 2h lm_access cookie.
-    expect(decoded.exp - decoded.iat).toBe(3600);
+      const decoded = jwt.verify(body.jwt as string, 'test-jitsi-secret') as Record<string, any>;
+      expect(decoded.room).toBe('lms-ev-1');
+      expect(decoded.aud).toBe('loungemesh-test');
+      expect(decoded.iss).toBe('loungemesh-test');
+      expect(decoded.sub).toBe('meet.test');
+      expect(decoded.context.user.name).toBe('Alice Moderator');
+      expect(decoded.context.user.avatar).toBe('https://example.com/alice.png');
+      expect(decoded.context.user.moderator).toBe(true);
+      // Jitsi JWT expires in 1h (3600s), well before the 2h lm_access cookie.
+      expect(decoded.exp - decoded.iat).toBe(3600);
 
-    const cookies = res.getCookies();
-    expect(cookies).toHaveLength(1);
-    expect(cookies[0].name).toBe(ACCESS_COOKIE);
-    const cookiePayload = jwt.decode(cookies[0].value) as Record<string, any>;
-    expect(cookiePayload.avatar).toBe('https://example.com/alice.png');
-    expect(cookiePayload.role).toBe('moderator');
-    expect(cookiePayload.room).toBe('lms-ev-1');
-    expect(cookiePayload.maxExp).toBe(maxExp);
-    expect(cookiePayload.exp - cookiePayload.iat).toBe(7200);
+      const cookies = res.getCookies();
+      expect(cookies).toHaveLength(1);
+      expect(cookies[0].name).toBe(ACCESS_COOKIE);
+      const cookiePayload = jwt.decode(cookies[0].value) as Record<string, any>;
+      expect(cookiePayload.avatar).toBe('https://example.com/alice.png');
+      expect(cookiePayload.role).toBe('moderator');
+      expect(cookiePayload.room).toBe('lms-ev-1');
+      expect(cookiePayload.maxExp).toBe(maxExp);
+      expect(cookiePayload.exp - cookiePayload.iat).toBe(7200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses to renew jwt or cookie once maxExp is reached', () => {
@@ -217,6 +223,34 @@ describe('integration currentSession', () => {
           room: 'lms-ev-4',
           role: 'host',
           caps: ['moderate', 'settings'],
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(res.getStatus()).toBe(200);
+    expect(typeof res.getBody().jwt).toBe('string');
+    expect(res.getCookies()).toHaveLength(1);
+  });
+
+  it('returns jwt when Origin matches comma-separated X-Forwarded-Proto without LOUNGEMESH_PUBLIC_URL', () => {
+    delete process.env.LOUNGEMESH_PUBLIC_URL;
+    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+
+    const res = createMockRes();
+    currentSession(
+      {
+        headers: {
+          origin: 'https://lounge.example.com',
+          host: 'lounge.example.com',
+          'x-forwarded-proto': 'https, http',
+        },
+        access: {
+          sub: 'u-8',
+          name: 'Proxy User',
+          room: 'lms-ev-8',
+          role: 'attendee',
+          caps: ['notes'],
         },
       } as never,
       res as never,
