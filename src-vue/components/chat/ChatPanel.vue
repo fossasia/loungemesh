@@ -365,6 +365,15 @@ defineExpose({ open, deleteMessage });
       </div>
 
       <div v-if="emojiPickerOpen" class="emojiPickerWrap" @pointerdown.stop>
+        <button
+          type="button"
+          class="emojiPickerClose"
+          title="Close emoji picker"
+          aria-label="Close emoji picker"
+          @click="emojiPickerOpen = false"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
         <EmojiPickerPanel @select="onEmojiPick" />
       </div>
 
@@ -571,12 +580,38 @@ defineExpose({ open, deleteMessage });
   font-weight: 500;
 }
 .emojiPickerWrap {
+  position: relative;
   width: 100%;
   min-width: 0;
   margin-bottom: 10px;
   flex-shrink: 0;
   overflow: visible;
   box-sizing: border-box;
+}
+.emojiPickerWrap :deep(.emoji-mart-bar-anchors) {
+  padding-right: 32px;
+}
+.emojiPickerClose {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  z-index: 2;
+  border: none;
+  background: transparent;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--color-mono40, #64748b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.emojiPickerClose:hover {
+  background: var(--btn-default-bg-hover, #f1f5f9);
+  color: var(--color-mono10, #1e293b);
 }
 .emojiToggle {
   border: none;
