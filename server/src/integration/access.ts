@@ -9,9 +9,11 @@ export const ACCESS_COOKIE = 'lm_access';
 export interface AccessClaims {
   sub: string;
   name: string;
+  avatar?: string;
   room: string; // LoungeMesh roomName (== jitsi room)
   role: EventyayRole;
   caps: Capability[];
+  maxExp?: number; // Absolute Unix epoch seconds cap for sliding renewals
   features?: {
     notes?: boolean;
     whiteboard?: boolean;
@@ -27,7 +29,10 @@ declare global {
   }
 }
 
-export function signAccess(claims: AccessClaims, expiresInSeconds = 7200): string {
+export function signAccess(claims: AccessClaims, expiresInSeconds = 7200, absoluteExp?: number): string {
+  if (typeof absoluteExp === 'number') {
+    return jwt.sign({ ...claims, exp: absoluteExp }, JWT_SECRET, { audience: 'lm-access' });
+  }
   return jwt.sign(claims, JWT_SECRET, { expiresIn: expiresInSeconds, audience: 'lm-access' });
 }
 
@@ -37,7 +42,16 @@ export function parseAccessSession(req: Request, _res: Response, next: NextFunct
   try {
     const d = jwt.verify(token, JWT_SECRET, { audience: 'lm-access' }) as any;
     if (isEventyayRole(d.role) && Array.isArray(d.caps)) {
-      req.access = { sub: d.sub, name: d.name, room: d.room, role: d.role, caps: d.caps, features: d.features };
+      req.access = {
+        sub: d.sub,
+        name: d.name,
+        ...(d.avatar ? { avatar: String(d.avatar) } : {}),
+        room: d.room,
+        role: d.role,
+        caps: d.caps,
+        ...(typeof d.maxExp === 'number' && Number.isFinite(d.maxExp) ? { maxExp: d.maxExp } : {}),
+        features: d.features,
+      };
     }
   } catch {
     /* expired or invalid: treated as no access session */

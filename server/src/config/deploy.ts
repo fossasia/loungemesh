@@ -4,7 +4,8 @@ import type { CookieOptions, Request } from 'express';
 export function publicUrl(req?: Request): string {
   const configured = (process.env.LOUNGEMESH_PUBLIC_URL || process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
   if (configured) return configured;
-  const proto = (req?.headers['x-forwarded-proto'] as string) || req?.protocol || 'http';
+  const forwardedProto = String(req?.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto || req?.protocol || 'http';
   const host = req?.headers.host || 'localhost:8780';
   return `${proto}://${host}`;
 }

@@ -47,18 +47,35 @@ export interface StoredAccess {
   grant?: string;
 }
 
-function getStoredAccess(): StoredAccess | null {
+function readStoredAccessRaw(): StoredAccess | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    const parsed: StoredAccess = JSON.parse(raw);
-    if (new Date(parsed.expiresAt) < new Date()) {
-      sessionStorage.removeItem(SESSION_KEY);
-      return null;
-    }
-    return parsed;
+    return JSON.parse(raw) as StoredAccess;
   } catch {
     return null;
+  }
+}
+
+function getStoredAccess(): StoredAccess | null {
+  const parsed = readStoredAccessRaw();
+  if (!parsed) return null;
+  if (new Date(parsed.expiresAt) < new Date()) {
+    sessionStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+  return parsed;
+}
+
+function isJwtExpired(token: string): boolean {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return false;
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const decoded = JSON.parse(json) as { exp?: unknown };
+    return typeof decoded.exp === 'number' && decoded.exp * 1000 <= Date.now();
+  } catch {
+    return false;
   }
 }
 
@@ -82,18 +99,26 @@ export function getStoredOpaqueToken(): string | null {
   return getStoredAccess()?.opaqueToken ?? null;
 }
 
-/** Refresh JWT using session claims or legacy endpoint */
-export async function refreshJwt(): Promise<string | null> {
-  const stored = getStoredAccess();
-  if (!stored) return null;
+function isSameStoredSession(expected: StoredAccess, current: StoredAccess | null): current is StoredAccess {
+  return (
+    current !== null &&
+    current.jitsiRoom === expected.jitsiRoom &&
+    current.grant === expected.grant &&
+    current.opaqueToken === expected.opaqueToken
+  );
+}
 
+let inFlightRefresh: { session: StoredAccess; promise: Promise<string | null> } | null = null;
+
+async function executeRefreshJwt(stored: StoredAccess): Promise<string | null> {
   // Try integration session first
   try {
     const res = await fetch('/api/integration/session');
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        storeAccess({ ...stored, jwt: data.jwt });
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
+        storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt;
       }
     }
@@ -115,6 +140,7 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt as string;
       }
@@ -123,6 +149,25 @@ export async function refreshJwt(): Promise<string | null> {
     }
   }
   return null;
+}
+
+/** Refresh JWT using session claims or legacy endpoint */
+export function refreshJwt(): Promise<string | null> {
+  const stored = getStoredAccess();
+  if (!stored) return Promise.resolve(null);
+  if (inFlightRefresh && isSameStoredSession(inFlightRefresh.session, stored)) {
+    return inFlightRefresh.promise;
+  }
+  const entry = {
+    session: stored,
+    promise: executeRefreshJwt(stored).finally(() => {
+      if (inFlightRefresh === entry) {
+        inFlightRefresh = null;
+      }
+    }),
+  };
+  inFlightRefresh = entry;
+  return entry.promise;
 }
 
 export function useAccessGuard() {
@@ -144,9 +189,20 @@ export function useAccessGuard() {
         if (stored.role && stored.capabilities) {
           useSessionFeaturesStore().setIntegrationAccess(stored.role, stored.capabilities, stored.features);
         }
+        let jwt = stored.jwt;
+        if (stored.jwt && isJwtExpired(stored.jwt)) {
+          const refreshed = await refreshJwt();
+          const current = readStoredAccessRaw();
+          if (!isSameStoredSession(stored, current)) {
+            const denied: AccessState = { status: 'denied', reason: 'superseded' };
+            state.value = denied;
+            return denied;
+          }
+          jwt = refreshed ?? current.jwt;
+        }
         const granted: AccessState = {
           status: 'granted',
-          jwt: stored.jwt,
+          jwt,
           displayName: stored.displayName,
           jitsiRoom,
           role: stored.role,
