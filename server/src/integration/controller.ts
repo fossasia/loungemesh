@@ -206,12 +206,14 @@ export async function exchangeGrant(req: Request, res: Response) {
 /** GET /api/integration/session — current access claims (used on reload). */
 export function currentSession(req: Request, res: Response) {
   if (!req.access) return res.status(401).json({ error: 'no_session' });
+  const privileged = req.access.role === 'host' || req.access.role === 'moderator';
   return res.json({
     role: req.access.role,
     capabilities: req.access.caps,
     features: req.access.features,
     room: req.access.room,
     name: req.access.name,
+    jwt: issueJitsiJwt(req.access.name, req.access.room, privileged),
   });
 }
 

@@ -169,6 +169,39 @@ describe('refreshJwt', () => {
     expect(await refreshJwt()).toBeNull();
   });
 
+  it('refreshes jwt from /api/integration/session and persists it to sessionStorage', async () => {
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'old-jwt',
+        displayName: 'Alice',
+        jitsiRoom: 'lms-ev-room',
+        role: 'attendee',
+        capabilities: ['notes'],
+        expiresAt,
+      }),
+    );
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        role: 'attendee',
+        capabilities: ['notes'],
+        room: 'lms-ev-room',
+        name: 'Alice',
+        jwt: 'fresh-integration-jwt',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshJwt()).toBe('fresh-integration-jwt');
+    expect(fetchMock).toHaveBeenCalledWith('/api/integration/session');
+    const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
+    expect(stored.jwt).toBe('fresh-integration-jwt');
+    expect(stored.jitsiRoom).toBe('lms-ev-room');
+    expect(stored.expiresAt).toBe(expiresAt);
+  });
+
   it('refreshes jwt from API', async () => {
     sessionStorage.setItem(
       'loungemesh:access',
