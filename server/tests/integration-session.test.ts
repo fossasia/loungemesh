@@ -5,10 +5,12 @@ vi.mock('../src/config/db.js', () => ({ prisma: {} }));
 vi.mock('../src/config/redis.js', () => ({ redisClient: {} }));
 
 import { currentSession } from '../src/integration/controller.js';
+import { ACCESS_COOKIE } from '../src/integration/access.js';
 
 function createMockRes() {
   let statusCode = 200;
   let body: unknown;
+  const cookies: Array<{ name: string; value: string; opts: unknown }> = [];
   return {
     status(code: number) {
       statusCode = code;
@@ -18,8 +20,13 @@ function createMockRes() {
       body = payload;
       return this;
     },
+    cookie(name: string, value: string, opts: unknown) {
+      cookies.push({ name, value, opts });
+      return this;
+    },
     getStatus: () => statusCode,
     getBody: () => body as Record<string, unknown>,
+    getCookies: () => cookies,
   };
 }
 
@@ -27,6 +34,7 @@ describe('integration currentSession', () => {
   const originalSecret = process.env.JITSI_APP_SECRET;
   const originalAppId = process.env.JITSI_APP_ID;
   const originalDomain = process.env.XMPP_DOMAIN;
+  const originalPublicUrl = process.env.LOUNGEMESH_PUBLIC_URL;
 
   afterEach(() => {
     if (originalSecret === undefined) delete process.env.JITSI_APP_SECRET;
@@ -35,6 +43,8 @@ describe('integration currentSession', () => {
     else process.env.JITSI_APP_ID = originalAppId;
     if (originalDomain === undefined) delete process.env.XMPP_DOMAIN;
     else process.env.XMPP_DOMAIN = originalDomain;
+    if (originalPublicUrl === undefined) delete process.env.LOUNGEMESH_PUBLIC_URL;
+    else process.env.LOUNGEMESH_PUBLIC_URL = originalPublicUrl;
   });
 
   it('returns 401 when req.access is missing', () => {
@@ -44,17 +54,20 @@ describe('integration currentSession', () => {
     expect(res.getBody()).toEqual({ error: 'no_session' });
   });
 
-  it('returns a fresh Jitsi JWT alongside existing session fields when JITSI_APP_SECRET is set', () => {
+  it('returns a fresh Jitsi JWT preserving avatar, renews expires_at, and slides lm_access cookie', () => {
     process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
     process.env.JITSI_APP_ID = 'loungemesh-test';
     process.env.XMPP_DOMAIN = 'meet.test';
 
+    const beforeMs = Date.now();
     const res = createMockRes();
     currentSession(
       {
+        headers: {},
         access: {
           sub: 'u-1',
           name: 'Alice Moderator',
+          avatar: 'https://example.com/alice.png',
           room: 'lms-ev-1',
           role: 'moderator',
           caps: ['moderate', 'notes'],
@@ -72,6 +85,8 @@ describe('integration currentSession', () => {
     expect(body.room).toBe('lms-ev-1');
     expect(body.name).toBe('Alice Moderator');
     expect(typeof body.jwt).toBe('string');
+    expect(typeof body.expires_at).toBe('string');
+    expect(new Date(body.expires_at as string).getTime()).toBeGreaterThan(beforeMs + 7000_000);
 
     const decoded = jwt.verify(body.jwt as string, 'test-jitsi-secret') as Record<string, any>;
     expect(decoded.room).toBe('lms-ev-1');
@@ -79,7 +94,16 @@ describe('integration currentSession', () => {
     expect(decoded.iss).toBe('loungemesh-test');
     expect(decoded.sub).toBe('meet.test');
     expect(decoded.context.user.name).toBe('Alice Moderator');
+    expect(decoded.context.user.avatar).toBe('https://example.com/alice.png');
     expect(decoded.context.user.moderator).toBe(true);
+
+    const cookies = res.getCookies();
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0].name).toBe(ACCESS_COOKIE);
+    const cookiePayload = jwt.decode(cookies[0].value) as Record<string, any>;
+    expect(cookiePayload.avatar).toBe('https://example.com/alice.png');
+    expect(cookiePayload.role).toBe('moderator');
+    expect(cookiePayload.room).toBe('lms-ev-1');
   });
 
   it('sets moderator=false for attendee role', () => {
@@ -87,6 +111,7 @@ describe('integration currentSession', () => {
     const res = createMockRes();
     currentSession(
       {
+        headers: {},
         access: {
           sub: 'u-2',
           name: 'Bob Attendee',
@@ -102,13 +127,80 @@ describe('integration currentSession', () => {
     const body = res.getBody();
     const decoded = jwt.verify(body.jwt as string, 'test-jitsi-secret') as Record<string, any>;
     expect(decoded.context.user.moderator).toBe(false);
+    expect(decoded.context.user.avatar).toBe('');
   });
 
-  it('returns jwt: null when JITSI_APP_SECRET is unset', () => {
+  it('returns jwt when Origin matches LOUNGEMESH_PUBLIC_URL', () => {
+    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+    process.env.LOUNGEMESH_PUBLIC_URL = 'https://lounge.example.com';
+
+    const res = createMockRes();
+    currentSession(
+      {
+        headers: {
+          origin: 'https://lounge.example.com',
+          host: 'lounge.example.com',
+          'x-forwarded-proto': 'https',
+        },
+        access: {
+          sub: 'u-4',
+          name: 'Dana',
+          room: 'lms-ev-4',
+          role: 'host',
+          caps: ['moderate', 'settings'],
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(res.getStatus()).toBe(200);
+    expect(typeof res.getBody().jwt).toBe('string');
+    expect(res.getCookies()).toHaveLength(1);
+  });
+
+  it('omits jwt, expires_at, and cookie rotation for cross-origin requests', () => {
+    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+    process.env.LOUNGEMESH_PUBLIC_URL = 'https://lounge.example.com';
+
+    const res = createMockRes();
+    currentSession(
+      {
+        headers: {
+          origin: 'https://evil.eventyay.com',
+          host: 'lounge.example.com',
+          'x-forwarded-proto': 'https',
+        },
+        access: {
+          sub: 'u-5',
+          name: 'Eve Target',
+          room: 'lms-ev-5',
+          role: 'moderator',
+          caps: ['moderate'],
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(res.getStatus()).toBe(200);
+    const body = res.getBody();
+    expect(body).toEqual({
+      role: 'moderator',
+      capabilities: ['moderate'],
+      features: undefined,
+      room: 'lms-ev-5',
+      name: 'Eve Target',
+    });
+    expect('jwt' in body).toBe(false);
+    expect('expires_at' in body).toBe(false);
+    expect(res.getCookies()).toHaveLength(0);
+  });
+
+  it('returns jwt: null and skips cookie rotation when JITSI_APP_SECRET is unset', () => {
     delete process.env.JITSI_APP_SECRET;
     const res = createMockRes();
     currentSession(
       {
+        headers: {},
         access: {
           sub: 'u-3',
           name: 'Carol',
@@ -122,5 +214,6 @@ describe('integration currentSession', () => {
 
     expect(res.getStatus()).toBe(200);
     expect(res.getBody().jwt).toBeNull();
+    expect(res.getCookies()).toHaveLength(0);
   });
 });

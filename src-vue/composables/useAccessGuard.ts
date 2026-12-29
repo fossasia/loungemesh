@@ -93,7 +93,7 @@ export async function refreshJwt(): Promise<string | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        storeAccess({ ...stored, jwt: data.jwt });
+        storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt;
       }
     }

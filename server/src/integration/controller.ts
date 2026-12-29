@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/db.js';
 import { redisClient } from '../config/redis.js';
-import { cookieOptions } from '../config/deploy.js';
+import { cookieOptions, publicUrl } from '../config/deploy.js';
 import { GrantError, verifyGrant } from './grant.js';
 import { ACCESS_COOKIE, signAccess } from './access.js';
 import { capabilitiesFor, resolveMaxParticipants } from './roles.js';
@@ -48,6 +48,28 @@ async function touch(room: string, sub: string) {
   const key = `occupancy:${room}`;
   await redisClient.zAdd(key, { score: Date.now(), value: sub });
   await redisClient.expire(key, 3600);
+}
+
+function isSameOriginRequest(req: Request): boolean {
+  const origin = req.headers?.origin;
+  if (!origin || typeof origin !== 'string') return true;
+  try {
+    const originUrl = new URL(origin);
+    const configuredOrigin = new URL(publicUrl(req)).origin;
+    if (originUrl.origin === configuredOrigin) return true;
+    const host = req.headers?.host;
+    if (host) {
+      const forwardedProto = req.headers?.['x-forwarded-proto'];
+      const proto =
+        (typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : '') ||
+        req.protocol ||
+        'http';
+      if (originUrl.origin === new URL(`${proto}://${host}`).origin) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 function issueJitsiJwt(name: string, room: string, moderator: boolean, avatar?: string): string | null {
@@ -181,7 +203,18 @@ export async function exchangeGrant(req: Request, res: Response) {
 
     res.cookie(
       ACCESS_COOKIE,
-      signAccess({ sub: grant.sub, name: grant.name, room: grant.jitsiRoom, role: grant.role, caps, features: grant.features }, SESSION_SECONDS),
+      signAccess(
+        {
+          sub: grant.sub,
+          name: grant.name,
+          ...(grant.avatar ? { avatar: grant.avatar } : {}),
+          room: grant.jitsiRoom,
+          role: grant.role,
+          caps,
+          features: grant.features,
+        },
+        SESSION_SECONDS,
+      ),
       cookieOptions(SESSION_SECONDS * 1000),
     );
     return res.json({
@@ -203,17 +236,44 @@ export async function exchangeGrant(req: Request, res: Response) {
   }
 }
 
-/** GET /api/integration/session — current access claims (used on reload). */
+/** GET /api/integration/session — current access claims (used on reload & JWT refresh). */
 export function currentSession(req: Request, res: Response) {
   if (!req.access) return res.status(401).json({ error: 'no_session' });
-  const privileged = req.access.role === 'host' || req.access.role === 'moderator';
-  return res.json({
+  const basePayload = {
     role: req.access.role,
     capabilities: req.access.caps,
     features: req.access.features,
     room: req.access.room,
     name: req.access.name,
-    jwt: issueJitsiJwt(req.access.name, req.access.room, privileged),
+  };
+  if (!isSameOriginRequest(req)) {
+    return res.json(basePayload);
+  }
+  const privileged = req.access.role === 'host' || req.access.role === 'moderator';
+  const refreshedJwt = issueJitsiJwt(req.access.name, req.access.room, privileged, req.access.avatar);
+  if (!refreshedJwt) {
+    return res.json({ ...basePayload, jwt: null });
+  }
+  res.cookie(
+    ACCESS_COOKIE,
+    signAccess(
+      {
+        sub: req.access.sub,
+        name: req.access.name,
+        ...(req.access.avatar ? { avatar: req.access.avatar } : {}),
+        room: req.access.room,
+        role: req.access.role,
+        caps: req.access.caps,
+        features: req.access.features,
+      },
+      SESSION_SECONDS,
+    ),
+    cookieOptions(SESSION_SECONDS * 1000),
+  );
+  return res.json({
+    ...basePayload,
+    jwt: refreshedJwt,
+    expires_at: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(),
   });
 }
 

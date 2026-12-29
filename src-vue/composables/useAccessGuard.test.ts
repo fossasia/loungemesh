@@ -169,7 +169,42 @@ describe('refreshJwt', () => {
     expect(await refreshJwt()).toBeNull();
   });
 
-  it('refreshes jwt from /api/integration/session and persists it to sessionStorage', async () => {
+  it('refreshes jwt from /api/integration/session and persists jwt and expires_at to sessionStorage', async () => {
+    const oldExpiresAt = new Date(Date.now() + 60_000).toISOString();
+    const newExpiresAt = new Date(Date.now() + 7200_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'old-jwt',
+        displayName: 'Alice',
+        jitsiRoom: 'lms-ev-room',
+        role: 'attendee',
+        capabilities: ['notes'],
+        expiresAt: oldExpiresAt,
+      }),
+    );
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        role: 'attendee',
+        capabilities: ['notes'],
+        room: 'lms-ev-room',
+        name: 'Alice',
+        jwt: 'fresh-integration-jwt',
+        expires_at: newExpiresAt,
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshJwt()).toBe('fresh-integration-jwt');
+    expect(fetchMock).toHaveBeenCalledWith('/api/integration/session');
+    const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
+    expect(stored.jwt).toBe('fresh-integration-jwt');
+    expect(stored.jitsiRoom).toBe('lms-ev-room');
+    expect(stored.expiresAt).toBe(newExpiresAt);
+  });
+
+  it('keeps stored expiresAt when /api/integration/session omits expires_at', async () => {
     const expiresAt = new Date(Date.now() + 3600_000).toISOString();
     sessionStorage.setItem(
       'loungemesh:access',
@@ -182,23 +217,23 @@ describe('refreshJwt', () => {
         expiresAt,
       }),
     );
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        role: 'attendee',
-        capabilities: ['notes'],
-        room: 'lms-ev-room',
-        name: 'Alice',
-        jwt: 'fresh-integration-jwt',
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          role: 'attendee',
+          capabilities: ['notes'],
+          room: 'lms-ev-room',
+          name: 'Alice',
+          jwt: 'fresh-integration-jwt-no-exp',
+        }),
       }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    );
 
-    expect(await refreshJwt()).toBe('fresh-integration-jwt');
-    expect(fetchMock).toHaveBeenCalledWith('/api/integration/session');
+    expect(await refreshJwt()).toBe('fresh-integration-jwt-no-exp');
     const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
-    expect(stored.jwt).toBe('fresh-integration-jwt');
-    expect(stored.jitsiRoom).toBe('lms-ev-room');
+    expect(stored.jwt).toBe('fresh-integration-jwt-no-exp');
     expect(stored.expiresAt).toBe(expiresAt);
   });
 
