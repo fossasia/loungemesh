@@ -15,6 +15,7 @@ export const useAuthStore = defineStore('auth', {
     isAuthenticated: false,
     loading: true,
     showAuthPrompt: false,
+    authSeq: 0,
   }),
   getters: {
     isGoogleLinked(): boolean {
@@ -26,23 +27,55 @@ export const useAuthStore = defineStore('auth', {
   },
   actions: {
     async checkAuth() {
+      const seq = ++this.authSeq;
       this.loading = true;
       try {
         const response = await fetch('/api/auth/me');
+        if (this.authSeq !== seq) return;
         if (response.ok) {
-          this.user = await response.json();
+          const profile = await response.json();
+          if (this.authSeq !== seq) return;
+          this.user = profile;
           this.isAuthenticated = true;
         } else {
           this.user = null;
           this.isAuthenticated = false;
         }
       } catch (err) {
+        if (this.authSeq !== seq) return;
         console.error('Failed to check auth:', err);
         this.user = null;
         this.isAuthenticated = false;
       } finally {
-        this.loading = false;
+        if (this.authSeq === seq) {
+          this.loading = false;
+        }
       }
+    },
+
+    async applyAuthResponse(response: Response) {
+      const seq = ++this.authSeq;
+      const profile = (await response.json().catch(() => null)) as UserProfile | null;
+      if (this.authSeq !== seq) return;
+
+      if (profile && typeof profile.email === 'string') {
+        this.user = profile;
+        this.isAuthenticated = true;
+        this.loading = false;
+        try {
+          const meRes = await fetch('/api/auth/me');
+          if (this.authSeq !== seq || !meRes.ok) return;
+          const fullProfile = await meRes.json();
+          if (this.authSeq !== seq) return;
+          this.user = fullProfile;
+          this.isAuthenticated = true;
+        } catch {
+          // Keep the authenticated profile returned by login/signup when /api/auth/me fails.
+        }
+        return;
+      }
+
+      await this.checkAuth();
     },
 
     async signup(email: string, password: string, displayName: string) {
@@ -57,7 +90,7 @@ export const useAuthStore = defineStore('auth', {
         throw new Error(errorData.error || 'Signup failed');
       }
 
-      await this.checkAuth();
+      await this.applyAuthResponse(response);
     },
 
     async login(email: string, password: string) {
@@ -72,10 +105,11 @@ export const useAuthStore = defineStore('auth', {
         throw new Error(errorData.error || 'Login failed');
       }
 
-      await this.checkAuth();
+      await this.applyAuthResponse(response);
     },
 
     async logout() {
+      this.authSeq += 1;
       try {
         await fetch('/api/auth/logout', { method: 'POST' });
       } catch (err) {
@@ -83,6 +117,7 @@ export const useAuthStore = defineStore('auth', {
       } finally {
         this.user = null;
         this.isAuthenticated = false;
+        this.loading = false;
       }
     },
 

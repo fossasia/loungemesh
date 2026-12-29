@@ -71,18 +71,31 @@ async function handleAuthSubmit() {
   }
 
   authLoading.value = true;
+  const roomName = features.currentRoomName || String(route.params.id || '');
+  const isStaleAttempt = () => {
+    if (isUnmounted || reconnectStore.isIntentionalLeave) return true;
+    if (!roomName) return false;
+    const currentRouteRoom = String(route.params.id || '');
+    return (
+      (!!currentRouteRoom && currentRouteRoom !== roomName) ||
+      (!!features.currentRoomName && features.currentRoomName !== roomName)
+    );
+  };
   try {
     if (activeTab.value === 'login') {
       await auth.login(authEmail.value, authPassword.value);
     } else {
       await auth.signup(authEmail.value, authPassword.value, authName.value);
     }
-    if (isUnmounted || reconnectStore.isIntentionalLeave) return;
+    if (isStaleAttempt()) return;
     authPassword.value = '';
-    const roomName = features.currentRoomName || String(route.params.id || '');
     if (roomName) {
-      await features.fetchRoomConfigAndRole(roomName, engine);
-      if (isUnmounted || reconnectStore.isIntentionalLeave) return;
+      const refreshed = await features.fetchRoomConfigAndRole(roomName, engine, { timeoutMs: 10_000 });
+      if (isStaleAttempt()) return;
+      if (!refreshed) {
+        authError.value = 'Could not verify room access. Please try again.';
+        return;
+      }
     }
     if (features.isLobbyBlocked) {
       if (auth.user?.displayName) guestName.value = auth.user.displayName;
