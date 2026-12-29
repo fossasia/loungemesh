@@ -59,6 +59,8 @@ describe('integration currentSession', () => {
     process.env.JITSI_APP_ID = 'loungemesh-test';
     process.env.XMPP_DOMAIN = 'meet.test';
 
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const maxExp = beforeSec + 6 * 3600;
     const beforeMs = Date.now();
     const res = createMockRes();
     currentSession(
@@ -71,6 +73,7 @@ describe('integration currentSession', () => {
           room: 'lms-ev-1',
           role: 'moderator',
           caps: ['moderate', 'notes'],
+          maxExp,
           features: { notes: true, whiteboard: true },
         },
       } as never,
@@ -96,6 +99,8 @@ describe('integration currentSession', () => {
     expect(decoded.context.user.name).toBe('Alice Moderator');
     expect(decoded.context.user.avatar).toBe('https://example.com/alice.png');
     expect(decoded.context.user.moderator).toBe(true);
+    // Jitsi JWT expires in 1h (3600s), well before the 2h lm_access cookie.
+    expect(decoded.exp - decoded.iat).toBe(3600);
 
     const cookies = res.getCookies();
     expect(cookies).toHaveLength(1);
@@ -104,6 +109,62 @@ describe('integration currentSession', () => {
     expect(cookiePayload.avatar).toBe('https://example.com/alice.png');
     expect(cookiePayload.role).toBe('moderator');
     expect(cookiePayload.room).toBe('lms-ev-1');
+    expect(cookiePayload.maxExp).toBe(maxExp);
+    expect(cookiePayload.exp - cookiePayload.iat).toBe(7200);
+  });
+
+  it('refuses to renew jwt or cookie once maxExp is reached', () => {
+    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+    const pastMaxExp = Math.floor(Date.now() / 1000) - 10;
+    const res = createMockRes();
+    currentSession(
+      {
+        headers: {},
+        access: {
+          sub: 'u-6',
+          name: 'Expired Mod',
+          room: 'lms-ev-6',
+          role: 'moderator',
+          caps: ['moderate'],
+          maxExp: pastMaxExp,
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(res.getStatus()).toBe(200);
+    expect(res.getBody().jwt).toBeNull();
+    expect(res.getCookies()).toHaveLength(0);
+  });
+
+  it('caps refreshed jwt and cookie TTL to remaining time before maxExp', () => {
+    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const maxExp = nowSec + 900;
+    const res = createMockRes();
+    currentSession(
+      {
+        headers: {},
+        access: {
+          sub: 'u-7',
+          name: 'Ending Soon',
+          room: 'lms-ev-7',
+          role: 'host',
+          caps: ['moderate', 'settings'],
+          maxExp,
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(res.getStatus()).toBe(200);
+    const decoded = jwt.verify(res.getBody().jwt as string, 'test-jitsi-secret') as Record<string, any>;
+    expect(decoded.exp - decoded.iat).toBeLessThanOrEqual(900);
+    expect(decoded.exp - decoded.iat).toBeGreaterThan(890);
+
+    const cookiePayload = jwt.decode(res.getCookies()[0].value) as Record<string, any>;
+    expect(cookiePayload.exp - cookiePayload.iat).toBeLessThanOrEqual(900);
+    expect(cookiePayload.maxExp).toBe(maxExp);
   });
 
   it('sets moderator=false for attendee role', () => {

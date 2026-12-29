@@ -13,6 +13,7 @@ export interface AccessClaims {
   room: string; // LoungeMesh roomName (== jitsi room)
   role: EventyayRole;
   caps: Capability[];
+  maxExp?: number; // Absolute Unix epoch seconds cap for sliding renewals
   features?: {
     notes?: boolean;
     whiteboard?: boolean;
@@ -45,6 +46,7 @@ export function parseAccessSession(req: Request, _res: Response, next: NextFunct
         room: d.room,
         role: d.role,
         caps: d.caps,
+        ...(typeof d.maxExp === 'number' && Number.isFinite(d.maxExp) ? { maxExp: d.maxExp } : {}),
         features: d.features,
       };
     }

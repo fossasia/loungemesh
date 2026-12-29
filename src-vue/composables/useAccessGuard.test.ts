@@ -237,6 +237,78 @@ describe('refreshJwt', () => {
     expect(stored.expiresAt).toBe(expiresAt);
   });
 
+  it('does not overwrite a newer stored session when integration refresh completes late', async () => {
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'room-a-old',
+        displayName: 'Alice',
+        jitsiRoom: 'room-a',
+        grant: 'grant-a',
+        expiresAt,
+      }),
+    );
+    const newerSession = {
+      jwt: 'room-b-fresh',
+      displayName: 'Alice',
+      jitsiRoom: 'room-b',
+      grant: 'grant-b',
+      expiresAt,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        sessionStorage.setItem('loungemesh:access', JSON.stringify(newerSession));
+        return {
+          ok: true,
+          json: async () => ({ jwt: 'room-a-stale', expires_at: expiresAt }),
+        };
+      }),
+    );
+
+    expect(await refreshJwt()).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!)).toEqual(newerSession);
+  });
+
+  it('does not overwrite a newer stored session when legacy refresh completes late', async () => {
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'room-a-old',
+        displayName: 'Alice',
+        jitsiRoom: 'room-a',
+        opaqueToken: 'opaque-a',
+        expiresAt,
+      }),
+    );
+    const newerSession = {
+      jwt: 'room-b-fresh',
+      displayName: 'Alice',
+      jitsiRoom: 'room-b',
+      grant: 'grant-b',
+      expiresAt,
+    };
+    vi.stubEnv('VITE_EVENTYAY_JWT_ENDPOINT', 'https://eventyay.com/api/v1/loungemesh/token/');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === '/api/integration/session') {
+          return { ok: false, status: 404 };
+        }
+        sessionStorage.setItem('loungemesh:access', JSON.stringify(newerSession));
+        return {
+          ok: true,
+          json: async () => ({ jwt: 'room-a-legacy-stale', expires_at: expiresAt }),
+        };
+      }),
+    );
+
+    expect(await refreshJwt()).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!)).toEqual(newerSession);
+  });
+
   it('refreshes jwt from API', async () => {
     sessionStorage.setItem(
       'loungemesh:access',

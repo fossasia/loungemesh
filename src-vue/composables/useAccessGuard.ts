@@ -82,6 +82,15 @@ export function getStoredOpaqueToken(): string | null {
   return getStoredAccess()?.opaqueToken ?? null;
 }
 
+function isSameStoredSession(expected: StoredAccess, current: StoredAccess | null): boolean {
+  return (
+    current !== null &&
+    current.jitsiRoom === expected.jitsiRoom &&
+    current.grant === expected.grant &&
+    current.opaqueToken === expected.opaqueToken
+  );
+}
+
 /** Refresh JWT using session claims or legacy endpoint */
 export async function refreshJwt(): Promise<string | null> {
   const stored = getStoredAccess();
@@ -93,6 +102,7 @@ export async function refreshJwt(): Promise<string | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
+        if (!isSameStoredSession(stored, getStoredAccess())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt;
       }
@@ -115,6 +125,7 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
+        if (!isSameStoredSession(stored, getStoredAccess())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt as string;
       }

@@ -52,8 +52,8 @@ JitsiAdapter connects to Jitsi Videobridge passing JWT credentials
 When a Jitsi JWT expires during a live conference:
 1. `lib-jitsi-meet` emits `JitsiConferenceEvents.CONFERENCE_FAILED` with error `AUTHENTICATION_REQUIRED`.
 2. `JitsiAdapter` catches the event and invokes the refresh hook wired by `useMediaEngine`.
-3. `useAccessGuard` calls `GET /api/integration/session` (same-origin requests receive a fresh Jitsi `jwt` preserving `avatar` and `moderator`, plus a renewed `expires_at` and sliding `lm_access` cookie; cross-origin requests receive claims only without a token). Legacy `opaqueToken` sessions fall back to the Eventyay token refresh endpoint if `/api/integration/session` fails.
-4. `useAccessGuard` updates `sessionStorage` with the new `jwt` and `expires_at`, and the fresh JWT is injected into the active session without requiring a full page reload or interrupting the user's spatial position.
+3. `useAccessGuard` calls `GET /api/integration/session`. Issued Jitsi JWTs use a 1-hour TTL while the `lm_access` cookie uses a 2-hour sliding TTL (capped at an 8-hour absolute `maxExp` matching the maximum meeting duration), so renewal runs before `lm_access` expires. Same-origin requests receive a fresh Jitsi `jwt` (preserving `avatar` and `moderator`), a renewed `expires_at`, and a rotated `lm_access` cookie; cross-origin requests receive claims only without a token. Legacy `opaqueToken` sessions fall back to the Eventyay token refresh endpoint if `/api/integration/session` fails.
+4. Before persisting, `useAccessGuard` verifies the stored session still matches the refresh operation, updates `sessionStorage` with the new `jwt` and `expires_at`, and reconnects the active session without requiring a full page reload.
 
 ---
 

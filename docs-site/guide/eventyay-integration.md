@@ -72,8 +72,9 @@ User clicks lounge button in Eventyay
   → LoungeMesh sets lm_access cookie and issues Jitsi JWT
   → JitsiAdapter connects with JWT credentials
   → On page reload or JWT expiry: GET /api/integration/session re-uses the lm_access cookie
-    (same-origin requests also receive a fresh Jitsi JWT preserving avatar, a renewed
-    expires_at, and a refreshed lm_access cookie; cross-origin requests receive claims only)
+    (Jitsi JWT TTL is 1h, lm_access cookie is 2h sliding up to an 8h absolute cap;
+    same-origin requests receive a fresh Jitsi JWT preserving avatar, a renewed
+    expires_at, and a rotated lm_access cookie; cross-origin requests receive claims only)
 ```
 
 ## Local development with Eventyay on localhost

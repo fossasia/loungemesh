@@ -10,7 +10,9 @@ import { capabilitiesFor, resolveMaxParticipants } from './roles.js';
 import { sha256 } from '../oauth/crypto.js';
 
 const OCCUPANCY_TTL_MS = 90_000;
-const SESSION_SECONDS = 7200;
+const SESSION_SECONDS = 7200; // 2h sliding lm_access cookie lifetime
+const JITSI_JWT_SECONDS = 3600; // 1h Jitsi JWT TTL so renewal fires before lm_access expires
+const MAX_SESSION_SECONDS = 8 * 3600; // 8h hard cap matching maximum meeting duration
 
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -72,7 +74,13 @@ function isSameOriginRequest(req: Request): boolean {
   }
 }
 
-function issueJitsiJwt(name: string, room: string, moderator: boolean, avatar?: string): string | null {
+function issueJitsiJwt(
+  name: string,
+  room: string,
+  moderator: boolean,
+  avatar?: string,
+  expiresInSeconds = JITSI_JWT_SECONDS,
+): string | null {
   const secret = process.env.JITSI_APP_SECRET || '';
   if (!secret) return null;
   const appId = process.env.JITSI_APP_ID || 'loungemesh';
@@ -87,7 +95,7 @@ function issueJitsiJwt(name: string, room: string, moderator: boolean, avatar?: 
       nbf: now - 10,
     },
     secret,
-    { algorithm: 'HS256', expiresIn: SESSION_SECONDS },
+    { algorithm: 'HS256', expiresIn: expiresInSeconds },
   );
 }
 
@@ -201,6 +209,7 @@ export async function exchangeGrant(req: Request, res: Response) {
     }
     await touch(grant.jitsiRoom, grant.sub);
 
+    const maxExp = Math.floor(Date.now() / 1000) + MAX_SESSION_SECONDS;
     res.cookie(
       ACCESS_COOKIE,
       signAccess(
@@ -211,6 +220,7 @@ export async function exchangeGrant(req: Request, res: Response) {
           room: grant.jitsiRoom,
           role: grant.role,
           caps,
+          maxExp,
           features: grant.features,
         },
         SESSION_SECONDS,
@@ -225,7 +235,7 @@ export async function exchangeGrant(req: Request, res: Response) {
       display_name: grant.name,
       avatar: grant.avatar || '',
       jitsi_room: grant.jitsiRoom,
-      jwt: issueJitsiJwt(grant.name, grant.jitsiRoom, privileged, grant.avatar),
+      jwt: issueJitsiJwt(grant.name, grant.jitsiRoom, privileged, grant.avatar, JITSI_JWT_SECONDS),
       participant_id: grant.sub,
       max_participants: limit,
       expires_at: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(),
@@ -249,8 +259,22 @@ export function currentSession(req: Request, res: Response) {
   if (!isSameOriginRequest(req)) {
     return res.json(basePayload);
   }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const maxExp = typeof req.access.maxExp === 'number' ? req.access.maxExp : nowSec + SESSION_SECONDS;
+  const remaining = maxExp - nowSec;
+  if (remaining <= 0) {
+    return res.json({ ...basePayload, jwt: null });
+  }
+  const nextCookieSeconds = Math.min(SESSION_SECONDS, remaining);
+  const nextJwtSeconds = Math.min(JITSI_JWT_SECONDS, remaining);
   const privileged = req.access.role === 'host' || req.access.role === 'moderator';
-  const refreshedJwt = issueJitsiJwt(req.access.name, req.access.room, privileged, req.access.avatar);
+  const refreshedJwt = issueJitsiJwt(
+    req.access.name,
+    req.access.room,
+    privileged,
+    req.access.avatar,
+    nextJwtSeconds,
+  );
   if (!refreshedJwt) {
     return res.json({ ...basePayload, jwt: null });
   }
@@ -264,16 +288,17 @@ export function currentSession(req: Request, res: Response) {
         room: req.access.room,
         role: req.access.role,
         caps: req.access.caps,
+        maxExp,
         features: req.access.features,
       },
-      SESSION_SECONDS,
+      nextCookieSeconds,
     ),
-    cookieOptions(SESSION_SECONDS * 1000),
+    cookieOptions(nextCookieSeconds * 1000),
   );
   return res.json({
     ...basePayload,
     jwt: refreshedJwt,
-    expires_at: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString(),
+    expires_at: new Date(Date.now() + nextCookieSeconds * 1000).toISOString(),
   });
 }
 
