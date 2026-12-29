@@ -80,23 +80,24 @@ function issueJitsiJwt(
   moderator: boolean,
   avatar?: string,
   expiresInSeconds = JITSI_JWT_SECONDS,
+  absoluteExp?: number,
 ): string | null {
   const secret = process.env.JITSI_APP_SECRET || '';
   if (!secret) return null;
   const appId = process.env.JITSI_APP_ID || 'loungemesh';
   const now = Math.floor(Date.now() / 1000);
-  return jwt.sign(
-    {
-      context: { user: { name, avatar: avatar || '', moderator } },
-      aud: appId,
-      iss: appId,
-      sub: process.env.XMPP_DOMAIN || '*',
-      room,
-      nbf: now - 10,
-    },
-    secret,
-    { algorithm: 'HS256', expiresIn: expiresInSeconds },
-  );
+  const payload = {
+    context: { user: { name, avatar: avatar || '', moderator } },
+    aud: appId,
+    iss: appId,
+    sub: process.env.XMPP_DOMAIN || '*',
+    room,
+    nbf: now - 10,
+  };
+  if (typeof absoluteExp === 'number') {
+    return jwt.sign({ ...payload, exp: absoluteExp }, secret, { algorithm: 'HS256' });
+  }
+  return jwt.sign(payload, secret, { algorithm: 'HS256', expiresIn: expiresInSeconds });
 }
 
 /** POST /api/integration/exchange { grant } */
@@ -259,21 +260,24 @@ export function currentSession(req: Request, res: Response) {
   if (!isSameOriginRequest(req)) {
     return res.json(basePayload);
   }
-  const nowSec = Math.floor(Date.now() / 1000);
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
   const maxExp = typeof req.access.maxExp === 'number' ? req.access.maxExp : nowSec + SESSION_SECONDS;
   const remaining = maxExp - nowSec;
   if (remaining <= 0) {
     return res.json({ ...basePayload, jwt: null });
   }
-  const nextCookieSeconds = Math.min(SESSION_SECONDS, remaining);
-  const nextJwtSeconds = Math.min(JITSI_JWT_SECONDS, remaining);
+  const cookieExpSec = Math.min(nowSec + SESSION_SECONDS, maxExp);
+  const jwtExpSec = Math.min(nowSec + JITSI_JWT_SECONDS, maxExp);
+  const cookieMaxAgeMs = Math.min(SESSION_SECONDS * 1000, Math.max(0, maxExp * 1000 - nowMs));
   const privileged = req.access.role === 'host' || req.access.role === 'moderator';
   const refreshedJwt = issueJitsiJwt(
     req.access.name,
     req.access.room,
     privileged,
     req.access.avatar,
-    nextJwtSeconds,
+    JITSI_JWT_SECONDS,
+    jwtExpSec,
   );
   if (!refreshedJwt) {
     return res.json({ ...basePayload, jwt: null });
@@ -291,14 +295,15 @@ export function currentSession(req: Request, res: Response) {
         maxExp,
         features: req.access.features,
       },
-      nextCookieSeconds,
+      SESSION_SECONDS,
+      cookieExpSec,
     ),
-    cookieOptions(nextCookieSeconds * 1000),
+    cookieOptions(cookieMaxAgeMs),
   );
   return res.json({
     ...basePayload,
     jwt: refreshedJwt,
-    expires_at: new Date(Date.now() + nextCookieSeconds * 1000).toISOString(),
+    expires_at: new Date(nowMs + cookieMaxAgeMs).toISOString(),
   });
 }
 

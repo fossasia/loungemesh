@@ -49,11 +49,10 @@ JitsiAdapter connects to Jitsi Videobridge passing JWT credentials
 ```
 
 ### Automatic Re-Authentication on Expiry
-When a Jitsi JWT expires during a live conference:
-1. `lib-jitsi-meet` emits `JitsiConferenceEvents.CONFERENCE_FAILED` with error `AUTHENTICATION_REQUIRED`.
-2. `JitsiAdapter` catches the event and invokes the refresh hook wired by `useMediaEngine`.
-3. `useAccessGuard` calls `GET /api/integration/session`. Issued Jitsi JWTs use a 1-hour TTL while the `lm_access` cookie uses a 2-hour sliding TTL (capped at an 8-hour absolute `maxExp` matching the maximum meeting duration), so renewal runs before `lm_access` expires. Same-origin requests receive a fresh Jitsi `jwt` (preserving `avatar` and `moderator`), a renewed `expires_at`, and a rotated `lm_access` cookie; cross-origin requests receive claims only without a token. Legacy `opaqueToken` sessions fall back to the Eventyay token refresh endpoint if `/api/integration/session` fails.
-4. Before persisting, `useAccessGuard` verifies the stored session still matches the refresh operation, updates `sessionStorage` with the new `jwt` and `expires_at`, and reconnects the active session without requiring a full page reload.
+When a Jitsi JWT expires:
+1. On a live conference auth failure (`AUTHENTICATION_REQUIRED`), `JitsiAdapter` invokes the refresh hook wired by `useMediaEngine` (`refreshJwt()`). On reload or cached-session reuse in `useAccessGuard().check()`, an expired cached JWT also triggers `refreshJwt()` before connecting.
+2. `useAccessGuard` calls `GET /api/integration/session`. Issued Jitsi JWTs use a 1-hour TTL while the `lm_access` cookie uses a 2-hour sliding TTL (capped at an 8-hour absolute `maxExp` matching the maximum meeting duration), keeping the cookie valid across the JWT expiry window. Same-origin requests receive a fresh Jitsi `jwt` (preserving `avatar` and `moderator`), a renewed `expires_at` clamped to `maxExp`, and a rotated `lm_access` cookie; cross-origin requests receive claims only without a token. Legacy `opaqueToken` sessions fall back to the Eventyay token refresh endpoint if `/api/integration/session` fails.
+3. Before persisting, `useAccessGuard` verifies the raw stored session identity still matches the refresh operation (without expiry-based eviction), updates `sessionStorage` with the new `jwt` and `expires_at`, and reconnects the active session without requiring a full page reload.
 
 ---
 

@@ -137,34 +137,42 @@ describe('integration currentSession', () => {
     expect(res.getCookies()).toHaveLength(0);
   });
 
-  it('caps refreshed jwt and cookie TTL to remaining time before maxExp', () => {
-    process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
-    const nowSec = Math.floor(Date.now() / 1000);
-    const maxExp = nowSec + 900;
-    const res = createMockRes();
-    currentSession(
-      {
-        headers: {},
-        access: {
-          sub: 'u-7',
-          name: 'Ending Soon',
-          room: 'lms-ev-7',
-          role: 'host',
-          caps: ['moderate', 'settings'],
-          maxExp,
-        },
-      } as never,
-      res as never,
-    );
+  it('caps signed exp and returned expires_at strictly at maxExp across sub-second boundaries', () => {
+    vi.useFakeTimers();
+    try {
+      const nowMs = 1_700_000_000_999;
+      vi.setSystemTime(nowMs);
+      process.env.JITSI_APP_SECRET = 'test-jitsi-secret';
+      const maxExp = Math.floor(nowMs / 1000) + 900;
+      const res = createMockRes();
+      currentSession(
+        {
+          headers: {},
+          access: {
+            sub: 'u-7',
+            name: 'Ending Soon',
+            room: 'lms-ev-7',
+            role: 'host',
+            caps: ['moderate', 'settings'],
+            maxExp,
+          },
+        } as never,
+        res as never,
+      );
 
-    expect(res.getStatus()).toBe(200);
-    const decoded = jwt.verify(res.getBody().jwt as string, 'test-jitsi-secret') as Record<string, any>;
-    expect(decoded.exp - decoded.iat).toBeLessThanOrEqual(900);
-    expect(decoded.exp - decoded.iat).toBeGreaterThan(890);
+      expect(res.getStatus()).toBe(200);
+      const body = res.getBody();
+      expect(new Date(body.expires_at as string).getTime()).toBeLessThanOrEqual(maxExp * 1000);
 
-    const cookiePayload = jwt.decode(res.getCookies()[0].value) as Record<string, any>;
-    expect(cookiePayload.exp - cookiePayload.iat).toBeLessThanOrEqual(900);
-    expect(cookiePayload.maxExp).toBe(maxExp);
+      const decoded = jwt.verify(body.jwt as string, 'test-jitsi-secret') as Record<string, any>;
+      expect(decoded.exp).toBe(maxExp);
+
+      const cookiePayload = jwt.decode(res.getCookies()[0].value) as Record<string, any>;
+      expect(cookiePayload.exp).toBe(maxExp);
+      expect(cookiePayload.maxExp).toBe(maxExp);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sets moderator=false for attendee role', () => {

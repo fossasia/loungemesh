@@ -271,6 +271,42 @@ describe('refreshJwt', () => {
     expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!)).toEqual(newerSession);
   });
 
+  it('renews the captured session when its original expiresAt elapses mid-refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const startMs = Date.now();
+      const origExpiresAt = new Date(startMs + 1000).toISOString();
+      const nextExpiresAt = new Date(startMs + 7200_000).toISOString();
+      sessionStorage.setItem(
+        'loungemesh:access',
+        JSON.stringify({
+          jwt: 'old-jwt',
+          displayName: 'Alice',
+          jitsiRoom: 'room-a',
+          grant: 'grant-a',
+          expiresAt: origExpiresAt,
+        }),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async () => {
+          vi.setSystemTime(startMs + 1500);
+          return {
+            ok: true,
+            json: async () => ({ jwt: 'renewed-jwt', expires_at: nextExpiresAt }),
+          };
+        }),
+      );
+
+      expect(await refreshJwt()).toBe('renewed-jwt');
+      const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
+      expect(stored.jwt).toBe('renewed-jwt');
+      expect(stored.expiresAt).toBe(nextExpiresAt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not overwrite a newer stored session when legacy refresh completes late', async () => {
     const expiresAt = new Date(Date.now() + 3600_000).toISOString();
     sessionStorage.setItem(
@@ -307,6 +343,42 @@ describe('refreshJwt', () => {
 
     expect(await refreshJwt()).toBeNull();
     expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!)).toEqual(newerSession);
+  });
+
+  it('renews the captured session when its original expiresAt elapses mid-refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const startMs = Date.now();
+      const origExpiresAt = new Date(startMs + 1000).toISOString();
+      const nextExpiresAt = new Date(startMs + 7200_000).toISOString();
+      sessionStorage.setItem(
+        'loungemesh:access',
+        JSON.stringify({
+          jwt: 'old-jwt',
+          displayName: 'Alice',
+          jitsiRoom: 'room-a',
+          grant: 'grant-a',
+          expiresAt: origExpiresAt,
+        }),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async () => {
+          vi.setSystemTime(startMs + 1500);
+          return {
+            ok: true,
+            json: async () => ({ jwt: 'renewed-jwt', expires_at: nextExpiresAt }),
+          };
+        }),
+      );
+
+      expect(await refreshJwt()).toBe('renewed-jwt');
+      const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
+      expect(stored.jwt).toBe('renewed-jwt');
+      expect(stored.expiresAt).toBe(nextExpiresAt);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refreshes jwt from API', async () => {
@@ -457,6 +529,62 @@ describe('useAccessGuard.check', () => {
     const result = await withRouter('/join/room-a?token=ignored', (guard) => guard.check('room-a'));
     expect(result.status).toBe('granted');
     if (result.status === 'granted') expect(result.jwt).toBe('jwt');
+  });
+
+  it('refreshes an expired cached JWT before reusing the stored session', async () => {
+    const expiredJwt = `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }))}.s`;
+    const nextExpiresAt = new Date(Date.now() + 7200_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: expiredJwt,
+        displayName: 'Cached User',
+        jitsiRoom: 'room-a',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ jwt: 'fresh-jwt', expires_at: nextExpiresAt }),
+      }),
+    );
+    const result = await withRouter('/join/room-a', (guard) => guard.check('room-a'));
+    expect(result.status).toBe('granted');
+    if (result.status === 'granted') expect(result.jwt).toBe('fresh-jwt');
+  });
+
+  it('falls back to the cached JWT when refreshing an expired JWT returns null', async () => {
+    const expiredJwt = `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }))}.s`;
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: expiredJwt,
+        displayName: 'Cached User',
+        jitsiRoom: 'room-a',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    const result = await withRouter('/join/room-a', (guard) => guard.check('room-a'));
+    expect(result.status).toBe('granted');
+    if (result.status === 'granted') expect(result.jwt).toBe(expiredJwt);
+  });
+
+  it('treats malformed cached JWT payload as non-expired', async () => {
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'h.not-valid-json.s',
+        displayName: 'Cached User',
+        jitsiRoom: 'room-a',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    const result = await withRouter('/join/room-a', (guard) => guard.check('room-a'));
+    expect(result.status).toBe('granted');
+    if (result.status === 'granted') expect(result.jwt).toBe('h.not-valid-json.s');
   });
 
   it('exchanges token via API', async () => {

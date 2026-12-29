@@ -47,18 +47,35 @@ export interface StoredAccess {
   grant?: string;
 }
 
-function getStoredAccess(): StoredAccess | null {
+function readStoredAccessRaw(): StoredAccess | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    const parsed: StoredAccess = JSON.parse(raw);
-    if (new Date(parsed.expiresAt) < new Date()) {
-      sessionStorage.removeItem(SESSION_KEY);
-      return null;
-    }
-    return parsed;
+    return JSON.parse(raw) as StoredAccess;
   } catch {
     return null;
+  }
+}
+
+function getStoredAccess(): StoredAccess | null {
+  const parsed = readStoredAccessRaw();
+  if (!parsed) return null;
+  if (new Date(parsed.expiresAt) < new Date()) {
+    sessionStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+  return parsed;
+}
+
+function isJwtExpired(token: string): boolean {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return false;
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const decoded = JSON.parse(json) as { exp?: unknown };
+    return typeof decoded.exp === 'number' && decoded.exp * 1000 <= Date.now();
+  } catch {
+    return false;
   }
 }
 
@@ -102,7 +119,7 @@ export async function refreshJwt(): Promise<string | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        if (!isSameStoredSession(stored, getStoredAccess())) return null;
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt;
       }
@@ -125,7 +142,7 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
-        if (!isSameStoredSession(stored, getStoredAccess())) return null;
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt as string;
       }
@@ -155,9 +172,10 @@ export function useAccessGuard() {
         if (stored.role && stored.capabilities) {
           useSessionFeaturesStore().setIntegrationAccess(stored.role, stored.capabilities, stored.features);
         }
+        const jwt = stored.jwt && isJwtExpired(stored.jwt) ? (await refreshJwt()) ?? stored.jwt : stored.jwt;
         const granted: AccessState = {
           status: 'granted',
-          jwt: stored.jwt,
+          jwt,
           displayName: stored.displayName,
           jitsiRoom,
           role: stored.role,

@@ -29,7 +29,10 @@ declare global {
   }
 }
 
-export function signAccess(claims: AccessClaims, expiresInSeconds = 7200): string {
+export function signAccess(claims: AccessClaims, expiresInSeconds = 7200, absoluteExp?: number): string {
+  if (typeof absoluteExp === 'number') {
+    return jwt.sign({ ...claims, exp: absoluteExp }, JWT_SECRET, { audience: 'lm-access' });
+  }
   return jwt.sign(claims, JWT_SECRET, { expiresIn: expiresInSeconds, audience: 'lm-access' });
 }
 
