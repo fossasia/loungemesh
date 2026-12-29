@@ -99,7 +99,7 @@ export function getStoredOpaqueToken(): string | null {
   return getStoredAccess()?.opaqueToken ?? null;
 }
 
-function isSameStoredSession(expected: StoredAccess, current: StoredAccess | null): boolean {
+function isSameStoredSession(expected: StoredAccess, current: StoredAccess | null): current is StoredAccess {
   return (
     current !== null &&
     current.jitsiRoom === expected.jitsiRoom &&
@@ -108,21 +108,16 @@ function isSameStoredSession(expected: StoredAccess, current: StoredAccess | nul
   );
 }
 
-let refreshSeq = 0;
+let inFlightRefresh: { session: StoredAccess; promise: Promise<string | null> } | null = null;
 
-/** Refresh JWT using session claims or legacy endpoint */
-export async function refreshJwt(): Promise<string | null> {
-  const stored = getStoredAccess();
-  if (!stored) return null;
-  const seq = ++refreshSeq;
-
+async function executeRefreshJwt(stored: StoredAccess): Promise<string | null> {
   // Try integration session first
   try {
     const res = await fetch('/api/integration/session');
     if (res.ok) {
       const data = await res.json();
       if (data.jwt) {
-        if (seq !== refreshSeq || !isSameStoredSession(stored, readStoredAccessRaw())) return null;
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt;
       }
@@ -145,7 +140,7 @@ export async function refreshJwt(): Promise<string | null> {
       if (!res.ok) return null;
       const data = await res.json();
       if (data.jwt) {
-        if (seq !== refreshSeq || !isSameStoredSession(stored, readStoredAccessRaw())) return null;
+        if (!isSameStoredSession(stored, readStoredAccessRaw())) return null;
         storeAccess({ ...stored, jwt: data.jwt, expiresAt: data.expires_at ?? stored.expiresAt });
         return data.jwt as string;
       }
@@ -154,6 +149,25 @@ export async function refreshJwt(): Promise<string | null> {
     }
   }
   return null;
+}
+
+/** Refresh JWT using session claims or legacy endpoint */
+export function refreshJwt(): Promise<string | null> {
+  const stored = getStoredAccess();
+  if (!stored) return Promise.resolve(null);
+  if (inFlightRefresh && isSameStoredSession(inFlightRefresh.session, stored)) {
+    return inFlightRefresh.promise;
+  }
+  const entry = {
+    session: stored,
+    promise: executeRefreshJwt(stored).finally(() => {
+      if (inFlightRefresh === entry) {
+        inFlightRefresh = null;
+      }
+    }),
+  };
+  inFlightRefresh = entry;
+  return entry.promise;
 }
 
 export function useAccessGuard() {
@@ -178,12 +192,13 @@ export function useAccessGuard() {
         let jwt = stored.jwt;
         if (stored.jwt && isJwtExpired(stored.jwt)) {
           const refreshed = await refreshJwt();
-          if (!isSameStoredSession(stored, readStoredAccessRaw())) {
+          const current = readStoredAccessRaw();
+          if (!isSameStoredSession(stored, current)) {
             const denied: AccessState = { status: 'denied', reason: 'superseded' };
             state.value = denied;
             return denied;
           }
-          jwt = refreshed ?? stored.jwt;
+          jwt = refreshed ?? current.jwt;
         }
         const granted: AccessState = {
           status: 'granted',

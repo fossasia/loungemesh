@@ -384,7 +384,7 @@ describe('refreshJwt', () => {
     }
   });
 
-  it('keeps the newer refresh result when overlapping refreshes finish out of order', async () => {
+  it('shares one in-flight refresh across overlapping calls for the same session', async () => {
     const expiresAt = new Date(Date.now() + 3600_000).toISOString();
     const newerExpiresAt = new Date(Date.now() + 7200_000).toISOString();
     sessionStorage.setItem(
@@ -398,39 +398,85 @@ describe('refreshJwt', () => {
       }),
     );
 
-    let resolveFirst!: (val: unknown) => void;
-    let resolveSecond!: (val: unknown) => void;
-    let callCount = 0;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            callCount += 1;
-            if (callCount === 1) resolveFirst = resolve;
-            else resolveSecond = resolve;
-          }),
-      ),
+    let resolveFetch!: (val: unknown) => void;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
     );
+    vi.stubGlobal('fetch', fetchMock);
 
     const firstPromise = refreshJwt();
     const secondPromise = refreshJwt();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    resolveSecond({
+    resolveFetch({
       ok: true,
-      json: async () => ({ jwt: 'newer-jwt', expires_at: newerExpiresAt }),
+      json: async () => ({ jwt: 'shared-fresh-jwt', expires_at: newerExpiresAt }),
     });
-    expect(await secondPromise).toBe('newer-jwt');
 
-    resolveFirst({
-      ok: true,
-      json: async () => ({ jwt: 'older-jwt', expires_at: expiresAt }),
-    });
-    expect(await firstPromise).toBeNull();
+    const [firstResult, secondResult] = await Promise.all([firstPromise, secondPromise]);
+    expect(firstResult).toBe('shared-fresh-jwt');
+    expect(secondResult).toBe('shared-fresh-jwt');
 
     const stored = JSON.parse(sessionStorage.getItem('loungemesh:access')!);
-    expect(stored.jwt).toBe('newer-jwt');
+    expect(stored.jwt).toBe('shared-fresh-jwt');
     expect(stored.expiresAt).toBe(newerExpiresAt);
+  });
+
+  it('starts a separate refresh when a different session replaces the in-flight one', async () => {
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'room-a-old',
+        displayName: 'Alice',
+        jitsiRoom: 'room-a',
+        grant: 'grant-a',
+        expiresAt,
+      }),
+    );
+
+    let resolveRoomA!: (val: unknown) => void;
+    let resolveRoomB!: (val: unknown) => void;
+    let calls = 0;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          calls += 1;
+          if (calls === 1) resolveRoomA = resolve;
+          else resolveRoomB = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const roomAPromise = refreshJwt();
+    sessionStorage.setItem(
+      'loungemesh:access',
+      JSON.stringify({
+        jwt: 'room-b-old',
+        displayName: 'Alice',
+        jitsiRoom: 'room-b',
+        grant: 'grant-b',
+        expiresAt,
+      }),
+    );
+    const roomBPromise = refreshJwt();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveRoomB({
+      ok: true,
+      json: async () => ({ jwt: 'room-b-fresh', expires_at: expiresAt }),
+    });
+    expect(await roomBPromise).toBe('room-b-fresh');
+
+    resolveRoomA({
+      ok: true,
+      json: async () => ({ jwt: 'room-a-stale', expires_at: expiresAt }),
+    });
+    expect(await roomAPromise).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('loungemesh:access')!).jwt).toBe('room-b-fresh');
   });
 
   it('refreshes jwt from API', async () => {
