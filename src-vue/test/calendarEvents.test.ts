@@ -112,7 +112,7 @@ describe('calendar event identity', () => {
     expect(field(first, 'UID')).toBe('m-1@loungemesh');
     expect(field(second, 'UID')).toBe(field(first, 'UID'));
     expect(field(first, 'SEQUENCE')).toBe('0');
-    expect(field(second, 'SEQUENCE')).toBe('90');
+    expect(field(second, 'SEQUENCE')).toBe('900');
   });
 
   it('uses the same UID for people invited later', async () => {
@@ -123,11 +123,39 @@ describe('calendar event identity', () => {
     );
     expect(sendMail.mock.calls.map(([message]) => message.to)).toEqual(['late@example.com']);
     expect(field(lastEmailedFile(), 'UID')).toBe('m-1@loungemesh');
+    // The invitation changed the guest list, so it must not carry the version from before that.
+    expect(field(lastEmailedFile(), 'SEQUENCE')).toBe('900');
+  });
+
+  it('keeps the host as organizer when a moderator sends the invitation', async () => {
+    const moderator = { id: 'mod-1', email: 'mod@example.com', displayName: 'Mod' };
+    prismaMock.meeting.findUnique.mockResolvedValue({ ...meeting, moderatorEmails: [moderator.email] });
+    prismaMock.user.findUnique.mockResolvedValue(moderator);
+    const invite = (invited: unknown) => {
+      if (invited) prismaMock.meeting.findUnique.mockResolvedValue(invited);
+      return inviteMeetingAttendees(
+        { params: { roomName: meeting.roomName }, body: { emails: ['late@example.com'] }, user: moderator, headers: {} } as never,
+        makeRes() as never,
+      );
+    };
+    await invite(null);
+    const organizer = lastEmailedFile().replace(/\r?\n[ \t]/g, '').match(/^ORGANIZER.*$/m)![0];
+    expect(organizer).toContain('host@example.com');
+    expect(organizer).not.toContain('mod@example.com');
+    // Already invited: nothing is saved, so the version stays the same.
+    await invite({ ...meeting, moderatorEmails: [moderator.email], guestEmails: ['late@example.com'] });
+    expect(field(lastEmailedFile(), 'SEQUENCE')).toBe('0');
   });
 
   it('returns the same UID on every calendar feed request', async () => {
     expect(field(await readFeed(), 'UID')).toBe('m-1@loungemesh');
     expect(field(await readFeed(), 'UID')).toBe('m-1@loungemesh');
+  });
+
+  it('gives two edits within the same second different sequences', () => {
+    const at = (ms: number) => calendarEventIdentity({ ...meeting, updatedAt: new Date(createdAt.getTime() + ms) }).sequence;
+    expect(at(90_900)).toBeGreaterThan(at(90_100));
+    expect(at(100 * 365 * 86_400_000)).toBe(2 ** 31 - 1);
   });
 
   it('never returns a negative sequence', () => {
