@@ -131,20 +131,42 @@ describe('calendar event identity', () => {
     const moderator = { id: 'mod-1', email: 'mod@example.com', displayName: 'Mod' };
     prismaMock.meeting.findUnique.mockResolvedValue({ ...meeting, moderatorEmails: [moderator.email] });
     prismaMock.user.findUnique.mockResolvedValue(moderator);
-    const invite = (invited: unknown) => {
-      if (invited) prismaMock.meeting.findUnique.mockResolvedValue(invited);
-      return inviteMeetingAttendees(
-        { params: { roomName: meeting.roomName }, body: { emails: ['late@example.com'] }, user: moderator, headers: {} } as never,
-        makeRes() as never,
-      );
-    };
-    await invite(null);
+    await inviteMeetingAttendees(
+      { params: { roomName: meeting.roomName }, body: { emails: ['late@example.com'] }, user: moderator, headers: {} } as never,
+      makeRes() as never,
+    );
     const organizer = lastEmailedFile().replace(/\r?\n[ \t]/g, '').match(/^ORGANIZER.*$/m)![0];
     expect(organizer).toContain('host@example.com');
     expect(organizer).not.toContain('mod@example.com');
-    // Already invited: nothing is saved, so the version stays the same.
-    await invite({ ...meeting, moderatorEmails: [moderator.email], guestEmails: ['late@example.com'] });
-    expect(field(lastEmailedFile(), 'SEQUENCE')).toBe('0');
+  });
+
+  it('sends the same version again to someone who is already invited', async () => {
+    const saved = { ...meeting, guestEmails: ['late@example.com'], updatedAt: new Date(createdAt.getTime() + 90_000) };
+    prismaMock.meeting.findUnique.mockResolvedValue(saved);
+    await inviteMeetingAttendees(
+      { params: { roomName: meeting.roomName }, body: { emails: ['late@example.com'] }, user: host, headers: {} } as never,
+      makeRes() as never,
+    );
+    expect(prismaMock.meeting.update).not.toHaveBeenCalled();
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(field(lastEmailedFile(), 'SEQUENCE')).toBe('900');
+  });
+
+  it('sends the new time when the host reschedules while someone is being invited', async () => {
+    prismaMock.meeting.findUnique.mockResolvedValue(meeting);
+    prismaMock.meeting.update.mockResolvedValueOnce({
+      ...meeting,
+      title: 'Moved',
+      startTime: new Date('2027-01-05T06:30:00.000Z'),
+      endTime: new Date('2027-01-05T07:00:00.000Z'),
+      updatedAt: new Date(createdAt.getTime() + 90_000),
+    });
+    await inviteMeetingAttendees(
+      { params: { roomName: meeting.roomName }, body: { emails: ['late@example.com'] }, user: host, headers: {} } as never,
+      makeRes() as never,
+    );
+    const file = lastEmailedFile();
+    expect([field(file, 'SEQUENCE'), field(file, 'SUMMARY'), field(file, 'DTSTART')]).toEqual(['900', 'Moved', '20270105T063000Z']);
   });
 
   it('returns the same UID on every calendar feed request', async () => {
