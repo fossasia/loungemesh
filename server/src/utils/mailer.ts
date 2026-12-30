@@ -26,6 +26,8 @@ if (isSmtpConfigured) {
 }
 
 interface SendInviteParams {
+  uid: string;
+  sequence: number;
   title: string;
   roomName: string;
   startTime: Date;
@@ -65,6 +67,8 @@ export function buildMeetingJoinUrl(
 
 export async function sendMeetingInvitation(params: SendInviteParams) {
   const {
+    uid,
+    sequence,
     title,
     roomName,
     startTime,
@@ -85,6 +89,8 @@ export async function sendMeetingInvitation(params: SendInviteParams) {
 
   // Build standard ics event properties
   const eventAttributes: ics.EventAttributes = {
+    uid,
+    sequence,
     title,
     description: `You are invited to a LoungeMesh spatial meeting.\n\nJoin Link: ${joinUrl}`,
     url: joinUrl,

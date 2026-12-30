@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/db.js';
 import { redisClient } from '../config/redis.js';
+import { calendarEventIdentity } from '../utils/calendarEvent.js';
 import { decryptToken, encryptToken } from '../utils/crypto.js';
 import { OAuth2Client } from 'google-auth-library';
 import { sendLiveMeetingInvitation, sendMeetingInvitation } from '../utils/mailer.js';
@@ -372,6 +373,7 @@ export async function createMeeting(req: Request, res: Response) {
     if (isScheduled && start && end && guests.length > 0 && !meeting.googleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: hostId } });
       await sendMeetingInvitation({
+        ...calendarEventIdentity(meeting),
         title,
         roomName,
         startTime: start,
@@ -614,6 +616,7 @@ export async function updateMeeting(req: Request, res: Response) {
     if (updated.isScheduled && start && end && allInviteEmails.length > 0 && !finalGoogleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: meeting.hostId } });
       await sendMeetingInvitation({
+        ...calendarEventIdentity(updated),
         title: updated.title,
         roomName: updated.roomName,
         startTime: start,
@@ -1494,6 +1497,7 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
           emailSent = true;
         } else {
           await sendMeetingInvitation({
+            ...calendarEventIdentity(meeting),
             title: meeting.title,
             roomName: meeting.roomName,
             startTime: meeting.startTime,
