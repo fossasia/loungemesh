@@ -47,7 +47,7 @@ function sanitizeMeetingConfig(configs: any) {
 - **Lobby media**: Until a person is admitted, do not publish their camera or microphone, and do not play or show their tracks to people already in the room. The client treats the lobby as on until room config says otherwise.
 
 ### Permissions granted during a call
-Jitsi call IDs change on every join, so permissions must be saved under the account ID. Never take that account from the email in an XMPP message, which clients report themselves. A signed-in participant registers its call ID (`POST /state/:roomName/participants`) and sends the returned `participantKey` in `hello`. The host passes the key on with a grant, and the server accepts it only for the call ID it was issued for. Clients must ignore a key whose message sender is not that participant. Account IDs are removed from access responses.
+Jitsi call IDs change on every join, so permissions must be saved under the account ID. Never take that account from the email in an XMPP message, which clients report themselves. A signed-in participant registers its call ID (`POST /state/:roomName/participants`) and sends the returned `participantKey` in `hello`. The host passes the key on with a grant, and the server accepts it only for the call ID it was issued for (`server/src/integration/participantKey.ts`). Changes to access state go through `inAccessQueue`, so two updates cannot overwrite each other. Clients must ignore a key whose message sender is not that participant. Account IDs are removed from access responses.
 
 ---
 
