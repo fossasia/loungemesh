@@ -116,6 +116,7 @@ Hosts can open the **Room Settings Modal** to configure:
 - Lobby is on by default. The host is the meeting owner's email. Other people enter only when their email is invited, or after the host admits them from the lobby.
 - Lobby form: name only, or name and email.
 - Stage promotion permissions.
+- Defaults for new meetings. **General meeting settings** on the home screen covers the lobby, lobby form, presenter promotion, and local recording. Access to notes, whiteboard, and polls is set inside the room with **Room features**.
 - Notes template. The host or a moderator can save it, and that updates the shared document for everyone still in the room.
 - Custom floorplan background. The host or a moderator can save or clear it (preserving PNG/WebP transparency and HiDPI sharpness). It renders in canonical world coordinates (`RoomBackground.vue`) with exact natural aspect ratio across every device, auto-fits on join/upload, and clamps avatars within the active diagram bounds. Everyone reloads the image with `cache: 'no-store'` (or assembles chunked XMPP payloads when unpersisted), and that sync is repeated on the session heartbeat.
 
