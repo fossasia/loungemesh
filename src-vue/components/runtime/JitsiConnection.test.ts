@@ -387,4 +387,94 @@ describe('JitsiConnection', () => {
     expect(spy).toHaveBeenCalledWith(false);
     wrapper.unmount();
   });
+
+  describe('Eventyay lounge occupancy', () => {
+    const ROOM = 'lms-summit-5';
+    const fetchMock = vi.fn();
+    const count = (action: string) =>
+      fetchMock.mock.calls.filter(([url]) => url === `/api/integration/${action}`).length;
+
+    beforeEach(() => {
+      fetchMock.mockReset().mockResolvedValue({ ok: false, json: async () => ({}) });
+      vi.stubGlobal('fetch', fetchMock);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function connectTo(room: string) {
+      const mounted = await mountConnection(`/session/${room}`);
+      await flushPromises();
+      const jitsi = getJitsiTestContext();
+      jitsi.connection._fire(jitsi.jsMeet.events.connection.CONNECTION_ESTABLISHED);
+      await flushPromises();
+      return mounted;
+    }
+
+    function storeEventyayAccess() {
+      sessionStorage.setItem(
+        'loungemesh:access',
+        JSON.stringify({
+          jwt: null,
+          displayName: 'Alice',
+          jitsiRoom: ROOM,
+          grant: 'signed-grant',
+          expiresAt: new Date(Date.now() + 7200_000).toISOString(),
+        }),
+      );
+    }
+
+    it('sends heartbeats while connected and leaves once on unmount', async () => {
+      storeEventyayAccess();
+      const { wrapper } = await connectTo(ROOM);
+      expect(count('heartbeat')).toBe(1);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(count('heartbeat')).toBe(4);
+      expect(count('leave')).toBe(0);
+
+      wrapper.unmount();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(count('heartbeat')).toBe(4);
+      expect(count('leave')).toBe(1);
+    });
+
+    it('leaves as soon as the user hangs up, even if the page stays open in an iframe', async () => {
+      storeEventyayAccess();
+      const { wrapper, pinia } = await connectTo(ROOM);
+      useReconnectStore(pinia).setIntentionalLeave(true);
+      expect(count('leave')).toBe(1);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(count('heartbeat')).toBe(1);
+      wrapper.unmount();
+      expect(count('leave')).toBe(1);
+    });
+
+    it('does not start counting when the connection arrives after hanging up', async () => {
+      storeEventyayAccess();
+      const { wrapper, pinia } = await mountConnection(`/session/${ROOM}`);
+      await flushPromises();
+      useReconnectStore(pinia).setIntentionalLeave(true);
+      getMediaEngineInstance().emit('connected');
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(count('heartbeat')).toBe(0);
+      wrapper.unmount();
+    });
+
+    it('leaves when the page is closed or reloaded', async () => {
+      storeEventyayAccess();
+      const { wrapper } = await connectTo(ROOM);
+      window.dispatchEvent(new Event('pagehide'));
+      expect(count('leave')).toBe(1);
+      wrapper.unmount();
+    });
+
+    it('sends nothing for a standalone meeting', async () => {
+      const { wrapper } = await connectTo('team-standup');
+      await vi.advanceTimersByTimeAsync(90_000);
+      window.dispatchEvent(new Event('pagehide'));
+      wrapper.unmount();
+      expect(count('heartbeat')).toBe(0);
+      expect(count('leave')).toBe(0);
+    });
+  });
 });

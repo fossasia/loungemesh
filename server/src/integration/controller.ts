@@ -218,15 +218,27 @@ export function currentSession(req: Request, res: Response) {
 /** POST /api/integration/heartbeat — keeps the occupancy slot alive. */
 export async function heartbeat(req: Request, res: Response) {
   if (!req.access) return res.status(401).json({ error: 'no_session' });
-  await touch(req.access.room, req.access.sub);
-  return res.json({ ok: true });
+  try {
+    await touch(req.access.room, req.access.sub);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('heartbeat error:', err);
+    return res.status(500).json({ error: 'server_error' });
+  }
 }
 
-/** POST /api/integration/leave */
+/**
+ * POST /api/integration/leave — frees the occupancy slot.
+ * The access cookie stays: this is also sent on reload, and attendee grants cannot be exchanged twice.
+ */
 export async function leave(req: Request, res: Response) {
-  if (req.access) await redisClient.zRem(`occupancy:${req.access.room}`, req.access.sub);
-  res.clearCookie(ACCESS_COOKIE, cookieOptions(0));
-  return res.json({ ok: true });
+  try {
+    if (req.access) await redisClient.zRem(`occupancy:${req.access.room}`, req.access.sub);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('leave error:', err);
+    return res.status(500).json({ error: 'server_error' });
+  }
 }
 
 /**
