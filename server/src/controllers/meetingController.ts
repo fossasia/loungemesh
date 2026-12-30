@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
@@ -7,6 +6,7 @@ import { redisClient } from '../config/redis.js';
 import { decryptToken, encryptToken } from '../utils/crypto.js';
 import { OAuth2Client } from 'google-auth-library';
 import { sendLiveMeetingInvitation, sendMeetingInvitation } from '../utils/mailer.js';
+import { openParticipantKey, sealParticipantKey } from '../integration/participantKey.js';
 import { LoungeMeshRole, normalizeRole } from '../integration/roles.js';
 import {
   MAX_MEETING_DURATION_MS,
@@ -1051,6 +1051,8 @@ interface AccessState {
   defaults: unknown;
   grants: Grants;
   enabledFeatures: Record<string, boolean>;
+  /** Accounts already linked to call IDs, so a later change works even if the participant stops sending the key. */
+  accounts?: Record<string, string>;
 }
 
 function parseGrants(raw: string | null | undefined): Grants {
@@ -1058,48 +1060,60 @@ function parseGrants(raw: string | null | undefined): Grants {
 }
 
 /** Reads the room's access state, falling back to the database when the cache is empty. */
-async function readAccessState(
-  roomName: string,
-  configs: { roomDefaults: string | null; userGrants: string | null } | null,
-): Promise<AccessState> {
+async function readAccessState(roomName: string): Promise<AccessState> {
   const raw = await redisClient.get(`meeting:state:${roomName}:access`);
   if (raw) {
     const cached = JSON.parse(raw);
     return { ...cached, grants: cached.grants ?? {}, enabledFeatures: cached.enabledFeatures ?? { ...DEFAULT_ENABLED_FEATURES } };
   }
+  const meeting = await prisma.meeting.findUnique({ where: { roomName }, include: { configs: true } });
   let saved: any = null;
   try {
-    saved = configs?.roomDefaults ? JSON.parse(configs.roomDefaults) : null;
+    saved = meeting?.configs?.roomDefaults ? JSON.parse(meeting.configs.roomDefaults) : null;
   } catch {
     // Unreadable defaults are treated as not set.
   }
   return {
     defaults: saved?.enabledFeatures ? saved.defaults ?? null : saved,
-    grants: parseGrants(configs?.userGrants),
+    grants: parseGrants(meeting?.configs?.userGrants),
     enabledFeatures: { ...DEFAULT_ENABLED_FEATURES, ...saved?.enabledFeatures },
   };
 }
 
-const participantCacheKey = (roomName: string, participantKey: string) =>
-  `meeting:state:${roomName}:participant:${participantKey}`;
+// Access changes read the whole state, edit it, and write it back, so they must run one at a time per room.
+// This covers a single server process, like the live start fallback above.
+const accessQueues = new Map<string, Promise<unknown>>();
 
-/**
- * Finds the account behind a call ID. The key must have been issued for that same call ID, so nobody can
- * collect permissions meant for someone else by reusing a key or claiming another call ID.
- */
-async function accountForParticipant(roomName: string, callId: string, participantKey: unknown): Promise<string | null> {
-  if (typeof participantKey !== 'string' || !participantKey) return null;
-  const raw = await redisClient.get(participantCacheKey(roomName, participantKey));
-  const record = raw ? JSON.parse(raw) : null;
-  return record?.callId === callId ? record.accountId : null;
+function inAccessQueue<T>(roomName: string, task: () => Promise<T>): Promise<T> {
+  const run = (accessQueues.get(roomName) ?? Promise.resolve()).then(task);
+  const settled = run.catch(() => {});
+  accessQueues.set(roomName, settled);
+  void settled.then(() => {
+    if (accessQueues.get(roomName) === settled) accessQueues.delete(roomName);
+  });
+  return run;
+}
+
+const GRANT_KEYS = ['notes', 'whiteboard', 'poll', 'moderator', 'chat'];
+
+function isGrantUpdate(grants: unknown): grants is Record<string, boolean> {
+  return (
+    typeof grants === 'object' &&
+    grants !== null &&
+    Object.entries(grants).every(([key, value]) => GRANT_KEYS.includes(key) && typeof value === 'boolean')
+  );
 }
 
 // Account IDs are UUIDs and call IDs are not. Other participants only need the call IDs.
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isCallId(id: unknown): id is string {
+  return typeof id === 'string' && /^[\w.-]{1,64}$/.test(id) && !ACCOUNT_ID.test(id);
+}
+
 function withoutAccountIds<T extends { grants?: Grants }>(access: T): T {
   const grants = Object.fromEntries(Object.entries(access.grants ?? {}).filter(([id]) => !ACCOUNT_ID.test(id)));
-  return { ...access, grants };
+  return { ...access, grants, accounts: undefined };
 }
 
 function onlyOwnGrants(raw: string | null, accountId: string): string | null {
@@ -1113,38 +1127,12 @@ function onlyOwnGrants(raw: string | null, accountId: string): string | null {
 
 export async function getAccessState(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
-  const cacheKey = `meeting:state:${roomName}:access`;
   try {
-    const raw = await redisClient.get(cacheKey);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (!parsed.enabledFeatures) {
-        parsed.enabledFeatures = { ...DEFAULT_ENABLED_FEATURES };
-      }
-      return res.json(withoutAccountIds(parsed));
-    }
-    const meeting = await prisma.meeting.findUnique({
-      where: { roomName },
-      include: { configs: true },
+    const access = await inAccessQueue(roomName, async () => {
+      const state = await readAccessState(roomName);
+      await redisClient.setEx(`meeting:state:${roomName}:access`, 86400, JSON.stringify(state));
+      return state;
     });
-    let defaults = null;
-    let enabledFeatures = { ...DEFAULT_ENABLED_FEATURES };
-    if (meeting?.configs?.roomDefaults) {
-      try {
-        const parsedDefaults = JSON.parse(meeting.configs.roomDefaults);
-        if (parsedDefaults?.enabledFeatures) {
-          enabledFeatures = { ...DEFAULT_ENABLED_FEATURES, ...parsedDefaults.enabledFeatures };
-          defaults = parsedDefaults.defaults ?? null;
-        } else {
-          defaults = parsedDefaults;
-        }
-      } catch {
-        defaults = null;
-      }
-    }
-    const grants = meeting?.configs?.userGrants ? JSON.parse(meeting.configs.userGrants) : {};
-    const access = { defaults, grants, enabledFeatures };
-    await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
     return res.json(withoutAccountIds(access));
   } catch (err) {
     console.error('Get access state error:', err);
@@ -1159,7 +1147,7 @@ export async function updateAccessDefaults(req: Request, res: Response) {
     return res.status(400).json({ error: 'Missing defaults or enabledFeatures payload' });
   }
   try {
-    const meeting = await prisma.meeting.findUnique({ where: { roomName }, include: { configs: true } });
+    const meeting = await prisma.meeting.findUnique({ where: { roomName } });
     if (!meeting) {
       return res.status(404).json({ error: 'Meeting not found' });
     }
@@ -1177,23 +1165,26 @@ export async function updateAccessDefaults(req: Request, res: Response) {
       }
     }
 
-    const cacheKey = `meeting:state:${roomName}:access`;
-    const access = await readAccessState(roomName, meeting.configs);
-    if (defaults !== undefined) {
-      access.defaults = defaults;
-    }
-    if (enabledFeatures !== undefined) {
-      access.enabledFeatures = { ...DEFAULT_ENABLED_FEATURES, ...enabledFeatures };
-    }
-    await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
-    if (meeting) {
-      const dbPayload = JSON.stringify({ defaults: access.defaults, enabledFeatures: access.enabledFeatures });
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { roomDefaults: dbPayload },
-        create: { meetingId: meeting.id, roomDefaults: dbPayload },
-      });
-    }
+    const access = await inAccessQueue(roomName, async () => {
+      const cacheKey = `meeting:state:${roomName}:access`;
+      const state = await readAccessState(roomName);
+      if (defaults !== undefined) {
+        state.defaults = defaults;
+      }
+      if (enabledFeatures !== undefined) {
+        state.enabledFeatures = { ...DEFAULT_ENABLED_FEATURES, ...enabledFeatures };
+      }
+      if (meeting) {
+        const dbPayload = JSON.stringify({ defaults: state.defaults, enabledFeatures: state.enabledFeatures });
+        await prisma.meetingConfig.upsert({
+          where: { meetingId: meeting.id },
+          update: { roomDefaults: dbPayload },
+          create: { meetingId: meeting.id, roomDefaults: dbPayload },
+        });
+      }
+      await redisClient.setEx(cacheKey, 86400, JSON.stringify(state));
+      return state;
+    });
     return res.json({ success: true, access: withoutAccountIds(access) });
   } catch (err) {
     console.error('Update access defaults error:', err);
@@ -1205,8 +1196,8 @@ export async function updateAccessDefaults(req: Request, res: Response) {
 export async function registerParticipant(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const { callId } = req.body;
-  if (typeof callId !== 'string' || !callId) {
-    return res.status(400).json({ error: 'Missing callId' });
+  if (!isCallId(callId)) {
+    return res.status(400).json({ error: 'Missing or invalid callId' });
   }
   const accountId = req.user!.id;
   try {
@@ -1214,9 +1205,10 @@ export async function registerParticipant(req: Request, res: Response) {
     if (!meeting) {
       return res.status(404).json({ error: 'Meeting not found' });
     }
-    const participantKey = randomUUID();
-    await redisClient.setEx(participantCacheKey(roomName, participantKey), 86400, JSON.stringify({ accountId, callId }));
-    return res.status(201).json({ participantKey, grants: parseGrants(meeting.configs?.userGrants)[accountId] ?? {} });
+    return res.json({
+      participantKey: sealParticipantKey(accountId, roomName, callId),
+      grants: parseGrants(meeting.configs?.userGrants)[accountId] ?? {},
+    });
   } catch (err) {
     console.error('Register participant error:', err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -1226,13 +1218,12 @@ export async function registerParticipant(req: Request, res: Response) {
 export async function updateAccessGrants(req: Request, res: Response) {
   const roomName = req.params.roomName as string;
   const { userId, grants, participantKey } = req.body;
-  if (!userId || !grants) {
-    return res.status(400).json({ error: 'Missing userId or grants payload' });
+  if (!isCallId(userId) || !isGrantUpdate(grants)) {
+    return res.status(400).json({ error: 'Missing or invalid userId or grants payload' });
   }
   try {
     const meeting = await prisma.meeting.findUnique({
       where: { roomName },
-      include: { configs: true },
     });
     if (!meeting) {
       return res.status(404).json({ error: 'Meeting not found' });
@@ -1258,36 +1249,39 @@ export async function updateAccessGrants(req: Request, res: Response) {
     }
 
     const cacheKey = `meeting:state:${roomName}:access`;
-    const access = await readAccessState(roomName, meeting.configs);
+    const result = await inAccessQueue(roomName, async () => {
+      const access = await readAccessState(roomName);
+      // A feature the host turned off for the whole room cannot be granted to one person.
+      const disabled = Object.keys(grants).find(
+        (feat) => feat !== 'moderator' && grants[feat] && access.enabledFeatures[feat] === false,
+      );
+      if (disabled) return { disabled };
 
-    const enabled = access.enabledFeatures || DEFAULT_ENABLED_FEATURES;
-    // Check if any granted feature is disabled by host room-wide
-    for (const [feat, val] of Object.entries(grants)) {
-      if (feat !== 'moderator' && val === true && (enabled as Record<string, boolean>)[feat] === false) {
-        return res.status(403).json({
-          error: `Forbidden: Cannot grant "${feat}" because it is disabled by the host for this room`,
-          feature: feat,
-        });
+      access.grants[userId] = grants;
+      const accountId = openParticipantKey(participantKey, roomName, userId) ?? access.accounts?.[userId];
+      if (accountId) {
+        access.accounts = { ...access.accounts, [userId]: accountId };
+        const saved = { ...access.grants[accountId], ...grants };
+        // Only the host decides who is a moderator.
+        if (callerRole !== 'host' && !isAnonymousMeeting) saved.moderator = !!access.grants[accountId]?.moderator;
+        access.grants[accountId] = saved;
       }
-    }
-
-    access.grants[userId] = grants;
-    const accountId = await accountForParticipant(roomName, userId, participantKey);
-    if (accountId) {
-      const saved = { ...access.grants[accountId], ...grants };
-      // Only the host decides who is a moderator.
-      if (callerRole !== 'host' && !isAnonymousMeeting) saved.moderator = !!access.grants[accountId]?.moderator;
-      access.grants[accountId] = saved;
-    }
-    await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
-    if (meeting) {
+      const userGrants = JSON.stringify(access.grants);
       await prisma.meetingConfig.upsert({
         where: { meetingId: meeting.id },
-        update: { userGrants: JSON.stringify(access.grants) },
-        create: { meetingId: meeting.id, userGrants: JSON.stringify(access.grants) },
+        update: { userGrants },
+        create: { meetingId: meeting.id, userGrants },
+      });
+      await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
+      return { access, savedToAccount: !!accountId };
+    });
+    if (!result.access) {
+      return res.status(403).json({
+        error: `Forbidden: Cannot grant "${result.disabled}" because it is disabled by the host for this room`,
+        feature: result.disabled,
       });
     }
-    return res.json({ success: true, access: withoutAccountIds(access) });
+    return res.json({ success: true, access: withoutAccountIds(result.access), savedToAccount: result.savedToAccount });
   } catch (err) {
     console.error('Update access grants error:', err);
     return res.status(500).json({ error: 'Internal server error' });

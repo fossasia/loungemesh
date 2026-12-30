@@ -156,7 +156,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       }
       // Accept a key only from the participant it belongs to.
       if (senderId && data.participantKey) {
-        conference.patchUser(data.id, { participantKey: data.participantKey }, false);
+        features.setParticipantKey(data.id, data.participantKey);
       }
       features.admitParticipantEmail(data.id, data.email);
       conference.recordUserHeartbeat(data.id);

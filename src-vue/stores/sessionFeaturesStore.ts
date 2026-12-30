@@ -143,6 +143,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     savedGrants: {} as Partial<UserGrants>,
     /** Lets the server link this call ID to the signed-in account. */
     participantKey: '',
+    /** The last attempt to get a key failed in a way that is worth retrying. */
+    registrationFailed: false,
+    /** People whose permissions were changed before their key arrived. */
+    awaitingKey: {} as Record<string, boolean>,
     panel: '' as '' | 'reactions' | 'poll' | 'moderator' | 'participants' | 'notes' | 'whiteboard' | 'chat',
     moderatorTab: 'room' as 'room' | 'people',
     pendingHostClaim: false,
@@ -714,20 +718,26 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       }
       const current = this.userGrants[userId] ?? {};
       this.userGrants[userId] = { ...current, [key]: value };
+      this.saveUserGrant(userId);
+    },
+    /** Saves a person's permissions. Without their key they only last for this call, so save again once it arrives. */
+    saveUserGrant(userId: string) {
+      const participantKey = useConferenceStore().users[userId]?.participantKey;
+      this.awaitingKey = { ...this.awaitingKey, [userId]: !participantKey };
       /* v8 ignore start */
       const roomName = window.location.pathname.split('/').pop();
       if (roomName) {
         fetch(`/api/meetings/state/${roomName}/access/grants`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId,
-            grants: this.userGrants[userId],
-            participantKey: useConferenceStore().users[userId]?.participantKey,
-          }),
+          body: JSON.stringify({ userId, grants: this.userGrants[userId], participantKey }),
         }).catch((err) => console.error('Failed to save user grants:', err));
       }
       /* v8 ignore stop */
+    },
+    setParticipantKey(userId: string, participantKey: string) {
+      useConferenceStore().patchUser(userId, { participantKey }, false);
+      if (this.awaitingKey[userId]) this.saveUserGrant(userId);
     },
     applyAccessUpdate(data: AccessCommandPayload & { notes?: boolean; whiteboard?: boolean }) {
       const legacy = legacyAccessToDefaults(data);
@@ -753,20 +763,26 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     async registerParticipant(callId: string): Promise<boolean> {
       const roomName = this.currentRoomName;
       if (!roomName || this.eventyayMeet || !useAuthStore().isAuthenticated) return false;
+      const isCurrent = () => this.currentRoomName === roomName && useLocalStore().id === callId;
+      this.registrationFailed = false;
       try {
         const res = await fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/participants`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ callId }),
         });
-        if (!res.ok) return false;
+        if (!res.ok) {
+          if (isCurrent()) this.registrationFailed = res.status >= 500;
+          return false;
+        }
         const data = await res.json();
-        if (this.currentRoomName !== roomName) return false;
+        if (!isCurrent()) return false;
         this.participantKey = data.participantKey;
         this.savedGrants = data.grants;
         return true;
       } catch (err) {
         console.error('Failed to register participant:', err);
+        if (isCurrent()) this.registrationFailed = true;
         return false;
       }
     },
@@ -910,6 +926,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.userGrants = {};
       this.savedGrants = {};
       this.participantKey = '';
+      this.registrationFailed = false;
+      this.awaitingKey = {};
       this.clearPollRequests();
       this.gridBackgroundUrl = '';
       this.notesTemplate = '';
