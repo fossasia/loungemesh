@@ -36,6 +36,8 @@ interface SendInviteParams {
   guestEmails: string[];
   hostName: string;
   hostEmail: string;
+  /** Defaults to the sender. Calendar apps reject an update whose organizer has changed. */
+  organizer?: { name: string; email: string };
   hostHeader: string;
   protocol?: string;
 }
@@ -102,7 +104,7 @@ export async function sendMeetingInvitation(params: SendInviteParams) {
       startTime.getUTCMinutes(),
     ],
     duration: { minutes: durationMin },
-    organizer: { name: hostName, email: hostEmail },
+    organizer: params.organizer ?? { name: hostName, email: hostEmail },
   };
 
   if (recurrence && recurrence !== 'NONE') {

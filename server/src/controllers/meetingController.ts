@@ -1462,8 +1462,9 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
         (email) => !sameEmail(email, meeting.host?.email) && !emailInList(meeting.moderatorEmails, email),
       );
 
+      let current: { id: string; createdAt: Date; updatedAt: Date } = meeting;
       if (newlyAdded.length > 0) {
-        await prisma.meeting.update({
+        current = await prisma.meeting.update({
           where: { id: meeting.id },
           data: { guestEmails: mergedGuests },
         });
@@ -1497,7 +1498,7 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
           emailSent = true;
         } else {
           await sendMeetingInvitation({
-            ...calendarEventIdentity(meeting),
+            ...calendarEventIdentity(current),
             title: meeting.title,
             roomName: meeting.roomName,
             startTime: meeting.startTime,
@@ -1506,6 +1507,7 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
             guestEmails: recipientsToNotify,
             hostName: inviterName,
             hostEmail: inviterEmail,
+            organizer: meeting.host ? { name: meeting.host.displayName, email: meeting.host.email } : undefined,
             hostHeader,
             protocol: protoHeader,
           });
