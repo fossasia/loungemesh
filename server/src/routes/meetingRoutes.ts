@@ -17,6 +17,8 @@ import {
   updateAccessDefaults,
   updateAccessGrants,
   registerParticipant,
+  getSavedModerators,
+  removeSavedModerator,
   getPollState,
   updatePollState,
   clearPollState,
@@ -66,6 +68,8 @@ router.post('/state/:roomName/notes', noCache, requireCapability('notes'), updat
 // In-Memory Moderator/Access Settings & Poll State Persistence
 router.get('/state/:roomName/access', noCache, getAccessState);
 router.post('/state/:roomName/access/defaults', noCache, requireCapability('settings'), updateAccessDefaults);
+router.get('/state/:roomName/access/moderators', noCache, requireAuth, getSavedModerators);
+router.post('/state/:roomName/access/moderators/remove', noCache, requireAuth, removeSavedModerator);
 router.post('/state/:roomName/participants', noCache, requireAuth, registerParticipant);
 router.post('/state/:roomName/access/grants', noCache, requireCapability('moderate'), updateAccessGrants);
 router.get('/state/:roomName/poll', noCache, getPollState);

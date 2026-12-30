@@ -23,6 +23,7 @@ export function buildHelloCommand(id: string): string {
   const local = useLocalStore();
   const conference = useConferenceStore();
   const auth = useAuthStore();
+  const features = useSessionFeaturesStore();
   return JSON.stringify({
     id,
     userKey: local.userKey,
@@ -30,7 +31,8 @@ export function buildHelloCommand(id: string): string {
     s: local.avatarSize,
     name: conference.displayName,
     email: auth.user?.email || undefined,
-    participantKey: useSessionFeaturesStore().participantKey || undefined,
+    // After a reconnect, the key from the previous call ID is no longer valid.
+    participantKey: (features.registeredCallId === id && features.participantKey) || undefined,
   });
 }
 

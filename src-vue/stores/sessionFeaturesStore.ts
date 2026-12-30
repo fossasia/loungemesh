@@ -143,10 +143,14 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     savedGrants: {} as Partial<UserGrants>,
     /** Lets the server link this call ID to the signed-in account. */
     participantKey: '',
-    /** The last attempt to get a key failed in a way that is worth retrying. */
-    registrationFailed: false,
-    /** People whose permissions were changed before their key arrived. */
-    awaitingKey: {} as Record<string, boolean>,
+    /** The call ID the server has answered for. Until then, the heartbeat keeps asking. */
+    registeredCallId: '',
+    registeringCallId: '',
+    /** Permission changes the server has not saved to the person's account yet, by save number. */
+    unsavedGrants: {} as Record<string, number>,
+    grantSaves: 0,
+    /** Changes when the list of saved moderators may be out of date. */
+    savedModeratorsVersion: 0,
     panel: '' as '' | 'reactions' | 'poll' | 'moderator' | 'participants' | 'notes' | 'whiteboard' | 'chat',
     moderatorTab: 'room' as 'room' | 'people',
     pendingHostClaim: false,
@@ -720,10 +724,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.userGrants[userId] = { ...current, [key]: value };
       this.saveUserGrant(userId);
     },
-    /** Saves a person's permissions. Without their key they only last for this call, so save again once it arrives. */
+    /** Saves a person's permissions, and keeps the change pending until the server confirms it reached the account. */
     saveUserGrant(userId: string) {
       const participantKey = useConferenceStore().users[userId]?.participantKey;
-      this.awaitingKey = { ...this.awaitingKey, [userId]: !participantKey };
+      const save = this.unsavedGrants[userId] = this.grantSaves + 1;
       /* v8 ignore start */
       const roomName = window.location.pathname.split('/').pop();
       if (roomName) {
@@ -731,13 +735,24 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId, grants: this.userGrants[userId], participantKey }),
-        }).catch((err) => console.error('Failed to save user grants:', err));
+        })
+          .then((res) => (res?.ok ? res.json() : null))
+          .then((data) => this.confirmGrant(userId, save, !!data?.savedToAccount))
+          .catch((err) => console.error('Failed to save user grants:', err));
       }
       /* v8 ignore stop */
+      this.grantSaves = save;
     },
+    confirmGrant(userId: string, save: number, savedToAccount: boolean) {
+      if (savedToAccount && this.unsavedGrants[userId] === save) delete this.unsavedGrants[userId];
+      this.savedModeratorsVersion += 1;
+    },
+    /** A new key may belong to a new call, so send anything that did not reach the account again. */
     setParticipantKey(userId: string, participantKey: string) {
-      useConferenceStore().patchUser(userId, { participantKey }, false);
-      if (this.awaitingKey[userId]) this.saveUserGrant(userId);
+      const conference = useConferenceStore();
+      if (conference.users[userId]?.participantKey === participantKey) return;
+      conference.patchUser(userId, { participantKey }, false);
+      if (this.unsavedGrants[userId]) this.saveUserGrant(userId);
     },
     applyAccessUpdate(data: AccessCommandPayload & { notes?: boolean; whiteboard?: boolean }) {
       const legacy = legacyAccessToDefaults(data);
@@ -759,31 +774,34 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       const email = (useAuthStore().user?.email || '').trim().toLowerCase();
       return this.moderatorEmails.some((item) => item.trim().toLowerCase() === email);
     },
-    /** Tells the server which account this call ID belongs to. Resolves to true once linked. */
+    /**
+     * Tells the server which account this call ID belongs to. Safe to call repeatedly: it does nothing until the
+     * account is known, and stops once the server has answered. Resolves to true when a new key is ready.
+     */
     async registerParticipant(callId: string): Promise<boolean> {
       const roomName = this.currentRoomName;
       if (!roomName || this.eventyayMeet || !useAuthStore().isAuthenticated) return false;
-      const isCurrent = () => this.currentRoomName === roomName && useLocalStore().id === callId;
-      this.registrationFailed = false;
+      if (this.registeredCallId === callId || this.registeringCallId === callId) return false;
+      this.registeringCallId = callId;
+      const isCurrent = () => this.currentRoomName === roomName && this.registeringCallId === callId;
       try {
         const res = await fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/participants`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ callId }),
         });
-        if (!res.ok) {
-          if (isCurrent()) this.registrationFailed = res.status >= 500;
-          return false;
-        }
-        const data = await res.json();
-        if (!isCurrent()) return false;
-        this.participantKey = data.participantKey;
-        this.savedGrants = data.grants;
-        return true;
+        const data = res.ok ? await res.json() : null;
+        // Asking again only helps after a server error.
+        if (!isCurrent() || res.status >= 500) return false;
+        this.registeredCallId = callId;
+        this.participantKey = data?.participantKey ?? '';
+        this.savedGrants = data?.grants ?? {};
+        return !!data;
       } catch (err) {
         console.error('Failed to register participant:', err);
-        if (isCurrent()) this.registrationFailed = true;
         return false;
+      } finally {
+        if (this.registeringCallId === callId) this.registeringCallId = '';
       }
     },
     bumpNotesActivity() {
@@ -926,8 +944,9 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.userGrants = {};
       this.savedGrants = {};
       this.participantKey = '';
-      this.registrationFailed = false;
-      this.awaitingKey = {};
+      this.registeredCallId = '';
+      this.registeringCallId = '';
+      this.unsavedGrants = {};
       this.clearPollRequests();
       this.gridBackgroundUrl = '';
       this.notesTemplate = '';

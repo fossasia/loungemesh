@@ -175,7 +175,7 @@ export function wireStoreSync(engine: MediaService): void {
         const myId = local.id || engine.getLocalUserId();
         if (myId) {
           engine.sendCommand('hello', buildHelloCommand(myId));
-          if (features.registrationFailed) registerAccount(myId);
+          registerAccount(myId);
         }
         const conf = engine.getConference();
         const liveIds = conf ? conf.getParticipants().map((p) => p.getId()) : [];

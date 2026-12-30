@@ -1080,6 +1080,26 @@ async function readAccessState(roomName: string): Promise<AccessState> {
   };
 }
 
+/**
+ * Clears the cache before writing the database. If refilling it fails, the next read uses the database, so an
+ * old copy can never bring back a permission that was taken away.
+ */
+async function saveAccessState(
+  roomName: string,
+  meetingId: string,
+  access: AccessState,
+  data: { roomDefaults: string } | { userGrants: string },
+): Promise<void> {
+  const cacheKey = `meeting:state:${roomName}:access`;
+  await redisClient.del(cacheKey);
+  await prisma.meetingConfig.upsert({ where: { meetingId }, update: data, create: { meetingId, ...data } });
+  try {
+    await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
+  } catch (err) {
+    console.error('Refill access cache error:', err);
+  }
+}
+
 // Access changes read the whole state, edit it, and write it back, so they must run one at a time per room.
 // This covers a single server process, like the live start fallback above.
 const accessQueues = new Map<string, Promise<unknown>>();
@@ -1166,7 +1186,6 @@ export async function updateAccessDefaults(req: Request, res: Response) {
     }
 
     const access = await inAccessQueue(roomName, async () => {
-      const cacheKey = `meeting:state:${roomName}:access`;
       const state = await readAccessState(roomName);
       if (defaults !== undefined) {
         state.defaults = defaults;
@@ -1174,15 +1193,8 @@ export async function updateAccessDefaults(req: Request, res: Response) {
       if (enabledFeatures !== undefined) {
         state.enabledFeatures = { ...DEFAULT_ENABLED_FEATURES, ...enabledFeatures };
       }
-      if (meeting) {
-        const dbPayload = JSON.stringify({ defaults: state.defaults, enabledFeatures: state.enabledFeatures });
-        await prisma.meetingConfig.upsert({
-          where: { meetingId: meeting.id },
-          update: { roomDefaults: dbPayload },
-          create: { meetingId: meeting.id, roomDefaults: dbPayload },
-        });
-      }
-      await redisClient.setEx(cacheKey, 86400, JSON.stringify(state));
+      const roomDefaults = JSON.stringify({ defaults: state.defaults, enabledFeatures: state.enabledFeatures });
+      await saveAccessState(roomName, meeting.id, state, { roomDefaults });
       return state;
     });
     return res.json({ success: true, access: withoutAccountIds(access) });
@@ -1248,7 +1260,6 @@ export async function updateAccessGrants(req: Request, res: Response) {
       return res.status(403).json({ error: 'Forbidden: Only the host can grant moderator privileges' });
     }
 
-    const cacheKey = `meeting:state:${roomName}:access`;
     const result = await inAccessQueue(roomName, async () => {
       const access = await readAccessState(roomName);
       // A feature the host turned off for the whole room cannot be granted to one person.
@@ -1266,13 +1277,7 @@ export async function updateAccessGrants(req: Request, res: Response) {
         if (callerRole !== 'host' && !isAnonymousMeeting) saved.moderator = !!access.grants[accountId]?.moderator;
         access.grants[accountId] = saved;
       }
-      const userGrants = JSON.stringify(access.grants);
-      await prisma.meetingConfig.upsert({
-        where: { meetingId: meeting.id },
-        update: { userGrants },
-        create: { meetingId: meeting.id, userGrants },
-      });
-      await redisClient.setEx(cacheKey, 86400, JSON.stringify(access));
+      await saveAccessState(roomName, meeting.id, access, { userGrants: JSON.stringify(access.grants) });
       return { access, savedToAccount: !!accountId };
     });
     if (!result.access) {
@@ -1284,6 +1289,66 @@ export async function updateAccessGrants(req: Request, res: Response) {
     return res.json({ success: true, access: withoutAccountIds(result.access), savedToAccount: result.savedToAccount });
   } catch (err) {
     console.error('Update access grants error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
+/** Finds the room for its host. Sends the error response and returns null for anyone else. */
+async function meetingForHost(req: Request, res: Response) {
+  const roomName = req.params.roomName as string;
+  const meeting = await prisma.meeting.findUnique({ where: { roomName } });
+  if (!meeting) {
+    res.status(404).json({ error: 'Meeting not found' });
+    return null;
+  }
+  if ((await getMeetingRoleForUser(roomName, req.user?.id)) !== 'host') {
+    res.status(403).json({ error: 'Forbidden: Only the host can manage saved moderators' });
+    return null;
+  }
+  return meeting;
+}
+
+// Seals an account for the host's list of saved moderators, so the list does not reveal account IDs.
+const SAVED_MODERATOR = 'saved moderator';
+
+/** Lists people who were promoted during a call and keep the role when they rejoin. */
+export async function getSavedModerators(req: Request, res: Response) {
+  const roomName = req.params.roomName as string;
+  try {
+    if (!(await meetingForHost(req, res))) return;
+    const access = await inAccessQueue(roomName, () => readAccessState(roomName));
+    const accountIds = Object.keys(access.grants).filter((id) => ACCOUNT_ID.test(id) && access.grants[id].moderator);
+    const users = await prisma.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, displayName: true } });
+    return res.json({
+      moderators: users.map((user) => ({ id: sealParticipantKey(user.id, roomName, SAVED_MODERATOR), name: user.displayName })),
+    });
+  } catch (err) {
+    console.error('Get saved moderators error:', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
+/** Removes a saved moderator without needing anything from that person, who may have left or changed their client. */
+export async function removeSavedModerator(req: Request, res: Response) {
+  const roomName = req.params.roomName as string;
+  try {
+    const meeting = await meetingForHost(req, res);
+    if (!meeting) return;
+    const accountId = openParticipantKey(req.body.id, roomName, SAVED_MODERATOR);
+    if (!accountId) {
+      return res.status(400).json({ error: 'Invalid moderator' });
+    }
+    await inAccessQueue(roomName, async () => {
+      const access = await readAccessState(roomName);
+      const callIds = Object.keys(access.accounts ?? {}).filter((callId) => access.accounts?.[callId] === accountId);
+      for (const id of [accountId, ...callIds]) {
+        access.grants[id] = { ...access.grants[id], moderator: false };
+      }
+      await saveAccessState(roomName, meeting.id, access, { userGrants: JSON.stringify(access.grants) });
+    });
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Remove saved moderator error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 }
