@@ -8,7 +8,11 @@ const { db, cache, prismaMock } = vi.hoisted(() => {
     db,
     cache,
     prismaMock: {
-      user: { findUnique: vi.fn(findUser), findFirst: vi.fn(findUser) },
+      user: {
+        findUnique: vi.fn(findUser),
+        findFirst: vi.fn(findUser),
+        findMany: vi.fn(async ({ where }: any) => db.users.filter((u) => where.id.in.includes(u.id))),
+      },
       meeting: { findUnique: vi.fn(async () => structuredClone(db.meeting)) },
       meetingConfig: { upsert: vi.fn(async ({ update }: any) => Object.assign(db.meeting.configs, update)) },
       $transaction: vi.fn(async () => [structuredClone(db.meeting)]),
@@ -21,14 +25,16 @@ vi.mock('../../server/src/config/redis.js', () => ({
   redisClient: {
     get: vi.fn(async (key: string) => cache.get(key) ?? null),
     set: vi.fn(async (key: string, value: string) => cache.set(key, value)),
+    del: vi.fn(async (key: string) => Number(cache.delete(key))),
     setEx: vi.fn(async (key: string, _ttl: number, value: string) => cache.set(key, value)),
   },
 }));
 
 const api = await import('../../server/src/controllers/meetingController.js');
+const { redisClient } = await import('../../server/src/config/redis.js');
 
 const host = { id: '11111111-1111-4111-8111-111111111111', email: 'host@example.com' };
-const alice = { id: '22222222-2222-4222-8222-222222222222', email: 'alice@example.com' };
+const alice = { id: '22222222-2222-4222-8222-222222222222', email: 'alice@example.com', displayName: 'Alice' };
 const mallory = { id: '33333333-3333-4333-8333-333333333333', email: 'mallory@example.com' };
 const accessKey = 'meeting:state:demo:access';
 
@@ -36,7 +42,7 @@ async function send(handler: (req: any, res: any) => unknown, user: unknown, bod
   const res: any = { statusCode: 200, body: undefined };
   res.status = (code: number) => Object.assign(res, { statusCode: code });
   res.json = (payload: unknown) => Object.assign(res, { body: payload });
-  await handler({ params: { roomName: 'demo' }, body, user, headers: {} }, res);
+  await handler({ params: { roomName: 'demo', id: 'm-1' }, body, user, headers: {} }, res);
   return res as { statusCode: number; body: any };
 }
 const register = async (user: unknown, callId: string) => (await send(api.registerParticipant, user, { callId })).body;
@@ -85,6 +91,52 @@ describe('permissions granted during a call', () => {
     await grant(host, 'aaaa1111', 'tampered-key-that-is-long-enough-to-look-real-1234567890', { moderator: false });
     expect(await roleOf(alice)).toBe('attendee');
     expect((await grant(host, 'bbbb2222', undefined, { moderator: false })).body.savedToAccount).toBe(false);
+  });
+
+  it('lets the host remove a saved moderator who rejoined without a key', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await grant(host, 'aaaa1111', participantKey, { moderator: true, notes: false });
+    cache.clear();
+    await grant(host, 'bbbb2222', undefined, { moderator: false });
+    expect(await roleOf(alice)).toBe('moderator');
+
+    const { moderators } = (await send(api.getSavedModerators, host)).body;
+    expect(moderators).toEqual([{ id: expect.any(String), name: 'Alice' }]);
+    expect(JSON.stringify(moderators)).not.toContain(alice.id);
+    expect((await send(api.removeSavedModerator, host, { id: moderators[0].id })).statusCode).toBe(200);
+
+    expect(await roleOf(alice)).toBe('attendee');
+    expect((await send(api.getSavedModerators, host)).body.moderators).toEqual([]);
+    expect((await register(alice, 'cccc3333')).grants).toEqual({ moderator: false, notes: false });
+    for (const change of [api.updateMeeting, api.cancelMeeting]) expect((await send(change, alice, { title: 'x' })).statusCode).toBe(403);
+  });
+
+  it('also demotes the current call ID when a saved moderator is removed', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await grant(host, 'aaaa1111', participantKey, { moderator: true });
+    const [{ id }] = (await send(api.getSavedModerators, host)).body.moderators;
+    await send(api.removeSavedModerator, host, { id });
+    expect((await send(api.getAccessState, mallory)).body.grants).toEqual({ aaaa1111: { moderator: false } });
+  });
+
+  it('keeps the list of saved moderators for the host', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await grant(host, 'aaaa1111', participantKey, { moderator: true });
+    for (const handler of [api.getSavedModerators, api.removeSavedModerator]) expect((await send(handler, alice)).statusCode).toBe(403);
+    expect((await send(api.removeSavedModerator, host, { id: participantKey })).statusCode).toBe(400);
+    db.meeting = null;
+    for (const handler of [api.getSavedModerators, api.removeSavedModerator]) expect((await send(handler, host)).statusCode).toBe(404);
+  });
+
+  it('does not bring back a revoked role when the cache cannot be refilled', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await grant(host, 'aaaa1111', participantKey, { moderator: true });
+    vi.mocked(redisClient.setEx).mockRejectedValueOnce(new Error('redis down'));
+    expect((await grant(host, 'aaaa1111', participantKey, { moderator: false })).statusCode).toBe(200);
+    await grant(host, 'dddd4444', undefined, { notes: false });
+    expect(await roleOf(alice)).toBe('attendee');
+    logged.mockRestore();
   });
 
   it('accepts only true or false for known permissions, and only for call IDs', async () => {

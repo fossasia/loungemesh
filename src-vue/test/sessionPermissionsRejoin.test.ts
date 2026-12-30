@@ -51,34 +51,44 @@ describe('permissions after rejoining', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('keeps working when registration fails or the room changes meanwhile', async () => {
+  it('asks again after a failure, but not once the server has answered', async () => {
     const features = useSessionFeaturesStore();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(reply({}, 503)).mockRejectedValueOnce(new Error('offline'));
+    expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(logged).toHaveBeenCalledTimes(1);
+    const first = features.registerParticipant('aaaa1111');
+    expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(await first).toBe(true);
+    expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     fetchMock.mockResolvedValueOnce(reply({}, 404));
-    expect(await features.registerParticipant('aaaa1111')).toBe(false);
-    expect(features.registrationFailed).toBe(false);
-    fetchMock.mockResolvedValueOnce(reply({}, 503));
-    expect(await features.registerParticipant('aaaa1111')).toBe(false);
-    expect(features.registrationFailed).toBe(true);
-    features.registrationFailed = false;
-    fetchMock.mockRejectedValueOnce(new Error('offline'));
-    expect(await features.registerParticipant('aaaa1111')).toBe(false);
-    expect(features.registrationFailed).toBe(true);
-    expect(logged).toHaveBeenCalled();
-    const pending = features.registerParticipant('aaaa1111');
+    expect(await features.registerParticipant('bbbb2222')).toBe(false);
+    expect([features.registeredCallId, features.participantKey, features.savedGrants]).toEqual(['bbbb2222', '', {}]);
+    logged.mockRestore();
+  });
+
+  it('ignores a late answer for an earlier call ID or room', async () => {
+    const features = useSessionFeaturesStore();
+    let answer = (_reply: unknown) => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const earlier = features.registerParticipant('aaaa1111');
+    expect(await features.registerParticipant('bbbb2222')).toBe(true);
+    answer(reply({ participantKey: 'old', grants: {} }));
+    expect(await earlier).toBe(false);
+    expect([features.registeredCallId, features.participantKey]).toEqual(['bbbb2222', 'key-1']);
+    const pending = features.registerParticipant('cccc3333');
     features.currentRoomName = 'other';
     expect(await pending).toBe(false);
-    features.currentRoomName = 'demo room';
-    for (const late of [Promise.resolve(reply({ participantKey: 'old' })), Promise.resolve(reply({}, 503)), Promise.reject(new Error('offline'))]) {
-      useLocalStore().id = 'aaaa1111';
-      fetchMock.mockReturnValueOnce(late);
-      const earlier = features.registerParticipant('aaaa1111');
-      useLocalStore().id = 'bbbb2222';
-      expect(await earlier).toBe(false);
-      expect(features.registrationFailed).toBe(false);
-    }
-    expect(features.participantKey).toBe('');
-    logged.mockRestore();
+    expect(features.registeredCallId).toBe('bbbb2222');
+  });
+
+  it('does not announce the previous key after a reconnect', async () => {
+    const features = useSessionFeaturesStore();
+    await features.registerParticipant('aaaa1111');
+    expect(JSON.parse(buildHelloCommand('aaaa1111')).participantKey).toBe('key-1');
+    expect(JSON.parse(buildHelloCommand('bbbb2222')).participantKey).toBeUndefined();
   });
 
   it('drops moderator controls when the host demotes someone who was not invited as a moderator', () => {
@@ -95,59 +105,70 @@ describe('permissions after rejoining', () => {
     expect(features.isModerator).toBe(false);
   });
 
-  it('accepts a participant key only from its sender and passes it on with a grant', () => {
+  it('accepts a participant key only from its sender', () => {
     const conference = useConferenceStore();
     const value = JSON.stringify({ id: 'bbbb2222', participantKey: 'key-2' });
     handleSessionCommand('hello', { value });
-    expect(conference.users.bbbb2222.participantKey).toBeUndefined();
     handleSessionCommand('hello', { value }, 'cccc3333');
     expect(conference.users.bbbb2222.participantKey).toBeUndefined();
     handleSessionCommand('hello', { value }, 'bbbb2222');
     expect(conference.users.bbbb2222.participantKey).toBe('key-2');
-    window.history.pushState({}, '', '/session/demo');
-    fetchMock.mockClear();
-    useSessionFeaturesStore().setUserGrant('dddd4444', 'notes', false);
-    const early = JSON.stringify({ id: 'dddd4444', participantKey: 'key-4' });
-    handleSessionCommand('hello', { value: early }, 'dddd4444');
-    handleSessionCommand('hello', { value: early }, 'dddd4444');
-    expect(fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).participantKey)).toEqual([undefined, 'key-4']);
-    useSessionFeaturesStore().setUserGrant('bbbb2222', 'notes', false);
-    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toEqual({ userId: 'bbbb2222', grants: { notes: false }, participantKey: 'key-2' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('announces the key after joining and retries after a failure', async () => {
+  it('sends a change again with each new key until it reaches the account', async () => {
+    window.history.pushState({}, '', '/session/demo');
+    const features = useSessionFeaturesStore();
+    const hello = (key: string) => handleSessionCommand('hello', { value: JSON.stringify({ id: 'bbbb2222', participantKey: key }) }, 'bbbb2222');
+    const sentKeys = () => fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).participantKey);
+    fetchMock.mockResolvedValue(reply({ savedToAccount: false }));
+    features.setUserGrant('bbbb2222', 'notes', false);
+    hello('old-key');
+    hello('old-key');
+    await flushPromises();
+    expect(sentKeys()).toEqual([undefined, 'old-key']);
+    fetchMock.mockResolvedValue(reply({ savedToAccount: true }));
+    hello('new-key');
+    await flushPromises();
+    hello('newer-key');
+    expect(sentKeys()).toEqual([undefined, 'old-key', 'new-key']);
+  });
+
+  it('keeps a newer change pending when an older one is confirmed', () => {
+    const features = useSessionFeaturesStore();
+    features.setUserGrant('bbbb2222', 'notes', false);
+    features.setUserGrant('bbbb2222', 'poll', false);
+    features.confirmGrant('bbbb2222', 1, true);
+    expect(features.unsavedGrants).toEqual({ bbbb2222: 2 });
+    features.confirmGrant('bbbb2222', 2, true);
+    expect(features.unsavedGrants).toEqual({});
+  });
+
+  it('registers on the heartbeat when sign-in finishes after joining', async () => {
     vi.useFakeTimers();
     try {
       const engine = getMediaEngineInstance();
       const jitsi = getJitsiTestContext();
       const events = jitsi.jsMeet.events;
       const features = useSessionFeaturesStore();
+      const auth = useAuthStore();
       features.lobbyEnabled = false;
+      auth.isAuthenticated = false;
       wireStoreSync(engine);
       await engine.connect();
       jitsi.connection._fire(events.connection.CONNECTION_ESTABLISHED);
       await engine.joinRoom('room', 'Alice', {});
       const sendCommand = vi.spyOn(engine, 'sendCommand');
       const announced = () => sendCommand.mock.calls.filter(([name, value]) => name === 'hello' && value.includes('key-1'));
-      const register = vi
-        .spyOn(features, 'registerParticipant')
-        .mockImplementationOnce(async () => {
-          features.registrationFailed = true;
-          return false;
-        })
-        .mockImplementationOnce(async () => {
-          features.registrationFailed = false;
-          features.participantKey = 'key-1';
-          return true;
-        });
+      const registrations = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/participants'));
       jitsi.conference._fire(events.conference.CONFERENCE_JOINED);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(announced()).toHaveLength(0);
       await vi.advanceTimersByTimeAsync(5000);
-      expect(announced()).toHaveLength(1);
+      expect(registrations()).toHaveLength(0);
+      auth.isAuthenticated = true;
       await vi.advanceTimersByTimeAsync(5000);
-      expect(register).toHaveBeenCalledTimes(2);
-      expect(JSON.parse(buildHelloCommand('aaaa1111')).participantKey).toBe('key-1');
+      expect(announced().length).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(registrations()).toHaveLength(1);
     } finally {
       vi.clearAllTimers();
       vi.useRealTimers();
