@@ -79,6 +79,55 @@ describe('permissions granted during a call', () => {
     expect(await roleOf(mallory)).toBe('attendee');
   });
 
+  it('demotes a moderator who stops sending a valid key', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    expect((await grant(host, 'aaaa1111', participantKey, { moderator: true })).body.savedToAccount).toBe(true);
+    await grant(host, 'aaaa1111', 'tampered-key-that-is-long-enough-to-look-real-1234567890', { moderator: false });
+    expect(await roleOf(alice)).toBe('attendee');
+    expect((await grant(host, 'bbbb2222', undefined, { moderator: false })).body.savedToAccount).toBe(false);
+  });
+
+  it('accepts only true or false for known permissions, and only for call IDs', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await grant(host, 'aaaa1111', participantKey, { moderator: true });
+    for (const grants of [{ moderator: 1 }, { notes: 'yes' }, { admin: true }, null, 'notes'] as any[]) {
+      expect((await grant(alice, 'aaaa1111', participantKey, grants)).statusCode).toBe(400);
+    }
+    expect((await grant(alice, mallory.id, undefined, { notes: false })).statusCode).toBe(400);
+    expect((await send(api.registerParticipant, alice, { callId: mallory.id })).statusCode).toBe(400);
+  });
+
+  it('keeps every change when several arrive at once', async () => {
+    const { participantKey } = await register(alice, 'aaaa1111');
+    await Promise.all([
+      grant(host, 'aaaa1111', participantKey, { moderator: true }),
+      grant(host, 'cccc3333', undefined, { notes: false }),
+      send(api.updateAccessDefaults, host, { enabledFeatures: { poll: false } }),
+      send(api.getAccessState, mallory),
+      grant(host, 'dddd4444', undefined, { whiteboard: false }),
+    ]);
+    const { body } = await send(api.getAccessState, mallory);
+    expect(Object.keys(body.grants).sort()).toEqual(['aaaa1111', 'cccc3333', 'dddd4444']);
+    expect(body.enabledFeatures.poll).toBe(false);
+    expect(body.accounts).toBeUndefined();
+    expect(await roleOf(alice)).toBe('moderator');
+  });
+
+  it('leaves the cache alone when the database rejects a change, then accepts the next one', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    prismaMock.meetingConfig.upsert.mockRejectedValueOnce(new Error('database down'));
+    expect((await grant(host, 'aaaa1111', undefined, { notes: false })).statusCode).toBe(500);
+    expect(cache.has(accessKey)).toBe(false);
+    expect((await grant(host, 'aaaa1111', undefined, { notes: false })).statusCode).toBe(200);
+    logged.mockRestore();
+  });
+
+  it('refuses to grant a tool that is off for the whole room', async () => {
+    await send(api.updateAccessDefaults, host, { enabledFeatures: { poll: false } });
+    const res = await grant(host, 'aaaa1111', undefined, { poll: true });
+    expect([res.statusCode, res.body.feature]).toEqual([403, 'poll']);
+  });
+
   it('does not let a moderator remove another moderator', async () => {
     const first = await register(alice, 'aaaa1111');
     const second = await register(mallory, 'cccc3333');

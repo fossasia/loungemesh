@@ -12,7 +12,7 @@ import { buildHelloCommand, handleSessionCommand } from '@/utils/sessionCommands
 
 describe('permissions after rejoining', () => {
   const fetchMock = vi.fn();
-  const reply = (body: unknown, ok = true) => ({ ok, json: async () => body });
+  const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -54,14 +54,29 @@ describe('permissions after rejoining', () => {
   it('keeps working when registration fails or the room changes meanwhile', async () => {
     const features = useSessionFeaturesStore();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fetchMock.mockResolvedValueOnce(reply({}, false));
+    fetchMock.mockResolvedValueOnce(reply({}, 404));
     expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(features.registrationFailed).toBe(false);
+    fetchMock.mockResolvedValueOnce(reply({}, 503));
+    expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(features.registrationFailed).toBe(true);
+    features.registrationFailed = false;
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     expect(await features.registerParticipant('aaaa1111')).toBe(false);
+    expect(features.registrationFailed).toBe(true);
     expect(logged).toHaveBeenCalled();
     const pending = features.registerParticipant('aaaa1111');
     features.currentRoomName = 'other';
     expect(await pending).toBe(false);
+    features.currentRoomName = 'demo room';
+    for (const late of [Promise.resolve(reply({ participantKey: 'old' })), Promise.resolve(reply({}, 503)), Promise.reject(new Error('offline'))]) {
+      useLocalStore().id = 'aaaa1111';
+      fetchMock.mockReturnValueOnce(late);
+      const earlier = features.registerParticipant('aaaa1111');
+      useLocalStore().id = 'bbbb2222';
+      expect(await earlier).toBe(false);
+      expect(features.registrationFailed).toBe(false);
+    }
     expect(features.participantKey).toBe('');
     logged.mockRestore();
   });
@@ -90,42 +105,52 @@ describe('permissions after rejoining', () => {
     handleSessionCommand('hello', { value }, 'bbbb2222');
     expect(conference.users.bbbb2222.participantKey).toBe('key-2');
     window.history.pushState({}, '', '/session/demo');
+    fetchMock.mockClear();
+    useSessionFeaturesStore().setUserGrant('dddd4444', 'notes', false);
+    const early = JSON.stringify({ id: 'dddd4444', participantKey: 'key-4' });
+    handleSessionCommand('hello', { value: early }, 'dddd4444');
+    handleSessionCommand('hello', { value: early }, 'dddd4444');
+    expect(fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).participantKey)).toEqual([undefined, 'key-4']);
     useSessionFeaturesStore().setUserGrant('bbbb2222', 'notes', false);
     expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toEqual({ userId: 'bbbb2222', grants: { notes: false }, participantKey: 'key-2' });
   });
 
-  it('announces the key after joining, unless the call ID has changed', async () => {
-    const engine = getMediaEngineInstance();
-    const jitsi = getJitsiTestContext();
-    const events = jitsi.jsMeet.events;
-    const features = useSessionFeaturesStore();
-    features.lobbyEnabled = false;
-    wireStoreSync(engine);
-    await engine.connect();
-    jitsi.connection._fire(events.connection.CONNECTION_ESTABLISHED);
-    await engine.joinRoom('room', 'Alice', {});
-    await flushPromises();
-    const sendCommand = vi.spyOn(engine, 'sendCommand');
-    const announced = () => sendCommand.mock.calls.filter(([name, value]) => name === 'hello' && value.includes('key-1'));
-
-    let finish = (_linked: boolean) => {};
-    const register = vi.spyOn(features, 'registerParticipant').mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-    jitsi.conference._fire(events.conference.CONFERENCE_JOINED);
-    useLocalStore().id = 'changed';
-    features.participantKey = 'key-1';
-    sendCommand.mockClear();
-    finish(true);
-    await flushPromises();
-    expect(announced()).toHaveLength(0);
-
-    features.participantKey = '';
-    register.mockImplementationOnce(async () => {
-      features.participantKey = 'key-1';
-      return true;
-    });
-    jitsi.conference._fire(events.conference.CONFERENCE_JOINED);
-    await flushPromises();
-    expect(announced()).toHaveLength(1);
-    expect(JSON.parse(buildHelloCommand('aaaa1111')).participantKey).toBe('key-1');
+  it('announces the key after joining and retries after a failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const engine = getMediaEngineInstance();
+      const jitsi = getJitsiTestContext();
+      const events = jitsi.jsMeet.events;
+      const features = useSessionFeaturesStore();
+      features.lobbyEnabled = false;
+      wireStoreSync(engine);
+      await engine.connect();
+      jitsi.connection._fire(events.connection.CONNECTION_ESTABLISHED);
+      await engine.joinRoom('room', 'Alice', {});
+      const sendCommand = vi.spyOn(engine, 'sendCommand');
+      const announced = () => sendCommand.mock.calls.filter(([name, value]) => name === 'hello' && value.includes('key-1'));
+      const register = vi
+        .spyOn(features, 'registerParticipant')
+        .mockImplementationOnce(async () => {
+          features.registrationFailed = true;
+          return false;
+        })
+        .mockImplementationOnce(async () => {
+          features.registrationFailed = false;
+          features.participantKey = 'key-1';
+          return true;
+        });
+      jitsi.conference._fire(events.conference.CONFERENCE_JOINED);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(announced()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(announced()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(register).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(buildHelloCommand('aaaa1111')).participantKey).toBe('key-1');
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });
