@@ -133,6 +133,7 @@ Hosts can open the **Room Settings Modal** to configure:
 2. Input meeting title, description, date/time, and recurrence rules (Daily, Weekly, Monthly).
 3. Add guest and moderator email addresses for automatic calendar invites. Enter, comma, or space adds an address. Tab and Shift+Tab also add valid addresses while moving focus through the form. Invalid addresses stay in the field with an inline error and do not block keyboard navigation.
 4. If connected to Google Calendar, the meeting synchronizes two-way with AES-256 encrypted OAuth credentials.
+5. Invitation emails and the calendar feed use one fixed event ID per meeting, so an edit updates the event guests already have instead of adding another.
 
 ---
 
