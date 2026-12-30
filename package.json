@@ -45,7 +45,7 @@
     "vue-tsc": "^3.4.4"
   },
   "dependencies": {
-    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/ffmpeg": "^0.13.0",
     "@ffmpeg/util": "^0.12.2",
     "@lucide/vue": "^1.94.0",
     "@tiptap/extension-collaboration": "^3.35.2",
