@@ -46,6 +46,9 @@ function sanitizeMeetingConfig(configs: any) {
 - **Feature revoke**: Room-wide tools are the host's switch. A moderator can revoke or restore one person, not change the room-wide switch. Apply an access or config command only from the host, a moderator grant, a moderator email, or the matching host email. Ignore a command from anyone else.
 - **Lobby media**: Until a person is admitted, do not publish their camera or microphone, and do not play or show their tracks to people already in the room. The client treats the lobby as on until room config says otherwise.
 
+### Permissions granted during a call
+Jitsi call IDs change on every join, so permissions must be saved under the account ID. Never take that account from the email in an XMPP message, which clients report themselves. A signed-in participant registers its call ID (`POST /state/:roomName/participants`) and sends the returned `participantKey` in `hello`. The host passes the key on with a grant, and the server accepts it only for the call ID it was issued for. Clients must ignore a key whose message sender is not that participant. Account IDs are removed from access responses.
+
 ---
 
 ## 3. Token & Secret Encryption
