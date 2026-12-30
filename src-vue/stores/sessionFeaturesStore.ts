@@ -41,6 +41,7 @@ function gatedFeatureAllowed(
     capabilities: string[];
     userRole: 'host' | 'moderator' | 'attendee';
     userGrants: Record<string, Partial<UserGrants>>;
+    savedGrants: Partial<UserGrants>;
   },
   feature: 'chat' | 'notes' | 'whiteboard' | 'poll',
   capability?: string,
@@ -52,7 +53,7 @@ function gatedFeatureAllowed(
   }
   const local = useLocalStore();
   if (!local.id) return true;
-  return store.userGrants[local.id]?.[feature] !== false;
+  return (store.userGrants[local.id]?.[feature] ?? store.savedGrants[feature]) !== false;
 }
 
 export type LobbyEntry = { id: string; name: string; email?: string; reason?: string };
@@ -138,6 +139,10 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     whiteboardSnapshots: [] as Array<WhiteboardStroke[]>,
     roomDefaults: defaultUserGrants(),
     userGrants: {} as Record<string, Partial<UserGrants>>,
+    /** What the host saved for this account earlier. Changes made during this call take priority. */
+    savedGrants: {} as Partial<UserGrants>,
+    /** Lets the server link this call ID to the signed-in account. */
+    participantKey: '',
     panel: '' as '' | 'reactions' | 'poll' | 'moderator' | 'participants' | 'notes' | 'whiteboard' | 'chat',
     moderatorTab: 'room' as 'room' | 'people',
     pendingHostClaim: false,
@@ -715,7 +720,11 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
         fetch(`/api/meetings/state/${roomName}/access/grants`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId, grants: this.userGrants[userId] }),
+          body: JSON.stringify({
+            userId,
+            grants: this.userGrants[userId],
+            participantKey: useConferenceStore().users[userId]?.participantKey,
+          }),
         }).catch((err) => console.error('Failed to save user grants:', err));
       }
       /* v8 ignore stop */
@@ -731,6 +740,34 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       if (data.userId && data.grants && Object.keys(data.grants).length > 0) {
         const current = this.userGrants[data.userId] ?? {};
         this.userGrants[data.userId] = { ...current, ...data.grants };
+        if (data.grants.moderator === false && data.userId === useLocalStore().id && !this.isInvitedModerator()) {
+          this.isVerifiedModerator = false;
+        }
+      }
+    },
+    isInvitedModerator(): boolean {
+      const email = (useAuthStore().user?.email || '').trim().toLowerCase();
+      return this.moderatorEmails.some((item) => item.trim().toLowerCase() === email);
+    },
+    /** Tells the server which account this call ID belongs to. Resolves to true once linked. */
+    async registerParticipant(callId: string): Promise<boolean> {
+      const roomName = this.currentRoomName;
+      if (!roomName || this.eventyayMeet || !useAuthStore().isAuthenticated) return false;
+      try {
+        const res = await fetch(`/api/meetings/state/${encodeURIComponent(roomName)}/participants`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ callId }),
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (this.currentRoomName !== roomName) return false;
+        this.participantKey = data.participantKey;
+        this.savedGrants = data.grants;
+        return true;
+      } catch (err) {
+        console.error('Failed to register participant:', err);
+        return false;
       }
     },
     bumpNotesActivity() {
@@ -871,6 +908,8 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.lobbyRejected = false;
       this.roomDefaults = defaultUserGrants();
       this.userGrants = {};
+      this.savedGrants = {};
+      this.participantKey = '';
       this.clearPollRequests();
       this.gridBackgroundUrl = '';
       this.notesTemplate = '';

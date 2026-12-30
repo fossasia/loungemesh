@@ -30,6 +30,7 @@ export function buildHelloCommand(id: string): string {
     s: local.avatarSize,
     name: conference.displayName,
     email: auth.user?.email || undefined,
+    participantKey: useSessionFeaturesStore().participantKey || undefined,
   });
 }
 
@@ -127,6 +128,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         s?: number;
         name?: string;
         email?: string;
+        participantKey?: string;
       }>(payload);
       if (!data?.id || data.id === local.id || (senderId && data.id !== senderId)) break;
       if (data.userKey) {
@@ -151,6 +153,10 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         if (!features.isVerifiedHost && !features.pendingHostClaim && sameEmail(data.email, features.hostEmail)) {
           features.setHost(data.id);
         }
+      }
+      // Accept a key only from the participant it belongs to.
+      if (senderId && data.participantKey) {
+        conference.patchUser(data.id, { participantKey: data.participantKey }, false);
       }
       features.admitParticipantEmail(data.id, data.email);
       conference.recordUserHeartbeat(data.id);

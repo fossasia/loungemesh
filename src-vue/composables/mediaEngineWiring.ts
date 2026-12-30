@@ -161,6 +161,9 @@ export function wireStoreSync(engine: MediaService): void {
       emitMediaStateSnapshot('conferenceJoined');
 
       engine.sendCommand('hello', buildHelloCommand(id));
+      void features.registerParticipant(id).then((linked) => {
+        if (linked && local.id === id) engine.sendCommand('hello', buildHelloCommand(id));
+      });
       features.resendSessionIdentity(engine);
       engine.sendCommand('hello_req', JSON.stringify({ from: id }));
 
