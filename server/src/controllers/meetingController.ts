@@ -1462,13 +1462,11 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
         (email) => !sameEmail(email, meeting.host?.email) && !emailInList(meeting.moderatorEmails, email),
       );
 
-      let current: { id: string; createdAt: Date; updatedAt: Date } = meeting;
-      if (newlyAdded.length > 0) {
-        current = await prisma.meeting.update({
-          where: { id: meeting.id },
-          data: { guestEmails: mergedGuests },
-        });
-      }
+      // The host may have edited the meeting since it was read, so send the details that belong to the saved version.
+      const current =
+        newlyAdded.length > 0
+          ? await prisma.meeting.update({ where: { id: meeting.id }, data: { guestEmails: mergedGuests } })
+          : meeting;
       await redisClient.setEx(invitesKey, 86400, JSON.stringify(mergedGuests));
 
       const recipientsToNotify = newlyAdded.length > 0 ? newlyAdded : validEmails;
@@ -1478,32 +1476,32 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
         req.user?.email || meeting.host?.email || 'noreply@loungemesh.com';
 
       let emailSent = false;
-      if (meeting.isScheduled && meeting.startTime && meeting.endTime) {
-        if (meeting.googleEventId) {
+      if (current.isScheduled && current.startTime && current.endTime) {
+        if (current.googleEventId) {
           await syncGoogleCalendarEvent(
             meeting.hostId,
             {
-              title: meeting.title,
-              description: meeting.description,
-              roomName: meeting.roomName,
-              startTime: meeting.startTime,
-              endTime: meeting.endTime,
-              recurrence: meeting.recurrence,
+              title: current.title,
+              description: current.description,
+              roomName: current.roomName,
+              startTime: current.startTime,
+              endTime: current.endTime,
+              recurrence: current.recurrence,
               guestEmails: mergedGuests,
-              moderatorEmails: meeting.moderatorEmails,
+              moderatorEmails: current.moderatorEmails,
             },
-            meeting.googleEventId,
+            current.googleEventId,
             req,
           );
           emailSent = true;
         } else {
           await sendMeetingInvitation({
             ...calendarEventIdentity(current),
-            title: meeting.title,
-            roomName: meeting.roomName,
-            startTime: meeting.startTime,
-            endTime: meeting.endTime,
-            recurrence: meeting.recurrence || 'NONE',
+            title: current.title,
+            roomName: current.roomName,
+            startTime: current.startTime,
+            endTime: current.endTime,
+            recurrence: current.recurrence || 'NONE',
             guestEmails: recipientsToNotify,
             hostName: inviterName,
             hostEmail: inviterEmail,
