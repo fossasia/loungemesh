@@ -14,6 +14,7 @@ export interface ScheduledMeeting {
   recurrence: string | null;
   googleEventId?: string | null;
   guestEmails?: string[];
+  moderatorEmails?: string[];
   hostId: string;
   configs?: {
     lobbyForm?: 'name' | 'details' | string | null;
