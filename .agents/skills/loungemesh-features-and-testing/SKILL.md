@@ -48,7 +48,7 @@ When developing or modifying features, verify that the following user flows func
 7. **Scheduling & Calendar Sync**:
    - Meeting schedule modal with recurrence rules and email invites.
    - Guest and moderator email fields must allow native Tab and Shift+Tab focus navigation while committing valid email drafts. Invalid drafts retain inline errors without trapping focus. Enter, comma, and space still add emails without submitting the form. Browser regressions are in `e2e/scheduler-keyboard.spec.ts`.
-   - Every `.ics` file must take its `UID` and `SEQUENCE` from `calendarEventIdentity` (`server/src/utils/calendarEvent.ts`). Without a fixed UID, calendar apps add a second event after each edit.
+   - Every `.ics` file must take its `UID` and `SEQUENCE` from `calendarEventIdentity` (`server/src/utils/calendarEvent.ts`). Without a fixed UID, calendar apps add a second event after each edit. The organizer must always be the meeting host, even when a moderator sends the invitation, or calendar apps reject later updates.
    - Google Calendar two-way synchronization via AES-256 encrypted OAuth.
 8. **Network Resilience & Recovery**:
    - Automatic WebRTC reconnection on network drop.
