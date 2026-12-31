@@ -58,6 +58,33 @@ describe('splitMessage', () => {
     ]);
   });
 
+  it('leaves a trailing !, ?, : or ; outside the link', () => {
+    expect(
+      splitMessage('Notes: https://example.org/notes; demo: https://example.org/demo! ok?'),
+    ).toEqual([
+      { text: 'Notes: ' },
+      { text: 'https://example.org/notes', href: 'https://example.org/notes' },
+      { text: '; demo: ' },
+      { text: 'https://example.org/demo', href: 'https://example.org/demo' },
+      { text: '! ok?' },
+    ]);
+    expect(splitMessage('Did you see https://example.org/guide?')).toEqual([
+      { text: 'Did you see ' },
+      { text: 'https://example.org/guide', href: 'https://example.org/guide' },
+      { text: '?' },
+    ]);
+    expect(splitMessage('Read https://example.org/faq:')).toEqual([
+      { text: 'Read ' },
+      { text: 'https://example.org/faq', href: 'https://example.org/faq' },
+      { text: ':' },
+    ]);
+  });
+
+  it('keeps ?, !, : and ; inside the URL', () => {
+    const url = 'https://example.org:8443/a;b?q=1&x=!y:z';
+    expect(splitMessage(`${url}!?`)).toEqual([{ text: url, href: url }, { text: '!?' }]);
+  });
+
   it('leaves a scheme followed only by punctuation as plain text', () => {
     expect(splitMessage('Try https://...')).toEqual([{ text: 'Try https://...' }]);
   });
