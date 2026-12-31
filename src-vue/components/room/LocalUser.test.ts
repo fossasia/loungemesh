@@ -140,6 +140,83 @@ describe('LocalUser', () => {
     wrapper.unmount();
   });
 
+  it('detaches preview without stopping tracks on stage entry and reattaches camera video after leaving stage', async () => {
+    await connectAndJoinTestConference();
+    const local = useLocalStore();
+    const features = useSessionFeaturesStore();
+    const track = makeTrack('video');
+    const detachSpy = vi.spyOn(track, 'detach');
+    const stopSpy = vi.fn();
+
+    local.setMyID('presenter');
+    local.video = track;
+    local.videoType = 'camera';
+    local.cameraOff = false;
+
+    const { wrapper } = await mountWithApp(LocalUser);
+    await nextTick();
+    await flushPromises();
+
+    const firstVideo = wrapper.find('video.vid').element as HTMLVideoElement;
+    expect(track.attach).toHaveBeenCalledWith(firstVideo);
+    Object.defineProperty(firstVideo, 'srcObject', {
+      configurable: true,
+      writable: true,
+      value: { getTracks: () => [{ stop: stopSpy }] },
+    });
+
+    features.stageOccupantId = 'presenter';
+    local.onStage = true;
+    await nextTick();
+    await flushPromises();
+
+    expect(detachSpy).toHaveBeenCalledWith(firstVideo);
+    expect(stopSpy).not.toHaveBeenCalled();
+    expect(firstVideo.srcObject).toBeNull();
+    expect(wrapper.find('video.vid').exists()).toBe(false);
+
+    track.attach.mockClear();
+    features.stageOccupantId = '';
+    local.onStage = false;
+    await nextTick();
+    await flushPromises();
+
+    const remountedVideo = wrapper.find('video.vid').element as HTMLVideoElement;
+    expect(track.attach).toHaveBeenCalledWith(remountedVideo);
+    wrapper.unmount();
+  });
+
+  it('cancels a pending stage-exit attach when re-entering stage before nextTick', async () => {
+    await connectAndJoinTestConference();
+    const local = useLocalStore();
+    const features = useSessionFeaturesStore();
+    const track = makeTrack('video');
+
+    local.setMyID('presenter');
+    local.video = track;
+    local.videoType = 'camera';
+    local.cameraOff = false;
+    features.stageOccupantId = 'presenter';
+    local.onStage = true;
+
+    const { wrapper } = await mountWithApp(LocalUser);
+    await nextTick();
+    await flushPromises();
+    track.attach.mockClear();
+
+    features.stageOccupantId = '';
+    local.onStage = false;
+    features.stageOccupantId = 'presenter';
+    local.onStage = true;
+
+    await nextTick();
+    await flushPromises();
+
+    expect(track.attach).not.toHaveBeenCalled();
+    expect(wrapper.find('video.vid').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('shows mute control while on stage', async () => {
     await connectAndJoinTestConference();
     const local = useLocalStore();

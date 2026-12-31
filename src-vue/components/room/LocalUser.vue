@@ -56,7 +56,7 @@ const reaction = computed(() => (local.id ? features.userReactions[local.id]?.em
 const handUp = computed(() => features.handRaised);
 const isStageOccupant = computed(() => features.isLocalStageOccupant);
 
-function releaseVideoPreview() {
+function releaseVideoPreview(stopTracks = true) {
   if (attachedVideoTrack && videoEl.value) {
     try {
       attachedVideoTrack.detach?.(videoEl.value);
@@ -65,7 +65,7 @@ function releaseVideoPreview() {
     }
   }
   attachedVideoTrack = undefined;
-  clearMediaElement(videoEl.value, { stopTracks: true });
+  clearMediaElement(videoEl.value, { stopTracks });
 }
 
 function attach() {
@@ -79,7 +79,7 @@ function attach() {
   }
   if (!showCameraVideo.value) {
     releaseVideoPreview();
-  } else if (local.video && videoEl.value) {
+  } else if (!showAvatar.value && local.video && videoEl.value) {
     mediaDebugVideoElement('LocalUser', 'attach:before', local.id || 'local', videoEl.value, {
       cameraOff: local.cameraOff,
       trackMuted: local.video.isMuted?.(),
@@ -112,10 +112,22 @@ function detach() {
   clearMediaElement(audioEl.value);
 }
 
+let watchSeq = 0;
+
 watch(
-  () => [local.video, local.cameraOff, showCameraVideo.value],
+  () => [local.video, local.cameraOff, showCameraVideo.value, showAvatar.value],
   async () => {
+    const seq = ++watchSeq;
+    if (!showCameraVideo.value) {
+      releaseVideoPreview(true);
+      return;
+    }
+    if (showAvatar.value) {
+      releaseVideoPreview(false);
+      return;
+    }
     await nextTick();
+    if (seq !== watchSeq) return;
     attach();
   },
   { flush: 'sync' },
