@@ -30,7 +30,7 @@ import type { NotesCommand } from '@/utils/notesSync';
 import { decodeNotesFromWire } from '@/utils/notesSync';
 import type { RoomBackgroundCommand } from '@/utils/roomBackgroundSync';
 import { broadcastHostRoomSettings } from '@/utils/hostRoomSettings';
-import { broadcastYjsState, notesDocumentHasContent, seedNotesDocument } from '@/utils/notesYjsSync';
+import { broadcastYjsState, broadcastYjsUpdate, notesDocumentHasContent, seedNotesDocument } from '@/utils/notesYjsSync';
 
 function gatedFeatureAllowed(
   store: {
@@ -132,7 +132,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     roomBgAssembly: null as { total: number; parts: Record<number, string> } | null,
     notesAssembly: null as { total: number; parts: Record<number, string> } | null,
     ydoc: new Y.Doc(),
-    yjsAssembly: null as { total: number; parts: Record<number, string> } | null,
+    yjsAssemblies: {} as Record<string, { total: number; parts: Record<number, string> }>,
     _yjsListener: null as ((update: Uint8Array, origin: any) => void) | null,
     whiteboardStrokes: [] as WhiteboardStroke[],
     whiteboardSnapshots: [] as Array<WhiteboardStroke[]>,
@@ -684,6 +684,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
     /** Replace shared notes with the room template. Host or moderator. */
     resetSharedNotesToTemplate(): boolean {
       if ((!this.isHost && !this.isModerator) || !this.notesTemplate.trim()) return false;
+      seedNotesDocument(this.ydoc, this.notesTemplate);
       this.updateSharedNotes(this.notesTemplate, true);
       return true;
     },
@@ -882,7 +883,7 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this.notesAssembly = null;
       this.ydoc.destroy();
       this.ydoc = new Y.Doc();
-      this.yjsAssembly = null;
+      this.yjsAssemblies = {};
       this.notesActivitySeq = 0;
       this.notesSeenSeq = 0;
       this.whiteboardActivitySeq = 0;
@@ -1341,35 +1342,63 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
       this._yjsListener = (update: Uint8Array, origin: any) => {
         if (origin === 'remote') return;
         if (!this.canUseNotes) return;
-        const base64 = btoa(String.fromCharCode(...update));
-        engine.sendCommand('notes', JSON.stringify({ action: 'yjs_update', update: base64 }));
+        broadcastYjsUpdate(engine, update);
       };
       this.ydoc.on('update', this._yjsListener);
     },
-    applyYjsCommand(command: any) {
+    applyYjsCommand(command: any, senderId = '') {
+      const transferId = typeof command.transferId === 'string' ? command.transferId : '';
+      const key = `${senderId}:${transferId}`;
       if (command.action === 'yjs_begin') {
-        this.yjsAssembly = { total: command.total, parts: {} };
+        if (!Number.isInteger(command.total) || command.total <= 0) return;
+        const keys = Object.keys(this.yjsAssemblies);
+        if (!(key in this.yjsAssemblies) && keys.length >= 32) {
+          delete this.yjsAssemblies[keys[0]!];
+        }
+        this.yjsAssemblies[key] = { total: command.total, parts: {} };
         return;
       }
       if (command.action === 'yjs_chunk') {
-        if (!this.yjsAssembly) return;
-        this.yjsAssembly.parts[command.index] = command.data;
-        if (Object.keys(this.yjsAssembly.parts).length !== this.yjsAssembly.total) return;
-        const encoded = Array.from({ length: this.yjsAssembly.total }, (_, index) => {
-          return this.yjsAssembly?.parts[index] ?? '';
-        }).join('');
-        this.yjsAssembly = null;
-        const binary = new Uint8Array(
-          atob(encoded).split('').map((c) => c.charCodeAt(0)),
-        );
-        Y.applyUpdate(this.ydoc, binary, 'remote');
+        const assembly = this.yjsAssemblies[key];
+        if (!assembly) return;
+        if (
+          !Number.isInteger(command.index) ||
+          command.index < 0 ||
+          command.index >= assembly.total ||
+          typeof command.data !== 'string'
+        ) {
+          return;
+        }
+        assembly.parts[command.index] = command.data;
+        if (Object.keys(assembly.parts).length !== assembly.total) return;
+        const chunks: string[] = [];
+        for (let index = 0; index < assembly.total; index += 1) {
+          const part = assembly.parts[index];
+          if (part === undefined) return;
+          chunks.push(part);
+        }
+        delete this.yjsAssemblies[key];
+        const encoded = chunks.join('');
+        try {
+          const binary = new Uint8Array(
+            atob(encoded).split('').map((c) => c.charCodeAt(0)),
+          );
+          Y.applyUpdate(this.ydoc, binary, 'remote');
+        } catch (err) {
+          console.error('Failed to apply chunked Yjs update:', err);
+        }
         return;
       }
       if (command.action === 'yjs_update') {
-        const binary = new Uint8Array(
-          atob(command.update).split('').map((c) => c.charCodeAt(0)),
-        );
-        Y.applyUpdate(this.ydoc, binary, 'remote');
+        if (typeof command.update !== 'string') return;
+        try {
+          const binary = new Uint8Array(
+            atob(command.update).split('').map((c) => c.charCodeAt(0)),
+          );
+          Y.applyUpdate(this.ydoc, binary, 'remote');
+        } catch (err) {
+          console.error('Failed to apply Yjs update:', err);
+        }
       }
     },
     /* v8 ignore stop */

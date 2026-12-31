@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import * as Y from 'yjs';
 import { setActivePinia, createPinia } from 'pinia';
 import { mountWithApp } from '@/test/mountApp';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
@@ -272,8 +273,55 @@ describe('SessionFeaturePanels', () => {
     await wrapper.find('.notesResetBtn').trigger('click');
     expect(features.sharedNotes).toBe('# Agenda');
     expect((wrapper.find('.notesTa').element as HTMLTextAreaElement).value).toBe('# Agenda');
-    expect(cmdSpy).toHaveBeenCalledWith('notes', JSON.stringify({ action: 'yjs_begin', total: 1 }));
+    const commands = cmdSpy.mock.calls
+      .filter(([name]) => name === 'notes')
+      .map(([, raw]) => JSON.parse(raw as string));
+    const begin = commands.find((c) => c.action === 'yjs_begin');
+    expect(begin).toEqual({ action: 'yjs_begin', total: 1, transferId: expect.any(String) });
     wrapper.unmount();
+  });
+
+  it('resets shared notes to template without RangeError for a 160 KiB Yjs template', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('host');
+    features.setHost('host');
+    const largeTemplate = 'd'.repeat(160 * 1024);
+    features.setNotesTemplate(largeTemplate);
+    features.sharedNotes = 'old content';
+    features.ydoc.getXmlFragment('default').insert(0, [new Y.XmlText('old content')]);
+    features.panel = 'notes';
+    const cmdSpy = vi.spyOn(getMediaEngineInstance(), 'sendCommand');
+    const { wrapper } = await mountPanels();
+    try {
+      await flushPromises();
+      await wrapper.find('.notesResetBtn').trigger('click');
+
+      const commands = cmdSpy.mock.calls
+        .filter(([name]) => name === 'notes')
+        .map(([, raw]) => JSON.parse(raw as string));
+      const begin = commands.find((c) => c.action === 'yjs_begin');
+      const chunks = commands.filter((c) => c.action === 'yjs_chunk');
+      expect(begin.total).toBeGreaterThan(1);
+      expect(chunks).toHaveLength(begin.total);
+      for (const chunk of chunks) {
+        expect(chunk.data.length).toBeLessThanOrEqual(8000);
+      }
+
+      const encoded = chunks
+        .sort((a, b) => a.index - b.index)
+        .map((c) => c.data)
+        .join('');
+      const binary = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+      const targetDoc = new Y.Doc();
+      Y.applyUpdate(targetDoc, binary);
+      expect(targetDoc.getXmlFragment('default').toString()).toBe(
+        `<paragraph>${largeTemplate}</paragraph>`,
+      );
+    } finally {
+      cmdSpy.mockRestore();
+      wrapper.unmount();
+    }
   });
 
   it('syncs notes draft when remote notes change', async () => {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import * as Y from 'yjs';
 import { useRoute } from 'vue-router';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
@@ -27,6 +26,7 @@ import {
   shouldPublishNotesDraft,
 } from '@/utils/sessionNotesPanel';
 import { broadcastSharedNotes } from '@/utils/notesSync';
+import { broadcastYjsState } from '@/utils/notesYjsSync';
 import HostRoomSettingsSection from '@/components/session/HostRoomSettingsSection.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import { useLocalStore } from '@/stores/localStore';
@@ -147,21 +147,7 @@ function resetNotesToTemplate() {
   features.resetSharedNotesToTemplate();
   notesDraft.value = features.sharedNotes;
 
-  const state = Y.encodeStateAsUpdate(features.ydoc);
-  const base64 = btoa(String.fromCharCode(...state));
-  const NOTES_CHUNK_SIZE = 8000;
-  const total = Math.ceil(base64.length / NOTES_CHUNK_SIZE);
-  engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total }));
-  for (let i = 0, offset = 0; offset < base64.length; i += 1, offset += NOTES_CHUNK_SIZE) {
-    engine.sendCommand(
-      'notes',
-      JSON.stringify({
-        action: 'yjs_chunk',
-        index: i,
-        data: base64.slice(offset, offset + NOTES_CHUNK_SIZE),
-      }),
-    );
-  }
+  broadcastYjsState(engine, features.ydoc);
 }
 
 function controlEmail(): string {

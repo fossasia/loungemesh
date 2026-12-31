@@ -1,5 +1,4 @@
 import { canApplyChatEdit, findChatMessage } from '@/utils/chatMessage';
-import * as Y from 'yjs';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useLocalStore } from '@/stores/localStore';
@@ -9,6 +8,7 @@ import type { WhiteboardCommand } from '@/utils/whiteboardSync';
 import { applyParticipantHandRaised, parseHandRaised } from '@/utils/sessionHandRaise';
 import { pollActivityChanged } from '@/utils/sessionPoll';
 import { playUiSound } from '@/utils/uiSounds';
+import { broadcastYjsState } from '@/utils/notesYjsSync';
 import {
   applyStageDemote,
   applyStageLayout,
@@ -324,25 +324,13 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
       if (!data) break;
       if ('action' in data && data.action) {
         if (data.action === 'yjs_request') {
-          const state = Y.encodeStateAsUpdate(features.ydoc);
-          const base64 = btoa(String.fromCharCode(...state));
-          const engine = getMediaEngineInstance();
-          const NOTES_CHUNK_SIZE = 8000;
-          const total = Math.ceil(base64.length / NOTES_CHUNK_SIZE);
-          engine.sendCommand('notes', JSON.stringify({ action: 'yjs_begin', total }));
-          for (let i = 0, offset = 0; offset < base64.length; i += 1, offset += NOTES_CHUNK_SIZE) {
-            engine.sendCommand('notes', JSON.stringify({
-              action: 'yjs_chunk',
-              index: i,
-              data: base64.slice(offset, offset + NOTES_CHUNK_SIZE),
-            }));
-          }
+          broadcastYjsState(getMediaEngineInstance(), features.ydoc);
         } else if (
           data.action === 'yjs_begin' ||
           data.action === 'yjs_chunk' ||
           data.action === 'yjs_update'
         ) {
-          features.applyYjsCommand(data);
+          features.applyYjsCommand(data, senderId);
         } else {
           features.applyNotesCommand(data);
         }
