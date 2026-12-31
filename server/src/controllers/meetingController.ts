@@ -435,6 +435,7 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
             isScheduled: true,
             startTime: true,
             endTime: true,
+            enforceLimit: true,
             recurrence: true,
             description: true,
             guestEmails: true,

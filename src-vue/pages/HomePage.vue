@@ -114,6 +114,9 @@ onMounted(() => {
 // Reactively watch for auth state changes to fetch/clear upcoming meetings
 let pollInterval: ReturnType<typeof setInterval> | null = null;
 let guestSubmitSeq = 0;
+let upcomingFetchSeq = 0;
+let lastAppliedUpcomingSeq = 0;
+let upcomingFetchEpoch = 0;
 let activeGuestLookupController: AbortController | null = null;
 
 function cancelActiveGuestLookup() {
@@ -136,6 +139,8 @@ watch(
         void fetchUpcoming();
       }, 5000);
     } else {
+      upcomingFetchEpoch++;
+      lastAppliedUpcomingSeq = upcomingFetchSeq;
       upcomingMeetings.value = [];
     }
   },
@@ -144,6 +149,8 @@ watch(
 
 onUnmounted(() => {
   cancelActiveGuestLookup();
+  upcomingFetchEpoch++;
+  lastAppliedUpcomingSeq = upcomingFetchSeq;
   if (emojiPreloadTimer) {
     clearTimeout(emojiPreloadTimer);
     emojiPreloadTimer = null;
@@ -154,10 +161,16 @@ onUnmounted(() => {
 });
 
 async function fetchUpcoming() {
+  const seq = ++upcomingFetchSeq;
+  const epoch = upcomingFetchEpoch;
   try {
     const response = await fetch('/api/meetings/upcoming');
+    if (epoch !== upcomingFetchEpoch || seq < lastAppliedUpcomingSeq) return;
     if (response.ok) {
-      upcomingMeetings.value = await response.json();
+      const data = await response.json();
+      if (epoch !== upcomingFetchEpoch || seq < lastAppliedUpcomingSeq) return;
+      lastAppliedUpcomingSeq = seq;
+      upcomingMeetings.value = data;
     }
   } catch (err) {
     console.error('Failed to fetch upcoming meetings:', err);
