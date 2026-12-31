@@ -7,6 +7,7 @@ import {
   applyVote,
   canCreatePoll,
   canVote,
+  normalizePollLabel,
   pollResultsSenderId,
   publishPollResultsToChat,
 } from '@/utils/sessionPoll';
@@ -35,7 +36,7 @@ export function useSessionPollControls() {
 
   function createPoll() {
     const opts = pollOptionDrafts.value
-      .map((l) => l.trim())
+      .map(normalizePollLabel)
       .filter(Boolean)
       .map((label, i) => ({ id: `o${i}`, label, votes: 0, voters: [] as string[] }));
     if (!canCreatePoll(pollQuestion.value, pollOptionDrafts.value)) return;
@@ -53,7 +54,7 @@ export function useSessionPollControls() {
   function requestPoll() {
     if (!canCreatePoll(pollQuestion.value, pollOptionDrafts.value)) return;
     const opts = pollOptionDrafts.value
-      .map((l) => l.trim())
+      .map(normalizePollLabel)
       .filter(Boolean);
     const id = `pr${Date.now()}`;
     const req: PollRequest = {
@@ -83,12 +84,12 @@ export function useSessionPollControls() {
 
   function approvePollRequest(request: PollRequest) {
     if (!features.canManagePoll) return;
-    const opts = request.options.map((label, i) => ({
-      id: `o${i}`,
-      label,
-      votes: 0,
-      voters: [] as string[],
-    }));
+    if (!Array.isArray(request.options) || !request.options.every((label) => typeof label === 'string')) return;
+    if (typeof request.question !== 'string' || !canCreatePoll(request.question, request.options)) return;
+    const opts = request.options
+      .map(normalizePollLabel)
+      .filter(Boolean)
+      .map((label, i) => ({ id: `o${i}`, label, votes: 0, voters: [] as string[] }));
     const poll = {
       id: `p${Date.now()}`,
       question: request.question,

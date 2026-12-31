@@ -10,6 +10,21 @@ import PollPanel from './PollPanel.vue';
 describe('PollPanel', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
+  it('blocks duplicate option labels until the host corrects them', async () => {
+    useLocalStore().setMyID('host');
+    useSessionFeaturesStore().setHost('host');
+    const { wrapper } = await mountWithApp(PollPanel);
+    await wrapper.find('#poll-question').setValue('Snack?');
+    const second = wrapper.findAll('.optionField')[1];
+    await second.setValue(' Yes ');
+    expect(wrapper.get('.primaryBtn').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('.hint').text()).toContain('different');
+    await second.setValue('No');
+    expect(wrapper.get('.primaryBtn').attributes('disabled')).toBeUndefined();
+    expect(wrapper.find('.hint').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('creates and ends polls for the host', async () => {
     const features = useSessionFeaturesStore();
     const conference = useConferenceStore();

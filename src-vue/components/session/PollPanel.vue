@@ -140,7 +140,7 @@ function optionPercent(votes: number): number {
         </div>
       </div>
 
-      <p v-if="!createReady" class="hint">Enter a question and at least two options.</p>
+      <p v-if="!createReady" class="hint">Enter a question and at least two options. Give each option a different label.</p>
       <button type="button" class="primaryBtn" :disabled="!createReady" @click="createPoll">
         Start poll
       </button>
