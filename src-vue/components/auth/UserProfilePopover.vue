@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 
 const emit = defineEmits<{
@@ -13,11 +13,19 @@ const avatarUrl = ref(auth.user?.avatarUrl || '');
 const successMsg = ref('');
 const errorMsg = ref('');
 const loading = ref(false);
+const icsUrl = ref('');
 
-const icsUrl = computed(() => {
-  if (!auth.user) return '';
-  // Return feed link (dynamic protocol & host)
-  return `${window.location.protocol}//${window.location.host}/api/calendar/feed/${auth.user.id}.ics`;
+onMounted(async () => {
+  if (!auth.user) return;
+  try {
+    const res = await fetch('/api/calendar/feed-url', { credentials: 'include' });
+    if (res.ok) {
+      const data = await res.json();
+      icsUrl.value = data.feedUrl || '';
+    }
+  } catch {
+    // Keep empty URL if feed endpoint is unreachable
+  }
 });
 
 const copied = ref(false);
