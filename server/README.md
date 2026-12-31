@@ -142,6 +142,8 @@ The scheduling form builds `guestEmails` and `moderatorEmails` lists before subm
 | `GET` | `/api/meetings/config/:roomName` | Fetch sanitized room settings (`lobbyEnabled`, `lobbyForm` of `name` or `details`, `stagePromotionEnabled`, `allowParticipantRecording`, `notesTemplate`). When `lobbyEnabled` is true, hosts and moderators admit or deny waiting participants via the single top-right `Lobby` waiting-room menu over XMPP `lobby` commands. |
 | `PUT` | `/api/meetings/config/:roomName` | Update room settings (host/moderator only). |
 
+Calendar files in invitation emails and the calendar feed take their `UID` and `SEQUENCE` from `calendarEventIdentity`, so an edited meeting updates the existing event. Events that guests received before fixed IDs were introduced have a different ID, so the next edit adds one more event and the old one has to be removed by hand.
+
 ### Real-Time Session Features (Redis-Backed)
 
 | Method | Endpoint | Description |

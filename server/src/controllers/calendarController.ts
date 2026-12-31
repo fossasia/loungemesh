@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import ics from 'ics';
 import { prisma } from '../config/db.js';
+import { calendarEventIdentity } from '../utils/calendarEvent.js';
 
 export async function getIcsFeed(req: Request, res: Response) {
   const userId = req.params.userId as string;
@@ -37,6 +38,7 @@ export async function getIcsFeed(req: Request, res: Response) {
 
       const host = req.headers.host || 'localhost:8780';
       const event: ics.EventAttributes = {
+        ...calendarEventIdentity(meet),
         title: meet.title,
         description: `Join LoungeMesh Spatial Meet: http://${host}/session/${meet.roomName}`,
         url: `http://${host}/session/${meet.roomName}`,

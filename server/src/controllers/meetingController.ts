@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/db.js';
 import { redisClient } from '../config/redis.js';
+import { calendarEventIdentity } from '../utils/calendarEvent.js';
 import { decryptToken, encryptToken } from '../utils/crypto.js';
 import { OAuth2Client } from 'google-auth-library';
 import { sendLiveMeetingInvitation, sendMeetingInvitation } from '../utils/mailer.js';
@@ -372,6 +373,7 @@ export async function createMeeting(req: Request, res: Response) {
     if (isScheduled && start && end && guests.length > 0 && !meeting.googleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: hostId } });
       await sendMeetingInvitation({
+        ...calendarEventIdentity(meeting),
         title,
         roomName,
         startTime: start,
@@ -614,6 +616,7 @@ export async function updateMeeting(req: Request, res: Response) {
     if (updated.isScheduled && start && end && allInviteEmails.length > 0 && !finalGoogleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: meeting.hostId } });
       await sendMeetingInvitation({
+        ...calendarEventIdentity(updated),
         title: updated.title,
         roomName: updated.roomName,
         startTime: start,
@@ -1459,12 +1462,11 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
         (email) => !sameEmail(email, meeting.host?.email) && !emailInList(meeting.moderatorEmails, email),
       );
 
-      if (newlyAdded.length > 0) {
-        await prisma.meeting.update({
-          where: { id: meeting.id },
-          data: { guestEmails: mergedGuests },
-        });
-      }
+      // The host may have edited the meeting since it was read, so send the details that belong to the saved version.
+      const current =
+        newlyAdded.length > 0
+          ? await prisma.meeting.update({ where: { id: meeting.id }, data: { guestEmails: mergedGuests } })
+          : meeting;
       await redisClient.setEx(invitesKey, 86400, JSON.stringify(mergedGuests));
 
       const recipientsToNotify = newlyAdded.length > 0 ? newlyAdded : validEmails;
@@ -1474,34 +1476,36 @@ export async function inviteMeetingAttendees(req: Request, res: Response) {
         req.user?.email || meeting.host?.email || 'noreply@loungemesh.com';
 
       let emailSent = false;
-      if (meeting.isScheduled && meeting.startTime && meeting.endTime) {
-        if (meeting.googleEventId) {
+      if (current.isScheduled && current.startTime && current.endTime) {
+        if (current.googleEventId) {
           await syncGoogleCalendarEvent(
             meeting.hostId,
             {
-              title: meeting.title,
-              description: meeting.description,
-              roomName: meeting.roomName,
-              startTime: meeting.startTime,
-              endTime: meeting.endTime,
-              recurrence: meeting.recurrence,
+              title: current.title,
+              description: current.description,
+              roomName: current.roomName,
+              startTime: current.startTime,
+              endTime: current.endTime,
+              recurrence: current.recurrence,
               guestEmails: mergedGuests,
-              moderatorEmails: meeting.moderatorEmails,
+              moderatorEmails: current.moderatorEmails,
             },
-            meeting.googleEventId,
+            current.googleEventId,
             req,
           );
           emailSent = true;
         } else {
           await sendMeetingInvitation({
-            title: meeting.title,
-            roomName: meeting.roomName,
-            startTime: meeting.startTime,
-            endTime: meeting.endTime,
-            recurrence: meeting.recurrence || 'NONE',
+            ...calendarEventIdentity(current),
+            title: current.title,
+            roomName: current.roomName,
+            startTime: current.startTime,
+            endTime: current.endTime,
+            recurrence: current.recurrence || 'NONE',
             guestEmails: recipientsToNotify,
             hostName: inviterName,
             hostEmail: inviterEmail,
+            organizer: meeting.host ? { name: meeting.host.displayName, email: meeting.host.email } : undefined,
             hostHeader,
             protocol: protoHeader,
           });

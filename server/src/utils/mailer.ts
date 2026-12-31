@@ -26,6 +26,8 @@ if (isSmtpConfigured) {
 }
 
 interface SendInviteParams {
+  uid: string;
+  sequence: number;
   title: string;
   roomName: string;
   startTime: Date;
@@ -34,6 +36,8 @@ interface SendInviteParams {
   guestEmails: string[];
   hostName: string;
   hostEmail: string;
+  /** Defaults to the sender. Calendar apps reject an update whose organizer has changed. */
+  organizer?: { name: string; email: string };
   hostHeader: string;
   protocol?: string;
 }
@@ -65,6 +69,8 @@ export function buildMeetingJoinUrl(
 
 export async function sendMeetingInvitation(params: SendInviteParams) {
   const {
+    uid,
+    sequence,
     title,
     roomName,
     startTime,
@@ -85,6 +91,8 @@ export async function sendMeetingInvitation(params: SendInviteParams) {
 
   // Build standard ics event properties
   const eventAttributes: ics.EventAttributes = {
+    uid,
+    sequence,
     title,
     description: `You are invited to a LoungeMesh spatial meeting.\n\nJoin Link: ${joinUrl}`,
     url: joinUrl,
@@ -96,7 +104,7 @@ export async function sendMeetingInvitation(params: SendInviteParams) {
       startTime.getUTCMinutes(),
     ],
     duration: { minutes: durationMin },
-    organizer: { name: hostName, email: hostEmail },
+    organizer: params.organizer ?? { name: hostName, email: hostEmail },
   };
 
   if (recurrence && recurrence !== 'NONE') {
