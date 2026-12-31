@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { encodeNotesForWire } from '@/utils/notesSync';
+import { DEFAULT_ENABLED_FEATURES } from '@/utils/featureAccess';
 import { useSessionFeaturesStore } from './sessionFeaturesStore';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -1652,5 +1653,187 @@ describe('sessionFeaturesStore', () => {
     expect(features.meetingDeadlineMs).toBe(30_800);
 
     vi.useRealTimers();
+  });
+
+  it('resetForLeave clears active poll, hand raise, reactions, whiteboard, notes, lobby, stage invite, and feature state', () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('local-1');
+
+    features.lobbyForm = 'details';
+    features.approveLobby('guest-1');
+    features.handRaised = true;
+    features.setReaction('u1', '👍');
+    features.applyPoll({
+      id: 'p-room-a',
+      question: 'Room A?',
+      options: [{ id: 'o0', label: 'Yes', votes: 1, voters: ['local-1'] }],
+      open: true,
+    });
+    features.myPollVote = 'o0';
+    features.sharedNotes = '# Room A notes';
+    features._yjsListener = vi.fn();
+    features.addWhiteboardStroke({
+      id: 's1',
+      color: '#000',
+      width: 2,
+      points: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+    });
+    features.clearWhiteboard();
+    features.addWhiteboardStroke({
+      id: 's2',
+      color: '#f00',
+      width: 3,
+      points: [{ x: 2, y: 2 }, { x: 3, y: 3 }],
+    });
+    features.stageInvitationPending = true;
+    features.invitedStageUserId = 'u2';
+    features.enabledFeatures = { ...DEFAULT_ENABLED_FEATURES, whiteboard: false, poll: false };
+    features.roleSnapshotToken = 'tok-a';
+
+    features.resetForLeave();
+
+    expect(features.lobbyForm).toBe('name');
+    expect(features.lobbyApproved).toEqual({});
+    expect(features.handRaised).toBe(false);
+    expect(features.userReactions).toEqual({});
+    expect(features.activePoll).toBeNull();
+    expect(features.myPollVote).toBe('');
+    expect(features.sharedNotes).toBe('');
+    expect(features._yjsListener).toBeNull();
+    expect(features.whiteboardStrokes).toEqual([]);
+    expect(features.whiteboardSnapshots).toEqual([]);
+    expect(features.stageInvitationPending).toBe(false);
+    expect(features.invitedStageUserId).toBe('');
+    expect(features.enabledFeatures).toEqual(DEFAULT_ENABLED_FEATURES);
+    expect(features.roleSnapshotToken).toBe('');
+  });
+
+  it('ignores stale /init response from an earlier session after leaving and rejoining the same room', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('local-1');
+
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    let initCall = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/same-room/init')) {
+          initCall += 1;
+          return new Promise((resolve) => {
+            if (initCall === 1) resolveFirst = resolve;
+            else resolveSecond = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false });
+      }),
+    );
+
+    try {
+      const firstFetch = features.fetchRoomConfigAndRole('same-room');
+      features.resetForLeave();
+      const secondFetch = features.fetchRoomConfigAndRole('same-room');
+
+      resolveFirst({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'old-host', isInvited: true },
+          poll: {
+            poll: {
+              id: 'stale-poll',
+              question: 'Old room poll?',
+              options: [{ id: 'o0', label: 'Yes', votes: 1, voters: ['local-1'] }],
+              open: true,
+            },
+          },
+        }),
+      });
+      await firstFetch;
+
+      expect(features.activePoll).toBeNull();
+      expect(features.myPollVote).toBe('');
+      expect(features.hostId).toBe('');
+      expect(features.isFetchingConfig).toBe(true);
+      expect(features.configLoaded).toBe(false);
+
+      resolveSecond({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'new-host', isInvited: true },
+          poll: { poll: null },
+        }),
+      });
+      await secondFetch;
+
+      expect(features.hostId).toBe('new-host');
+      expect(features.activePoll).toBeNull();
+      expect(features.isFetchingConfig).toBe(false);
+      expect(features.configLoaded).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores stale fallback poll response from an earlier session after leaving and rejoining the same room', async () => {
+    const features = useSessionFeaturesStore();
+    const local = useLocalStore();
+    local.setMyID('local-1');
+
+    let resolveStalePoll!: (value: unknown) => void;
+    let initCall = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/same-room/init')) {
+          initCall += 1;
+          if (initCall === 1) return Promise.resolve({ ok: false });
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              role: { role: 'host', hostId: 'fresh-host', isInvited: true },
+              poll: { poll: null },
+            }),
+          });
+        }
+        if (url.includes('/same-room/poll')) {
+          return new Promise((resolve) => {
+            resolveStalePoll = resolve;
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }),
+    );
+
+    try {
+      const firstFetch = features.fetchRoomConfigAndRole('same-room');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      features.resetForLeave();
+      await features.fetchRoomConfigAndRole('same-room');
+
+      resolveStalePoll({
+        ok: true,
+        json: async () => ({
+          poll: {
+            id: 'stale-fb-poll',
+            question: 'Old?',
+            options: [{ id: 'o0', label: 'Yes', votes: 1, voters: ['local-1'] }],
+            open: true,
+          },
+        }),
+      });
+      await firstFetch;
+
+      expect(features.activePoll).toBeNull();
+      expect(features.myPollVote).toBe('');
+      expect(features.hostId).toBe('fresh-host');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
