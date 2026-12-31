@@ -49,6 +49,8 @@ function commit() {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // Some IMEs clear isComposing before the final keydown but still report 229.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     commit();

@@ -4,6 +4,8 @@ The LoungeMesh backend is built with Node.js, TypeScript, Express, Prisma ORM, P
 
 ---
 
+When a participant edits their sphere name, the browser handles input method editor (IME) composition locally. The client sends the committed display name over Jitsi using the `name` command. Candidate selection requires no API request.
+
 ## Getting Started
 
 ### Installation

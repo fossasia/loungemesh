@@ -71,6 +71,7 @@ function onDocumentPointerDown() {
 }
 
 function onDocumentKeyDown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape' && showSpherePopover.value) {
     showSpherePopover.value = false;
     const toggleBtn = controlsRef.value?.querySelector(
