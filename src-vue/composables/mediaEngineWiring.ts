@@ -161,6 +161,11 @@ export function wireStoreSync(engine: MediaService): void {
       emitMediaStateSnapshot('conferenceJoined');
 
       engine.sendCommand('hello', buildHelloCommand(id));
+      const registerAccount = (callId: string) =>
+        void features.registerParticipant(callId).then((linked) => {
+          if (linked) engine.sendCommand('hello', buildHelloCommand(callId));
+        });
+      registerAccount(id);
       features.resendSessionIdentity(engine);
       engine.sendCommand('hello_req', JSON.stringify({ from: id }));
 
@@ -170,6 +175,7 @@ export function wireStoreSync(engine: MediaService): void {
         const myId = local.id || engine.getLocalUserId();
         if (myId) {
           engine.sendCommand('hello', buildHelloCommand(myId));
+          registerAccount(myId);
         }
         const conf = engine.getConference();
         const liveIds = conf ? conf.getParticipants().map((p) => p.getId()) : [];

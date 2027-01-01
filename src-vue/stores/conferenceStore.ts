@@ -32,6 +32,8 @@ export type RemoteUser = {
   user?: { _displayName?: string };
   email?: string;
   userKey?: string;
+  /** Issued by the server; lets the host save permissions for this person's account. */
+  participantKey?: string;
   lastSeen?: number;
 };
 

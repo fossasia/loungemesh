@@ -23,6 +23,7 @@ export function buildHelloCommand(id: string): string {
   const local = useLocalStore();
   const conference = useConferenceStore();
   const auth = useAuthStore();
+  const features = useSessionFeaturesStore();
   return JSON.stringify({
     id,
     userKey: local.userKey,
@@ -30,6 +31,8 @@ export function buildHelloCommand(id: string): string {
     s: local.avatarSize,
     name: conference.displayName,
     email: auth.user?.email || undefined,
+    // After a reconnect, the key from the previous call ID is no longer valid.
+    participantKey: (features.registeredCallId === id && features.participantKey) || undefined,
   });
 }
 
@@ -127,6 +130,7 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         s?: number;
         name?: string;
         email?: string;
+        participantKey?: string;
       }>(payload);
       if (!data?.id || data.id === local.id || (senderId && data.id !== senderId)) break;
       if (data.userKey) {
@@ -151,6 +155,10 @@ export function handleSessionCommand(name: string, payload: CommandPayload, send
         if (!features.isVerifiedHost && !features.pendingHostClaim && sameEmail(data.email, features.hostEmail)) {
           features.setHost(data.id);
         }
+      }
+      // Accept a key only from the participant it belongs to.
+      if (senderId && data.participantKey) {
+        features.setParticipantKey(data.id, data.participantKey);
       }
       features.admitParticipantEmail(data.id, data.email);
       conference.recordUserHeartbeat(data.id);

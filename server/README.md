@@ -153,7 +153,10 @@ The scheduling form builds `guestEmails` and `moderatorEmails` lists before subm
 | `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/poll` | Fetch, update, or clear active poll state. |
 | `GET` | `/api/meetings/state/:roomName/access` | Read room feature toggles and capability grants. |
 | `POST` | `/api/meetings/state/:roomName/access/defaults` | Update room feature toggles. |
-| `POST` | `/api/meetings/state/:roomName/access/grants` | Update per-user capability grants. |
+| `GET` | `/api/meetings/state/:roomName/access/moderators` | List people promoted during a call who keep the role (host only). |
+| `POST` | `/api/meetings/state/:roomName/access/moderators/remove` | Remove a saved moderator by the `id` from that list (host only). |
+| `POST` | `/api/meetings/state/:roomName/participants` | Link the signed-in account to its call ID. Returns a `participantKey` for that call ID and the permissions saved for the account. |
+| `POST` | `/api/meetings/state/:roomName/access/grants` | Update per-user capability grants. With the participant's `participantKey`, they are also saved for that person's account and survive a rejoin. |
 | `POST` | `/api/meetings/state/:roomName/invite` | Invite attendee email(s) to a live or scheduled meeting (host/moderator only); persists `guestEmails` in PostgreSQL & Redis, updates Google Calendar or sends SMTP invitation emails, and bypasses lobby for invited accounts. |
 | `GET` / `POST` / `DELETE` | `/api/meetings/state/:roomName/background` | Get, set, or clear room floorplan background URL (authorized for hosts and `moderate` capability; Express accepts up to `2mb` JSON payloads behind Nginx `5m` body size limit). |
 | `POST` | `/api/meetings/log/:roomName` | Record an audit log event in `SessionLog`. |

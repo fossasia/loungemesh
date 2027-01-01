@@ -28,6 +28,7 @@ import {
 } from '@/utils/sessionNotesPanel';
 import { broadcastSharedNotes } from '@/utils/notesSync';
 import HostRoomSettingsSection from '@/components/session/HostRoomSettingsSection.vue';
+import SavedModerators from '@/components/session/SavedModerators.vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -624,6 +625,7 @@ const featureCardStyle = computed(() => {
             </div>
           </div>
         </div>
+        <SavedModerators v-if="features.isHost && !features.eventyayMeet" />
       </section>
     </div>
 
