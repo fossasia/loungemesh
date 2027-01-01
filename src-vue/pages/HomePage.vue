@@ -9,6 +9,7 @@ import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { formatSphereName } from '@/utils/formatSphereName';
 import { sessionNameError } from '@/utils/sessionName';
+import { scheduledMeetingRole, type ScheduledMeetingRole } from '@/utils/scheduledMeetingRole';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const router = useRouter();
@@ -335,36 +336,12 @@ function formatMeetingDate(dateStr: string | null): string {
   });
 }
 
-function canEditMeeting(meet: ScheduledMeeting): boolean {
-  if (!auth.user?.id) return false;
-  if (meet.hostId === auth.user.id) return true;
-  if (meet.configs?.userGrants) {
-    try {
-      const grants = JSON.parse(meet.configs.userGrants);
-      if (grants[auth.user.id]?.moderator) {
-        return true;
-      }
-    } catch (err) {
-      console.error('Error parsing userGrants in client:', err);
-    }
-  }
-  return false;
+function getUserRole(meet: ScheduledMeeting): ScheduledMeetingRole {
+  return scheduledMeetingRole(meet, auth.user);
 }
 
-function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
-  if (!auth.user?.id) return null;
-  if (meet.hostId === auth.user.id) return 'host';
-  if (meet.configs?.userGrants) {
-    try {
-      const grants = JSON.parse(meet.configs.userGrants);
-      if (grants[auth.user.id]?.moderator) {
-        return 'moderator';
-      }
-    } catch (err) {
-      // ignore
-    }
-  }
-  return null;
+function canEditMeeting(meet: ScheduledMeeting): boolean {
+  return getUserRole(meet) !== null;
 }
 </script>
 
