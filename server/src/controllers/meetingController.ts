@@ -368,8 +368,9 @@ export async function createMeeting(req: Request, res: Response) {
       }
     }
 
-    // Send SMTP invitation emails to guests if calendar sync was not completed
-    if (isScheduled && start && end && guests.length > 0 && !meeting.googleEventId) {
+    // Send SMTP invitation emails to guests and moderators if calendar sync was not completed
+    const invitees = mergeEmailLists(guests, moderators);
+    if (isScheduled && start && end && invitees.length > 0 && !meeting.googleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: hostId } });
       await sendMeetingInvitation({
         title,
@@ -377,7 +378,7 @@ export async function createMeeting(req: Request, res: Response) {
         startTime: start,
         endTime: end,
         recurrence: recurrence || 'NONE',
-        guestEmails: guests,
+        guestEmails: invitees,
         hostName: hostUser?.displayName || 'Host',
         hostEmail: hostUser?.email || 'noreply@loungemesh.com',
         hostHeader: req.headers.host || 'localhost:8780',
@@ -609,8 +610,8 @@ export async function updateMeeting(req: Request, res: Response) {
       }
     }
 
-    // Send SMTP invitation updates to guests if calendar sync was not used
-    const allInviteEmails = [...guests, ...moderators];
+    // Send SMTP invitation updates to guests and moderators if calendar sync was not used
+    const allInviteEmails = mergeEmailLists(guests, moderators);
     if (updated.isScheduled && start && end && allInviteEmails.length > 0 && !finalGoogleEventId) {
       const hostUser = await prisma.user.findUnique({ where: { id: meeting.hostId } });
       await sendMeetingInvitation({

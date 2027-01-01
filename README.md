@@ -24,6 +24,7 @@ Spatial video lounge for informal online and hybrid events — move freely in a 
   - Nginx rate-limiting (50 r/s burst 100) with client real-IP forwarding (`X-Forwarded-For`).
   - Prosody rate limiting (128 kb/s) and expanded stanza buffer (25 unacked stanzas).
   - Database connection pooling configured for high concurrency.
+- **Invitation Emails**: When a scheduled meeting is not synced to Google Calendar, guests and moderators are emailed when it is created and again when it is edited.
 
 ---
 
