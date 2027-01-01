@@ -1254,20 +1254,18 @@ export const useSessionFeaturesStore = defineStore('sessionFeatures', {
             this.hostEmail = data.hostEmail || '';
             this.moderatorEmails = Array.isArray(data.moderatorEmails) ? data.moderatorEmails : [];
             this.guestEmails = Array.isArray(data.guestEmails) ? data.guestEmails : [];
+            this.meetingExists = !!data.hostId;
             roleLoaded = true;
           }
           if (configRes.ok) {
             const config = await configRes.json();
             if (isStale()) return false;
-            this.meetingExists = true;
             this.allowParticipantRecording = !!config.allowParticipantRecording;
             this.lobbyEnabled = !!config.lobbyEnabled;
             this.stagePromotionEnabled = !!config.stagePromotionEnabled;
             this.notesTemplate = config.notesTemplate || '';
             this.lobbyForm = config.lobbyForm === 'details' ? 'details' : 'name';
             this.meetingEnforceLimit = !!config.enforceLimit;
-          } else {
-            this.meetingExists = false;
           }
           if (wbRes.ok) {
             const wbData = await wbRes.json();

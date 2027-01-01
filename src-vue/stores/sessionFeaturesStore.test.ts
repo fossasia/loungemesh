@@ -1700,16 +1700,30 @@ describe('sessionFeaturesStore', () => {
       expect(features.isVerifiedHost).toBe(true);
 
       // 2. Fallback /role succeeds -> returns true; both /init and /role fail -> returns false
+      // Also verifies meetingExists is derived from role.hostId rather than config presence.
       vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation(async (url: string) => {
           if (url.includes('/init')) return { ok: false };
-          if (url.includes('/role/')) return { ok: true, json: async () => ({ role: 'attendee', isInvited: true }) };
+          if (url.includes('/role/')) return { ok: true, json: async () => ({ role: 'host', hostId: 'fb-host', isInvited: true }) };
           return { ok: false };
         }),
       );
       expect(await features.fetchRoomConfigAndRole('fb-ok')).toBe(true);
       expect(features.isInvited).toBe(true);
+      expect(features.meetingExists).toBe(true);
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/init')) return { ok: false };
+          if (url.includes('/role/')) return { ok: true, json: async () => ({ role: 'attendee', isInvited: true }) };
+          if (url.includes('/config/')) return { ok: true, json: async () => ({ lobbyEnabled: true }) };
+          return { ok: false };
+        }),
+      );
+      expect(await features.fetchRoomConfigAndRole('fb-no-host')).toBe(true);
+      expect(features.meetingExists).toBe(false);
 
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
       expect(await features.fetchRoomConfigAndRole('fb-fail')).toBe(false);
