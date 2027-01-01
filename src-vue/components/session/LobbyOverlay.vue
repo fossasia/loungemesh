@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { onBeforeUnmount, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
+import { buildHelloCommand } from '@/utils/sessionCommands';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const features = useSessionFeaturesStore();
@@ -15,7 +16,13 @@ const local = useLocalStore();
 const auth = useAuthStore();
 const reconnectStore = useReconnectStore();
 const { engine, leaveRoom, disconnect } = useMediaEngine();
+const route = useRoute();
 const router = useRouter();
+
+let isUnmounted = false;
+onBeforeUnmount(() => {
+  isUnmounted = true;
+});
 
 // Waiting form fields
 const guestName = ref('');
@@ -64,11 +71,38 @@ async function handleAuthSubmit() {
   }
 
   authLoading.value = true;
+  const roomName = features.currentRoomName || String(route.params.id || '');
+  const isStaleAttempt = () => {
+    if (isUnmounted || reconnectStore.isIntentionalLeave) return true;
+    if (!roomName) return false;
+    const currentRouteRoom = String(route.params.id || '');
+    return (
+      (!!currentRouteRoom && currentRouteRoom !== roomName) ||
+      (!!features.currentRoomName && features.currentRoomName !== roomName)
+    );
+  };
   try {
     if (activeTab.value === 'login') {
       await auth.login(authEmail.value, authPassword.value);
     } else {
       await auth.signup(authEmail.value, authPassword.value, authName.value);
+    }
+    if (isStaleAttempt()) return;
+    authPassword.value = '';
+    if (roomName) {
+      const refreshed = await features.fetchRoomConfigAndRole(roomName, engine, { timeoutMs: 10_000 });
+      if (isStaleAttempt()) return;
+      if (!refreshed) {
+        authError.value = 'Could not verify room access. Please try again.';
+        return;
+      }
+    }
+    if (features.isLobbyBlocked) {
+      if (auth.user?.displayName) guestName.value = auth.user.displayName;
+      if (auth.user?.email) guestEmail.value = auth.user.email;
+      activeTab.value = 'guest';
+    } else if (local.id && conference.isJoined) {
+      engine.sendCommand('hello', buildHelloCommand(local.id));
     }
   } catch (err: any) {
     authError.value = err.message || 'Authentication failed. Please try again.';

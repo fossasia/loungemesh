@@ -1653,4 +1653,99 @@ describe('sessionFeaturesStore', () => {
 
     vi.useRealTimers();
   });
+
+  it('ignores superseded same-room fetches, reports success/failure booleans, and honors timeoutMs', async () => {
+    const features = useSessionFeaturesStore();
+
+    // 1. Overlapping same-room fetch: older unauthenticated response must not overwrite newer auth response
+    let resolveOld!: (v: unknown) => void;
+    let resolveNew!: (v: unknown) => void;
+    let call = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/same-room/init')) {
+          call += 1;
+          return new Promise((resolve) => {
+            if (call === 1) resolveOld = resolve;
+            else resolveNew = resolve;
+          });
+        }
+        return Promise.resolve({ ok: false });
+      }),
+    );
+
+    try {
+      const oldFetch = features.fetchRoomConfigAndRole('same-room');
+      const newFetch = features.fetchRoomConfigAndRole('same-room');
+
+      resolveNew({
+        ok: true,
+        json: async () => ({
+          role: { role: 'host', hostId: 'new-host', isInvited: true },
+        }),
+      });
+      expect(await newFetch).toBe(true);
+      expect(features.isInvited).toBe(true);
+      expect(features.isVerifiedHost).toBe(true);
+
+      resolveOld({
+        ok: true,
+        json: async () => ({
+          role: { role: 'attendee', hostId: 'old-host', isInvited: false },
+        }),
+      });
+      expect(await oldFetch).toBe(false);
+      expect(features.isInvited).toBe(true);
+      expect(features.isVerifiedHost).toBe(true);
+
+      // 2. Fallback /role succeeds -> returns true; both /init and /role fail -> returns false
+      // Also verifies meetingExists is derived from role.hostId rather than config presence.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/init')) return { ok: false };
+          if (url.includes('/role/')) return { ok: true, json: async () => ({ role: 'host', hostId: 'fb-host', isInvited: true }) };
+          return { ok: false };
+        }),
+      );
+      expect(await features.fetchRoomConfigAndRole('fb-ok')).toBe(true);
+      expect(features.isInvited).toBe(true);
+      expect(features.meetingExists).toBe(true);
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/init')) return { ok: false };
+          if (url.includes('/role/')) return { ok: true, json: async () => ({ role: 'attendee', isInvited: true }) };
+          if (url.includes('/config/')) return { ok: true, json: async () => ({ lobbyEnabled: true }) };
+          return { ok: false };
+        }),
+      );
+      expect(await features.fetchRoomConfigAndRole('fb-no-host')).toBe(true);
+      expect(features.meetingExists).toBe(false);
+
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+      expect(await features.fetchRoomConfigAndRole('fb-fail')).toBe(false);
+
+      // 3. Stalled fetch aborts when timeoutMs elapses and returns false
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(
+          (_url: string, init?: RequestInit) =>
+            new Promise((_, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            }),
+        ),
+      );
+      const timedPromise = features.fetchRoomConfigAndRole('stalled-room', undefined, { timeoutMs: 100 });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(await timedPromise).toBe(false);
+      expect(features.isFetchingConfig).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });

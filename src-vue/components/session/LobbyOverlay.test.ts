@@ -6,6 +6,7 @@ import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
+import { useReconnectStore } from '@/stores/reconnectStore';
 import LobbyOverlay from './LobbyOverlay.vue';
 
 const mockSendCommand = vi.fn();
@@ -384,5 +385,264 @@ describe('LobbyOverlay', () => {
     expect(mockDisconnect).toHaveBeenCalled();
     expect(routerSpy).toHaveBeenCalledWith('/');
     wrapper.unmount();
+  });
+
+  it('re-checks room access after in-lobby sign in and admits invited users with hello identity', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.currentRoomName = 'room-lobby';
+    conference.isJoined = true;
+
+    vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'u-invited',
+        email: 'invited@example.com',
+        displayName: 'Invited Guest',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockImplementationOnce(async () => {
+      features.isInvited = true;
+      return true;
+    });
+
+    const { wrapper } = await mountWithApp(LobbyOverlay, { route: '/session/room-lobby' });
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('invited@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith('room-lobby', expect.anything(), { timeoutMs: 10_000 });
+    expect(wrapper.find('.lobby').exists()).toBe(false);
+    expect(mockSendCommand).toHaveBeenCalledWith('hello', expect.stringContaining('"email":"invited@example.com"'));
+    wrapper.unmount();
+  });
+
+  it('falls back to route room id after sign in and skips hello when not yet joined', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.currentRoomName = '';
+    conference.isJoined = false;
+
+    vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'u-host',
+        email: 'host@example.com',
+        displayName: 'Host User',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockImplementationOnce(async () => {
+      features.isVerifiedHost = true;
+      return true;
+    });
+
+    const { wrapper } = await mountWithApp(LobbyOverlay, { route: '/session/room-from-route' });
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('host@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith('room-from-route', expect.anything(), { timeoutMs: 10_000 });
+    expect(wrapper.find('.lobby').exists()).toBe(false);
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    wrapper.unmount();
+  });
+
+  it('switches non-invited users back to request entry with name and email prefilled', async () => {
+    const features = useSessionFeaturesStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.lobbyForm = 'details';
+    features.currentRoomName = 'room-locked';
+
+    vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'u-other',
+        email: 'other@example.com',
+        displayName: 'Other User',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockResolvedValueOnce(true);
+
+    const { wrapper } = await mountWithApp(LobbyOverlay, { route: '/session/room-locked' });
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('other@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith('room-locked', expect.anything(), { timeoutMs: 10_000 });
+    expect(wrapper.find('form').text()).toContain('Request Entry');
+    expect((wrapper.find('#lobbyGuestName').element as HTMLInputElement).value).toBe('Other User');
+    expect((wrapper.find('#lobbyGuestEmail').element as HTMLInputElement).value).toBe('other@example.com');
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    wrapper.unmount();
+  });
+
+  it('shows an error and keeps sign-in form open when room access refresh fails', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.currentRoomName = 'room-error';
+    conference.isJoined = true;
+
+    vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'u-invited',
+        email: 'invited@example.com',
+        displayName: 'Invited Guest',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    vi.spyOn(features, 'fetchRoomConfigAndRole').mockResolvedValueOnce(false);
+
+    const { wrapper } = await mountWithApp(LobbyOverlay, { route: '/session/room-error' });
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('invited@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.find('.errorAlert').text()).toBe('Could not verify room access. Please try again.');
+    expect(wrapper.find('form').text()).toContain('Sign In to Account');
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    wrapper.unmount();
+  });
+
+  it('stops safely if unmounted, leaving, or changing rooms during sign in or room config refresh', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    const reconnectStore = useReconnectStore();
+    features.lobbyEnabled = true;
+    features.currentRoomName = 'room-unmount';
+    conference.isJoined = true;
+
+    let resolveLogin!: () => void;
+    vi.spyOn(auth, 'login').mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveLogin = resolve; }),
+    );
+    const fetchSpy1 = vi.spyOn(features, 'fetchRoomConfigAndRole');
+
+    // Case 1: unmounted mid-login
+    const first = await mountWithApp(LobbyOverlay, { route: '/session/room-unmount' });
+    await first.wrapper.find('.authSwitch').trigger('click');
+    await first.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await first.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await first.wrapper.find('form').trigger('submit');
+    first.wrapper.unmount();
+    resolveLogin();
+    await flushPromises();
+    expect(fetchSpy1).not.toHaveBeenCalled();
+
+    // Case 2: intentional leave mid-login
+    let resolveLoginLeave!: () => void;
+    vi.spyOn(auth, 'login').mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveLoginLeave = resolve; }),
+    );
+    const second = await mountWithApp(LobbyOverlay, { route: '/session/room-unmount' });
+    await second.wrapper.find('.authSwitch').trigger('click');
+    await second.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await second.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await second.wrapper.find('form').trigger('submit');
+    reconnectStore.setIntentionalLeave(true);
+    resolveLoginLeave();
+    await flushPromises();
+    expect(fetchSpy1).not.toHaveBeenCalled();
+    second.wrapper.unmount();
+    reconnectStore.setIntentionalLeave(false);
+
+    // Case 3: unmounted mid-config-refresh
+    let resolveFetch!: (ok: boolean) => void;
+    vi.spyOn(auth, 'login').mockResolvedValueOnce();
+    fetchSpy1.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveFetch = resolve; }),
+    );
+    const third = await mountWithApp(LobbyOverlay, { route: '/session/room-unmount' });
+    await third.wrapper.find('.authSwitch').trigger('click');
+    await third.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await third.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await third.wrapper.find('form').trigger('submit');
+    await flushPromises();
+    third.wrapper.unmount();
+    features.isInvited = true;
+    resolveFetch(true);
+    await flushPromises();
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+
+    // Case 4: intentional leave mid-config-refresh
+    features.isInvited = false;
+    let resolveFetchLeave!: (ok: boolean) => void;
+    vi.spyOn(auth, 'login').mockResolvedValueOnce();
+    fetchSpy1.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveFetchLeave = resolve; }),
+    );
+    const fourth = await mountWithApp(LobbyOverlay, { route: '/session/room-unmount' });
+    await fourth.wrapper.find('.authSwitch').trigger('click');
+    await fourth.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await fourth.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await fourth.wrapper.find('form').trigger('submit');
+    await flushPromises();
+    reconnectStore.setIntentionalLeave(true);
+    features.isInvited = true;
+    resolveFetchLeave(true);
+    await flushPromises();
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    fourth.wrapper.unmount();
+    reconnectStore.setIntentionalLeave(false);
+
+    // Case 5: route changes to another room mid-refresh
+    features.isInvited = false;
+    let resolveFetchRoute!: (ok: boolean) => void;
+    vi.spyOn(auth, 'login').mockResolvedValueOnce();
+    fetchSpy1.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveFetchRoute = resolve; }),
+    );
+    const fifth = await mountWithApp(LobbyOverlay, { route: '/session/room-unmount' });
+    await fifth.wrapper.find('.authSwitch').trigger('click');
+    await fifth.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await fifth.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await fifth.wrapper.find('form').trigger('submit');
+    await flushPromises();
+    await fifth.router.push('/session/room-other');
+    features.isInvited = true;
+    resolveFetchRoute(true);
+    await flushPromises();
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    fifth.wrapper.unmount();
+
+    // Case 6: store currentRoomName changes mid-refresh (with empty route param)
+    features.isInvited = false;
+    features.currentRoomName = 'room-store-a';
+    let resolveFetchStore!: (ok: boolean) => void;
+    vi.spyOn(auth, 'login').mockResolvedValueOnce();
+    fetchSpy1.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveFetchStore = resolve; }),
+    );
+    const sixth = await mountWithApp(LobbyOverlay, { route: '/' });
+    await sixth.wrapper.find('.authSwitch').trigger('click');
+    await sixth.wrapper.find('#lobbyAuthEmail').setValue('u@example.com');
+    await sixth.wrapper.find('#lobbyAuthPassword').setValue('secret123');
+    await sixth.wrapper.find('form').trigger('submit');
+    await flushPromises();
+    features.currentRoomName = 'room-store-b';
+    features.isInvited = true;
+    resolveFetchStore(true);
+    await flushPromises();
+    expect(mockSendCommand).not.toHaveBeenCalledWith('hello', expect.anything());
+    sixth.wrapper.unmount();
   });
 });
