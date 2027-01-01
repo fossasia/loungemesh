@@ -521,6 +521,12 @@ export async function updateMeeting(req: Request, res: Response) {
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
     const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
+    const sortedEmails = (list: string[]) => mergeEmailLists(list).sort().join(',');
+    if (role !== 'host' && sortedEmails(moderators) !== sortedEmails(meeting.moderatorEmails)) {
+      return res.status(403).json({ error: 'Forbidden: Only the host can change moderators' });
+    }
+    // The Calendar event belongs to the host, so only the host can link or unlink it.
+    const calendarSync = role === 'host' ? syncGoogleCal : undefined;
 
     const updated = await prisma.meeting.update({
       where: { id },
@@ -565,7 +571,7 @@ export async function updateMeeting(req: Request, res: Response) {
     // Sync updates to Google Calendar
     let finalGoogleEventId = updated.googleEventId;
     if (updated.isScheduled && start && end) {
-      if (syncGoogleCal === true || (syncGoogleCal === undefined && meeting.googleEventId)) {
+      if (calendarSync === true || (calendarSync === undefined && meeting.googleEventId)) {
         const eventId = await syncGoogleCalendarEvent(
           meeting.hostId,
           {
@@ -588,7 +594,7 @@ export async function updateMeeting(req: Request, res: Response) {
             data: { googleEventId: eventId },
           });
         }
-      } else if (syncGoogleCal === false && meeting.googleEventId) {
+      } else if (calendarSync === false && meeting.googleEventId) {
         await deleteGoogleCalendarEvent(meeting.hostId, meeting.googleEventId, req);
         finalGoogleEventId = null;
         await prisma.meeting.update({
@@ -691,14 +697,14 @@ async function getMeetingRoleForUser(roomName: string, userId?: string): Promise
     });
     if (!user?.email) return 'attendee';
     if (sameEmail(user.email, meeting.host?.email) || meeting.hostId === userId) return 'host';
-    if (meeting.configs?.userGrants) {
-      const grants = JSON.parse(meeting.configs.userGrants);
-      if (grants[userId]?.moderator) {
-        return 'moderator';
-      }
-    }
     if (emailInList(meeting.moderatorEmails, user.email)) {
       return 'moderator';
+    }
+    if (meeting.configs?.userGrants) {
+      const grants = JSON.parse(meeting.configs.userGrants);
+      if (grants?.[userId]?.moderator) {
+        return 'moderator';
+      }
     }
     return 'attendee';
   } catch (err) {

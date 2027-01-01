@@ -132,7 +132,7 @@ DATABASE_URL="postgresql://<db_user>:<db_password>@postgres:5432/loungemesh?sche
 
 ### Meeting Lifecycle
 
-The scheduling form builds `guestEmails` and `moderatorEmails` lists before submitting a meeting. Tab and Shift+Tab add valid email drafts and move focus between controls; invalid drafts stay visible with an inline error.
+The scheduling form builds `guestEmails` and `moderatorEmails` lists before submitting a meeting. Tab and Shift+Tab add valid email drafts and move focus between controls; invalid drafts stay visible with an inline error. `PUT` / `DELETE /api/meetings/:id` accept the host and moderators (from `moderatorEmails` or in-call grants); only the host can change `moderatorEmails` or the Calendar link.
 
 | Method | Endpoint | Description |
 |---|---|---|
