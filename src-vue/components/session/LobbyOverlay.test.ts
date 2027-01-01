@@ -291,6 +291,188 @@ describe('LobbyOverlay', () => {
     wrapper.unmount();
   });
 
+  it('re-checks room access, broadcasts hello, and enters immediately for invited guest sign in', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.localLobbyPending = false;
+    features.currentRoomName = 'invited-room';
+    conference.isJoined = true;
+
+    const loginMock = vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'guest-user-1',
+        email: 'invited@example.com',
+        displayName: 'Invited Guest',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchConfigSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockImplementationOnce(async () => {
+      features.isInvited = true;
+    });
+
+    const { wrapper } = await mountWithApp(LobbyOverlay);
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('invited@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(loginMock).toHaveBeenCalledWith('invited@example.com', 'secret');
+    expect(conference.displayName).toBe("Invited Guest's Sphere");
+    expect(fetchConfigSpy).toHaveBeenCalledWith('invited-room', { sendCommand: mockSendCommand });
+    expect(mockSendCommand).toHaveBeenCalledWith(
+      'hello',
+      expect.stringContaining('"email":"invited@example.com"'),
+    );
+    expect(features.isLobbyBlocked).toBe(false);
+    expect(wrapper.find('.lobby').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('re-checks room access and enters immediately when signing in as host or moderator', async () => {
+    for (const role of ['host', 'moderator'] as const) {
+      setActivePinia(createPinia());
+      mockSendCommand.mockClear();
+
+      const local = useLocalStore();
+      local.setMyID('local-id');
+      const features = useSessionFeaturesStore();
+      const conference = useConferenceStore();
+      const auth = useAuthStore();
+      features.setHost('some-other-host-id');
+      features.configLoaded = true;
+      features.lobbyEnabled = true;
+      features.localLobbyPending = false;
+      features.currentRoomName = 'role-room';
+      conference.isJoined = true;
+
+      vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+        auth.user = {
+          id: `${role}-1`,
+          email: `${role}@example.com`,
+          displayName: role === 'host' ? 'Room Host' : 'Room Mod',
+          avatarUrl: null,
+        };
+        auth.isAuthenticated = true;
+      });
+      const fetchConfigSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockImplementationOnce(async () => {
+        if (role === 'host') {
+          features.isVerifiedHost = true;
+        } else {
+          features.isVerifiedModerator = true;
+        }
+      });
+
+      const { wrapper } = await mountWithApp(LobbyOverlay);
+      await wrapper.find('.authSwitch').trigger('click');
+      await wrapper.find('#lobbyAuthEmail').setValue(`${role}@example.com`);
+      await wrapper.find('#lobbyAuthPassword').setValue('secret');
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(fetchConfigSpy).toHaveBeenCalledWith('role-room', { sendCommand: mockSendCommand });
+      expect(mockSendCommand).toHaveBeenCalledWith(
+        'hello',
+        expect.stringContaining(`"email":"${role}@example.com"`),
+      );
+      expect(features.isLobbyBlocked).toBe(false);
+      expect(wrapper.find('.lobby').exists()).toBe(false);
+
+      wrapper.unmount();
+    }
+  });
+
+  it('moves non-invited sign in back to Request Entry with name and email prefilled', async () => {
+    const features = useSessionFeaturesStore();
+    const conference = useConferenceStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.lobbyForm = 'details';
+    features.localLobbyPending = false;
+    features.currentRoomName = 'guest-room';
+    conference.isJoined = true;
+
+    vi.spyOn(auth, 'login').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'other-user-1',
+        email: 'other@example.com',
+        displayName: 'Other Person',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchConfigSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockResolvedValueOnce();
+
+    const { wrapper } = await mountWithApp(LobbyOverlay);
+
+    // Trigger a prior validation error on Request Entry to verify it clears on return
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.find('.errorAlert').exists()).toBe(true);
+
+    // Switch to Sign In and submit a non-invited account
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.find('#lobbyAuthEmail').setValue('other@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(fetchConfigSpy).toHaveBeenCalledWith('guest-room', { sendCommand: mockSendCommand });
+    expect(features.isLobbyBlocked).toBe(true);
+    expect(wrapper.find('form').text()).toContain('Request Entry');
+    expect(wrapper.find('.errorAlert').exists()).toBe(false);
+    expect((wrapper.find('#lobbyGuestName').element as HTMLInputElement).value).toBe('Other Person');
+    expect((wrapper.find('#lobbyGuestEmail').element as HTMLInputElement).value).toBe('other@example.com');
+
+    // Password is cleared if the user returns to the Sign In form
+    await wrapper.find('.authSwitch').trigger('click');
+    expect((wrapper.find('#lobbyAuthPassword').element as HTMLInputElement).value).toBe('');
+
+    wrapper.unmount();
+  });
+
+  it('moves non-invited signup back to Request Entry with name and email prefilled', async () => {
+    const features = useSessionFeaturesStore();
+    const auth = useAuthStore();
+    features.lobbyEnabled = true;
+    features.lobbyForm = 'details';
+    features.localLobbyPending = false;
+    features.currentRoomName = 'signup-room';
+
+    vi.spyOn(auth, 'signup').mockImplementationOnce(async () => {
+      auth.user = {
+        id: 'new-user-1',
+        email: 'newguest@example.com',
+        displayName: 'New Guest',
+        avatarUrl: null,
+      };
+      auth.isAuthenticated = true;
+    });
+    const fetchConfigSpy = vi.spyOn(features, 'fetchRoomConfigAndRole').mockResolvedValueOnce();
+
+    const { wrapper } = await mountWithApp(LobbyOverlay);
+    await wrapper.find('.authSwitch').trigger('click');
+    await wrapper.findAll('.authSwitch')[1].trigger('click');
+    await wrapper.find('#lobbyAuthName').setValue('New Guest');
+    await wrapper.find('#lobbyAuthEmail').setValue('newguest@example.com');
+    await wrapper.find('#lobbyAuthPassword').setValue('secret');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(fetchConfigSpy).toHaveBeenCalledWith('signup-room', { sendCommand: mockSendCommand });
+    expect(features.isLobbyBlocked).toBe(true);
+    expect(wrapper.find('form').text()).toContain('Request Entry');
+    expect((wrapper.find('#lobbyGuestName').element as HTMLInputElement).value).toBe('New Guest');
+    expect((wrapper.find('#lobbyGuestEmail').element as HTMLInputElement).value).toBe('newguest@example.com');
+    // conference is not joined so hello is not sent yet
+    expect(mockSendCommand).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
   it('exits lobby overlay and leaves conference when cancelling/exiting', async () => {
     const features = useSessionFeaturesStore();
     features.lobbyEnabled = true;
