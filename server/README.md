@@ -132,7 +132,7 @@ DATABASE_URL="postgresql://<db_user>:<db_password>@postgres:5432/loungemesh?sche
 
 ### Meeting Lifecycle
 
-The scheduling form builds `guestEmails` and `moderatorEmails` lists before submitting a meeting. Tab and Shift+Tab add valid email drafts and move focus between controls; invalid drafts stay visible with an inline error.
+The scheduling form builds `guestEmails` and `moderatorEmails` lists before submitting a meeting. Tab and Shift+Tab add valid email drafts and move focus between controls; invalid drafts stay visible with an inline error. The form does not send per-tool guest defaults (`roomDefaults`); notes, whiteboard, and polls are controlled inside the room through `access/defaults` and `access/grants`.
 
 | Method | Endpoint | Description |
 |---|---|---|

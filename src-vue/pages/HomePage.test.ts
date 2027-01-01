@@ -232,6 +232,54 @@ describe('HomePage', () => {
     });
   });
 
+  describe('general meeting settings', () => {
+    async function mountSignedIn() {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
+      vi.stubGlobal('fetch', fetchMock);
+      // Saved by older versions, which still offered guest permission switches.
+      localStorage.setItem(
+        'loungemesh:meeting_defaults',
+        JSON.stringify({ lobbyEnabled: false, lobbyForm: 'details', roomDefaults: { notes: false, whiteboard: false, poll: false } }),
+      );
+      const auth = useAuthStore();
+      auth.loading = false;
+      auth.isAuthenticated = true;
+      auth.user = { id: 'host-1', displayName: 'Alex', email: 'alex@example.com' } as any;
+      const { wrapper } = await mountWithApp(HomePage, { route: '/' });
+      return { wrapper, fetchMock };
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('loungemesh:meeting_defaults');
+    });
+
+    it('offers only settings that a room applies', async () => {
+      const { wrapper } = await mountSignedIn();
+      const settings = wrapper.find('.generalSettingsSection');
+      expect(settings.findAll('.toggleLabel strong').map((label) => label.text())).toEqual([
+        'Enable Lobby Room',
+        'Lobby form',
+        'Allow Presenter Promotion',
+        'Allow Local Recording',
+      ]);
+      expect(settings.text()).not.toContain('Guest Permissions');
+      wrapper.unmount();
+    });
+
+    it('starts an instant meeting with the saved settings and no guest permissions', async () => {
+      const { wrapper, fetchMock } = await mountSignedIn();
+      await wrapper.find('.actionCard .cardBtn.primary').trigger('click');
+      await wrapper.find('.modalForm').trigger('submit');
+      await flushPromises();
+      const create = fetchMock.mock.calls.find(([url, options]) => url === '/api/meetings' && options?.method === 'POST');
+      const body = JSON.parse(create![1].body);
+      expect(body).toMatchObject({ isScheduled: false, lobbyEnabled: false, lobbyForm: 'details' });
+      expect(body).not.toHaveProperty('roomDefaults');
+      wrapper.unmount();
+    });
+  });
+
   it('does not navigate when the guest session name contains a slash', async () => {
     const auth = useAuthStore();
     auth.loading = false;

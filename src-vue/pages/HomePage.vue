@@ -36,12 +36,6 @@ const meetingDefaults = ref({
   lobbyForm: 'name' as 'name' | 'details',
   stagePromotionEnabled: true,
   allowParticipantRecording: false,
-  roomDefaults: {
-    notes: false,
-    whiteboard: false,
-    poll: false,
-    moderator: false,
-  }
 });
 
 watch(
@@ -86,12 +80,6 @@ onMounted(() => {
         lobbyForm: parsed.lobbyForm === 'details' ? 'details' : 'name',
         stagePromotionEnabled: parsed.stagePromotionEnabled ?? true,
         allowParticipantRecording: parsed.allowParticipantRecording ?? false,
-        roomDefaults: {
-          notes: parsed.roomDefaults?.notes ?? false,
-          whiteboard: parsed.roomDefaults?.whiteboard ?? false,
-          poll: parsed.roomDefaults?.poll ?? false,
-          moderator: false,
-        }
       };
     } catch (err) {
       console.error('Failed to parse meeting defaults:', err);
@@ -269,7 +257,6 @@ async function submitInstantMeeting() {
         lobbyForm: meetingDefaults.value.lobbyForm,
         stagePromotionEnabled: meetingDefaults.value.stagePromotionEnabled,
         allowParticipantRecording: meetingDefaults.value.allowParticipantRecording,
-        roomDefaults: meetingDefaults.value.roomDefaults,
       }),
     });
 
@@ -492,8 +479,6 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
               <p class="sectionSub">These defaults will apply to your hosted meetings. You can still modify them inside each active session.</p>
               
               <div class="dashboardColumn generalSettingsCard">
-                <div class="settingsTogglesGrid">
-                <!-- Group 1: Moderation Controls -->
                 <div class="settingsGroup">
                   <h4 class="groupTitle">Session Moderation</h4>
                   <div class="groupToggles">
@@ -530,36 +515,8 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                     </label>
                   </div>
                 </div>
-
-                <!-- Group 2: Default Guest Permissions -->
-                <div class="settingsGroup">
-                  <h4 class="groupTitle">Guest Permissions</h4>
-                  <div class="groupToggles">
-                    <label class="toggleRow">
-                      <span class="toggleLabel">
-                        <strong>Allow Edit Notes</strong>
-                      </span>
-                      <input type="checkbox" v-model="meetingDefaults.roomDefaults.notes" class="toggleCheckbox" />
-                    </label>
-
-                    <label class="toggleRow">
-                      <span class="toggleLabel">
-                        <strong>Allow Whiteboard Draw</strong>
-                      </span>
-                      <input type="checkbox" v-model="meetingDefaults.roomDefaults.whiteboard" class="toggleCheckbox" />
-                    </label>
-
-                    <label class="toggleRow">
-                      <span class="toggleLabel">
-                        <strong>Allow Creating Polls</strong>
-                      </span>
-                      <input type="checkbox" v-model="meetingDefaults.roomDefaults.poll" class="toggleCheckbox" />
-                    </label>
-                  </div>
-                </div>
               </div>
             </div>
-          </div>
           </div>
 
           <!-- Upcoming Meetings (Right Column) -->
@@ -884,19 +841,6 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
   text-align: left;
 }
 
-.settingsTogglesGrid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
-}
-
-@media (max-width: 640px) {
-  .settingsTogglesGrid {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-}
-
 .settingsGroup {
   display: flex;
   flex-direction: column;
@@ -1032,10 +976,6 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
 
 .generalSettingsCard {
   padding: 20px 24px;
-}
-
-.generalSettingsCard .settingsTogglesGrid {
-  gap: 16px;
 }
 
 .generalSettingsCard .groupTitle {

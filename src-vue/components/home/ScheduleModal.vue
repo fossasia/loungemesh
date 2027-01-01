@@ -286,12 +286,6 @@ async function handleSubmit() {
       let lobbyEnabled = true;
       let stagePromotionEnabled = true;
       let allowParticipantRecording = false;
-      let roomDefaults = {
-        notes: false,
-        whiteboard: false,
-        poll: false,
-        moderator: false,
-      };
 
       const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
       if (savedDefaults) {
@@ -300,14 +294,6 @@ async function handleSubmit() {
           lobbyEnabled = parsed.lobbyEnabled ?? true;
           stagePromotionEnabled = parsed.stagePromotionEnabled ?? true;
           allowParticipantRecording = parsed.allowParticipantRecording ?? false;
-          if (parsed.roomDefaults) {
-            roomDefaults = {
-              notes: parsed.roomDefaults.notes ?? false,
-              whiteboard: parsed.roomDefaults.whiteboard ?? false,
-              poll: parsed.roomDefaults.poll ?? false,
-              moderator: false,
-            };
-          }
         } catch (err) {
           console.error('Failed to parse meeting defaults in ScheduleModal:', err);
         }
@@ -318,7 +304,6 @@ async function handleSubmit() {
         lobbyEnabled,
         stagePromotionEnabled,
         allowParticipantRecording,
-        roomDefaults,
       };
 
       const response = await fetch('/api/meetings', {

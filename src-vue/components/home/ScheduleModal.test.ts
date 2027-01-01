@@ -236,12 +236,7 @@ describe('ScheduleModal', () => {
     expect(body.lobbyEnabled).toBe(false);
     expect(body.stagePromotionEnabled).toBe(false);
     expect(body.allowParticipantRecording).toBe(true);
-    expect(body.roomDefaults).toEqual({
-      notes: true,
-      whiteboard: false,
-      poll: true,
-      moderator: false,
-    });
+    expect(body).not.toHaveProperty('roomDefaults');
 
     wrapper.unmount();
   });
