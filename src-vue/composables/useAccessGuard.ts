@@ -74,6 +74,12 @@ export function clearStoredAccess(): void {
   sessionStorage.removeItem(SESSION_KEY);
 }
 
+/** True when this tab entered the room with an Eventyay grant. Unlike the store, this survives a reload. */
+export function hasEventyayAccess(jitsiRoom: string): boolean {
+  const stored = getStoredAccess();
+  return !!stored?.grant && stored.jitsiRoom === jitsiRoom;
+}
+
 export function getStoredJwt(): string | null {
   return getStoredAccess()?.jwt ?? null;
 }

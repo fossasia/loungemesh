@@ -34,6 +34,10 @@ LoungeMesh (Express + Vue SPA)
    - LoungeMesh exchanges the grant via `POST /api/integration/exchange`.
    - LoungeMesh sets the `lm_access` session cookie and returns the grant role (`host`, `moderator`, `attendee`, as well as `reviewer`, `speaker`, `guest`). Privileged roles (`host` and `moderator`) bypass PIN and room capacity checks and receive the Jitsi moderator flag.
 
+3. **Occupancy and capacity**:
+   - The participant limit and `GET /api/public/meets/:event/:room` count everyone whose last heartbeat is less than 90 seconds old.
+   - While connected, the lounge sends `POST /api/integration/heartbeat` every 30 seconds. Standalone meetings do not send it.
+   - Leaving, closing or reloading the tab sends `POST /api/integration/leave`, which frees the slot at once. The `lm_access` cookie is kept, so a reload gets back in and is counted again.
 
 ## iframe embedding
 
@@ -72,6 +76,8 @@ User clicks lounge button in Eventyay
   → LoungeMesh sets lm_access cookie and issues Jitsi JWT
   → JitsiAdapter connects with JWT credentials
   → On page reload: access cookie re-used via GET /api/integration/session
+  → While connected: POST /api/integration/heartbeat every 30 s keeps the participant counted
+  → On leave, tab close or reload: POST /api/integration/leave frees the slot
 ```
 
 ## Local development with Eventyay on localhost

@@ -6,6 +6,7 @@ import { useConnectionStore } from '@/stores/connectionStore';
 import { useConferenceStore } from '@/stores/conferenceStore';
 import { conferenceOptions } from '@/config/jitsiOptions';
 import { handleSessionConnectionWatch } from './sessionConnectionWatch';
+import { createOccupancyHeartbeat } from './occupancyHeartbeat';
 import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -20,6 +21,7 @@ const conferenceStore = useConferenceStore();
 const localStore = useLocalStore();
 const auth = useAuthStore();
 const reconnectStore = useReconnectStore();
+const occupancy = createOccupancyHeartbeat(() => connectionStore.connected);
 
 // Sync auth display name to conference store displayName reactively
 watch(
@@ -80,6 +82,14 @@ function syncSession(isReconnect = false) {
 // Clear any prior intentional-leave flag before the immediate route watch runs.
 reconnectStore.setIntentionalLeave(false);
 
+// Every way out of the session sets this flag. In an iframe the page stays mounted after
+// hanging up, so unmounting alone is not enough. Sync, so it also runs during unmount.
+watch(
+  () => reconnectStore.isIntentionalLeave,
+  () => occupancy.leave(),
+  { flush: 'sync' },
+);
+
 watch(() => route.params.id, () => void syncSession(), { immediate: true });
 
 const features = useSessionFeaturesStore();
@@ -94,6 +104,7 @@ watch(
 const onConnected = () => {
   const isReconnect = reconnectStore.attempt > 0 || reconnectStore.phase === 'attempting' || reconnectStore.phase === 'waiting';
   void syncSession(isReconnect);
+  if (!reconnectStore.isIntentionalLeave) occupancy.start(String(route.params.id));
 };
 const onDisconnected = () => void syncSession();
 engine.on('connected', onConnected);
@@ -116,6 +127,7 @@ function cleanupSession() {
 // pagehide fires on tab close, refresh, back/forward navigation, and mobile app suspend.
 // It is more reliable than beforeunload and works when onBeforeUnmount does not fire.
 function onPageHide() {
+  occupancy.release();
   void localStore.stopAllLocalMedia();
 }
 

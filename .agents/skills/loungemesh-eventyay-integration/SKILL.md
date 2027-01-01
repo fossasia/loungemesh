@@ -48,6 +48,11 @@ Redirect to /session/<roomName>
 JitsiAdapter connects to Jitsi Videobridge passing JWT credentials
 ```
 
+### Occupancy Heartbeat
+`src-vue/components/runtime/occupancyHeartbeat.ts`, wired in `JitsiConnection.vue`, keeps the participant in the server's occupancy count (entries expire after 90 seconds):
+- `POST /api/integration/heartbeat` on connect and every 30 seconds, only for rooms entered with an Eventyay grant.
+- `POST /api/integration/leave` on every leave path and on `pagehide`. It frees the slot but must not clear `lm_access`, because a reload depends on that cookie.
+
 ### Automatic Re-Authentication on Expiry
 When a Jitsi JWT expires during a live conference:
 1. `lib-jitsi-meet` emits `JitsiConferenceEvents.CONFERENCE_FAILED` with error `AUTHENTICATION_REQUIRED`.
