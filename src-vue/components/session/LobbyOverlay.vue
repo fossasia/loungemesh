@@ -27,6 +27,7 @@ const errorMsg = ref('');
 const activeTab = ref<'guest' | 'login' | 'signup'>('guest');
 const authEmail = ref('');
 const authPassword = ref('');
+const authConfirmPassword = ref('');
 const authName = ref('');
 const authError = ref('');
 const authLoading = ref(false);
@@ -58,8 +59,13 @@ function requestJoin() {
 
 async function handleAuthSubmit() {
   authError.value = '';
-  if (!authEmail.value || !authPassword.value || (activeTab.value === 'signup' && !authName.value)) {
+  const isSignup = activeTab.value === 'signup';
+  if (!authEmail.value || !authPassword.value || (isSignup && (!authName.value || !authConfirmPassword.value))) {
     authError.value = 'Please fill out all fields.';
+    return;
+  }
+  if (isSignup && authPassword.value !== authConfirmPassword.value) {
+    authError.value = 'Passwords do not match.';
     return;
   }
 
@@ -271,6 +277,18 @@ async function exitLobby() {
               id="lobbyAuthPassword"
               v-model="authPassword"
               type="password"
+              placeholder="••••••••"
+              required
+            />
+          </div>
+
+          <div v-if="activeTab === 'signup'" class="inputGroup">
+            <label for="lobbyAuthConfirmPassword">Confirm Password</label>
+            <input
+              id="lobbyAuthConfirmPassword"
+              v-model="authConfirmPassword"
+              type="password"
+              autocomplete="new-password"
               placeholder="••••••••"
               required
             />
