@@ -7,6 +7,8 @@ import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
+import { buildHelloCommand } from '@/utils/sessionCommands';
+import { formatSphereName } from '@/utils/formatSphereName';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const features = useSessionFeaturesStore();
@@ -69,6 +71,27 @@ async function handleAuthSubmit() {
       await auth.login(authEmail.value, authPassword.value);
     } else {
       await auth.signup(authEmail.value, authPassword.value, authName.value);
+    }
+    if (auth.user?.displayName) {
+      conference.setDisplayName(formatSphereName(auth.user.displayName));
+    }
+    const roomName = features.resolveRoomName();
+    if (roomName) {
+      await features.fetchRoomConfigAndRole(roomName, engine);
+    }
+    if (local.id && conference.isJoined) {
+      engine.sendCommand('hello', buildHelloCommand(local.id));
+    }
+    if (features.isLobbyBlocked) {
+      if (auth.user?.displayName) {
+        guestName.value = auth.user.displayName;
+      }
+      if (auth.user?.email) {
+        guestEmail.value = auth.user.email;
+      }
+      authPassword.value = '';
+      errorMsg.value = '';
+      activeTab.value = 'guest';
     }
   } catch (err: any) {
     authError.value = err.message || 'Authentication failed. Please try again.';
