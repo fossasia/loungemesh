@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useReconnectStore } from '@/stores/reconnectStore';
 import { applyLobbyPlayback } from '@/utils/lobbyPlayback';
 import { formatSphereName } from '@/utils/formatSphereName';
+import { resolveLocalAvatarUrl } from '@/utils/localAvatar';
 
 const route = useRoute();
 const { engine, connect, joinRoom, leaveRoom, disconnect } = useMediaEngine();
@@ -42,7 +43,7 @@ watch(
 /* v8 ignore start */
 // Sync display name changes and avatarUrl changes to Jitsi in real time
 watch(
-  () => [conferenceStore.displayName, auth.user?.avatarUrl] as const,
+  () => [conferenceStore.displayName, resolveLocalAvatarUrl(auth, conferenceStore.conferenceName)] as const,
   ([name, avatarUrl]) => {
     if (engine.isJoined()) {
       if (name) engine.setDisplayName(name);

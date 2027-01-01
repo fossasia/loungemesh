@@ -41,7 +41,7 @@ useAccessGuard (src-vue/composables/useAccessGuard.ts):
 LoungeMesh verifies signature against EVENTYAY_SERVICE_SECRET, sets lm_access cookie,
 returns signed Jitsi JWT + user capabilities + display name + avatar
   ↓
-JWT stored in browser sessionStorage
+JWT and grant `avatar` stored in browser `sessionStorage` (with in-memory fallback) and published to the room as `avatarUrl` on join
   ↓
 Redirect to /session/<roomName>
   ↓

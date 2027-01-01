@@ -60,4 +60,17 @@ describe('sanitizeParticipantProperties', () => {
     expect(sanitizeParticipantProperties(null)).toEqual({});
     expect(sanitizeParticipantProperties(undefined)).toEqual({});
   });
+
+  it('reads primitive values from Map-backed lib-jitsi-meet _properties', () => {
+    expect(
+      sanitizeParticipantProperties(
+        new Map<string, unknown>([
+          ['avatarUrl', 'https://example.com/a.png'],
+          ['nested', { bad: true }],
+        ]),
+      ),
+    ).toEqual({
+      avatarUrl: 'https://example.com/a.png',
+    });
+  });
 });

@@ -17,11 +17,12 @@ export function displayNameFromParticipant(participant: unknown): string | undef
 
 /** Keep only JSON-serializable property values (avoids Vue deep-proxy on Strophe/XML nodes). */
 export function sanitizeParticipantProperties(
-  props: Record<string, unknown> | null | undefined,
+  props: Record<string, unknown> | Map<string, unknown> | null | undefined,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!props || typeof props !== 'object') return out;
-  for (const [key, value] of Object.entries(props)) {
+  const entries = props instanceof Map ? props.entries() : Object.entries(props);
+  for (const [key, value] of entries) {
     if (
       value === null ||
       typeof value === 'string' ||
