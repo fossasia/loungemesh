@@ -9,7 +9,7 @@ describe('AuthPrompt confirm password', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
   async function mountSignup(confirm = '') {
-    const { wrapper } = await mountWithApp(AuthPrompt);
+    const { wrapper } = await mountWithApp(AuthPrompt, { global: { stubs: { transition: true } } });
     await wrapper.findAll('.tab')[1].trigger('click');
     await wrapper.find('#displayName').setValue('Jane');
     await wrapper.find('#email').setValue('jane@example.com');
@@ -27,10 +27,12 @@ describe('AuthPrompt confirm password', () => {
   });
 
   it('asks for the confirmation when it is empty', async () => {
+    const signup = vi.spyOn(useAuthStore(), 'signup');
     const wrapper = await mountSignup();
     await wrapper.find('form').trigger('submit');
     expect(wrapper.find('.error').text()).toBe('Please fill out all fields.');
     expect(wrapper.text()).toContain('Please confirm your password');
+    expect(signup).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -46,6 +48,8 @@ describe('AuthPrompt confirm password', () => {
 
     await wrapper.find('#password').setValue('secret-2');
     expect(wrapper.find('#confirmPassword').classes()).not.toContain('input-error');
+    expect(wrapper.find('#confirmPassword').attributes('aria-invalid')).not.toBe('true');
+    expect(wrapper.find('#confirmPasswordError').exists()).toBe(false);
     wrapper.unmount();
   });
 

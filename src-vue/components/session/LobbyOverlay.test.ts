@@ -288,6 +288,8 @@ describe('LobbyOverlay', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(wrapper.find('.errorAlert').exists()).toBe(false);
+    expect(signupMock).toHaveBeenCalledTimes(2);
+    expect(signupMock).toHaveBeenLastCalledWith('new@example.com', 'password123', 'New User');
 
     wrapper.unmount();
   });
