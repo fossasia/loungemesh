@@ -152,17 +152,16 @@ test.describe('Spatial multipeer (mock Jitsi bus)', () => {
         .not.toBeNull();
       const startVol = (await remoteProximityVolume(bob, 'peer-alice'))!;
 
+      // Wait for the gain to actually move after each drag, not just for a value to exist.
+      const volumeChange = async () => Math.abs(((await remoteProximityVolume(bob, 'peer-alice')) ?? startVol) - startVol);
       let sawChange = false;
       for (const delta of [350, -500, 750, -900, 1100, -1200]) {
         await dragLocalPeer(alice, delta);
-        await expect
-          .poll(() => remoteProximityVolume(bob, 'peer-alice'), { timeout: 10000 })
-          .not.toBeNull();
-        const nextVol = await remoteProximityVolume(bob, 'peer-alice');
-        if (nextVol != null && Math.abs(nextVol - startVol) >= 0.04) {
-          sawChange = true;
-          break;
-        }
+        sawChange = await expect
+          .poll(volumeChange, { timeout: 3000 })
+          .toBeGreaterThanOrEqual(0.04)
+          .then(() => true, () => false);
+        if (sawChange) break;
       }
       expect(sawChange).toBe(true);
     } finally {
