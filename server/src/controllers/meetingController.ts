@@ -408,7 +408,11 @@ export async function getUpcomingMeetings(req: Request, res: Response) {
         const matched = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "Meeting"
           WHERE "isScheduled" = true
-            AND ("startTime" >= ${now} OR ("recurrence" IS NOT NULL AND "recurrence" <> 'NONE'))
+            AND (
+              "startTime" >= ${now}
+              OR COALESCE("endTime", "startTime" + interval '8 hours') > ${now}
+              OR UPPER("recurrence") IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')
+            )
             AND (
               "hostId" = ${hostId}
               OR (

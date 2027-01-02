@@ -9,6 +9,7 @@ import { useLocalStore } from '@/stores/localStore';
 import { useAuthStore } from '@/stores/authStore';
 import { formatSphereName } from '@/utils/formatSphereName';
 import { sessionNameError } from '@/utils/sessionName';
+import { resolveScheduledOccurrence } from '@/utils/meetingLimit';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
 const router = useRouter();
@@ -113,6 +114,7 @@ onMounted(() => {
 
 // Reactively watch for auth state changes to fetch/clear upcoming meetings
 let pollInterval: ReturnType<typeof setInterval> | null = null;
+const nowMs = ref(Date.now());
 let guestSubmitSeq = 0;
 let activeGuestLookupController: AbortController | null = null;
 
@@ -133,6 +135,7 @@ watch(
     if (isAuthenticated) {
       void fetchUpcoming();
       pollInterval = setInterval(() => {
+        nowMs.value = Date.now();
         void fetchUpcoming();
       }, 5000);
     } else {
@@ -154,10 +157,12 @@ onUnmounted(() => {
 });
 
 async function fetchUpcoming() {
+  nowMs.value = Date.now();
   try {
     const response = await fetch('/api/meetings/upcoming');
     if (response.ok) {
       upcomingMeetings.value = await response.json();
+      nowMs.value = Date.now();
     }
   } catch (err) {
     console.error('Failed to fetch upcoming meetings:', err);
@@ -322,6 +327,26 @@ function copyLink(roomName: string) {
   infoMsg.value = 'Meeting link copied to clipboard!';
   setTimeout(() => { infoMsg.value = ''; }, 3000);
 }
+
+const upcomingMeetingEntries = computed(() => {
+  return upcomingMeetings.value
+    .map((meet) => {
+      const occ = resolveScheduledOccurrence(meet.startTime, meet.endTime, meet.recurrence, nowMs.value);
+      const fallbackStartMs = meet.startTime ? Date.parse(meet.startTime) : Number.NaN;
+      const sortMs = occ
+        ? occ.occStartMs
+        : Number.isFinite(fallbackStartMs)
+          ? fallbackStartMs
+          : Number.POSITIVE_INFINITY;
+      return {
+        meet,
+        inProgress: occ?.inProgress ?? false,
+        displayStartTime: occ ? new Date(occ.occStartMs).toISOString() : meet.startTime,
+        sortMs,
+      };
+    })
+    .sort((a, b) => a.sortMs - b.sortMs);
+});
 
 function formatMeetingDate(dateStr: string | null): string {
   if (!dateStr) return '';
@@ -589,13 +614,19 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
 
             <div v-else class="meetingsList">
               <div
-                v-for="meet in upcomingMeetings"
+                v-for="{ meet, inProgress, displayStartTime } in upcomingMeetingEntries"
                 :key="meet.id"
-                :class="['meetingCard', getUserRole(meet) === 'host' ? 'host-role' : '', getUserRole(meet) === 'moderator' ? 'moderator-role' : '']"
+                :class="[
+                  'meetingCard',
+                  inProgress ? 'in-progress' : '',
+                  getUserRole(meet) === 'host' ? 'host-role' : '',
+                  getUserRole(meet) === 'moderator' ? 'moderator-role' : '',
+                ]"
               >
                 <div class="cardMainContent">
                   <div class="titleRow">
                     <span class="meetTitle">{{ meet.title }}</span>
+                    <span v-if="inProgress" class="statusBadge inProgress">In Progress</span>
                     <span v-if="getUserRole(meet) === 'host'" class="roleBadge host">Host</span>
                     <span v-else-if="getUserRole(meet) === 'moderator'" class="roleBadge moderator">Mod</span>
                     <span v-if="meet.recurrence && meet.recurrence !== 'NONE'" class="recurrenceBadge">
@@ -607,7 +638,7 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
                       <circle cx="12" cy="12" r="10"></circle>
                       <polyline points="12 6 12 12 16 14"></polyline>
                     </svg>
-                    <span class="timeText">{{ formatMeetingDate(meet.startTime) }}</span>
+                    <span class="timeText">{{ formatMeetingDate(displayStartTime) }}</span>
                     <span v-if="meet.guestEmails && meet.guestEmails.length > 0" class="cardGuestCount" :title="meet.guestEmails.join(', ')">
                       <svg class="guestIcon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -1356,6 +1387,17 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
   gap: 12px;
 }
 
+.meetingCard.in-progress {
+  border-color: rgba(16, 185, 129, 0.28);
+  border-left-color: #10b981;
+  background: rgba(236, 253, 245, 0.7);
+}
+
+.meetingCard.in-progress:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: #ffffff;
+}
+
 .meetingCard.host-role {
   border-left-color: #4f6ef7; /* blue host border */
 }
@@ -1391,6 +1433,33 @@ function getUserRole(meet: ScheduledMeeting): 'host' | 'moderator' | null {
   font-size: 0.92rem;
   color: var(--color-mono10, #1e2240);
   letter-spacing: -0.01em;
+}
+
+.statusBadge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.statusBadge.inProgress {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.statusBadge.inProgress::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: #10b981;
+  display: inline-block;
 }
 
 .roleBadge {
