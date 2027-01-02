@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import ScheduleModal, { type ScheduledMeeting } from './ScheduleModal.vue';
 import { useAuthStore } from '@/stores/authStore';
+import { localDateInputValue } from '@/utils/scheduleTime';
 
 vi.mock('@/components/session/NotesEditor.vue', () => ({
   default: {
@@ -55,7 +56,7 @@ describe('ScheduleModal', () => {
 
     const wrapper = mount(ScheduleModal);
     await wrapper.find('#meetTitle').setValue('All-day Workshop');
-    await wrapper.find('#meetDate').setValue('2026-12-10');
+    await wrapper.find('#meetDate').setValue(localDateInputValue(new Date(Date.now() + 86400000)));
     await wrapper.find('#meetTime').setValue('09:00');
     await wrapper.find('#meetDuration').setValue('480');
     await wrapper.find('#meetEnforceLimit').setValue(true);

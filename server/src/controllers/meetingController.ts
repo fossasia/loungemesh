@@ -174,6 +174,20 @@ async function computeMeetingTiming(
   };
 }
 
+// Allowance for browser/server clock differences.
+const SCHEDULE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+function isRecurring(recurrence: unknown): boolean {
+  return typeof recurrence === 'string' && ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(recurrence.toUpperCase());
+}
+
+// Helper: Reject a missing or past start. A recurring series may start in the past because later occurrences are still ahead.
+function scheduledStartError(start: Date | null, recurrence: unknown): string | null {
+  if (!start) return 'A valid start time is required';
+  if (!isRecurring(recurrence) && start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
+  return null;
+}
+
 // Helper: Sync Event to Google Calendar (Create or Update)
 async function syncGoogleCalendarEvent(
   userId: string,
@@ -315,6 +329,13 @@ export async function createMeeting(req: Request, res: Response) {
     const existing = await prisma.meeting.findUnique({ where: { roomName } });
     if (existing) {
       return res.status(400).json({ error: 'Room name already in use' });
+    }
+
+    if (isScheduled) {
+      const startError = scheduledStartError(start, recurrence);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
     }
 
     // Create the meeting and default configurations
@@ -528,7 +549,18 @@ export async function updateMeeting(req: Request, res: Response) {
     const nextEnforceLimit = enforceLimit !== undefined
       ? (meeting.isScheduled ? Boolean(enforceLimit) : false)
       : undefined;
+
+    // Only check a changed start, so started or recurring meetings stay editable.
+    const startChanged = start?.getTime() !== meeting.startTime?.getTime();
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
+    // Ending a series turns it into a one-time meeting, so its start must be in the future too.
+    const recurrenceStopped = isRecurring(meeting.recurrence) && !isRecurring(rec);
+    if (meeting.isScheduled && (startChanged || recurrenceStopped)) {
+      const startError = scheduledStartError(start, rec);
+      if (startError) {
+        return res.status(400).json({ error: startError });
+      }
+    }
     const attendeeInput = attendeeEmails ?? guestEmails;
     const guests = Array.isArray(attendeeInput) ? mergeEmailLists(attendeeInput) : meeting.guestEmails;
     const moderators = Array.isArray(moderatorEmails) ? mergeEmailLists(moderatorEmails) : meeting.moderatorEmails;
