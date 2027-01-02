@@ -178,7 +178,13 @@ async function computeMeetingTiming(
 const SCHEDULE_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const ISO_START_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+// Same recurrence values resolveOccurrenceWindow understands.
+const RECURRENCE_KINDS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
+function isRecurring(recurrence: unknown): boolean {
+  return typeof recurrence === 'string' && RECURRENCE_KINDS.includes(recurrence.toUpperCase());
+}
 
 // Helper: Parse an ISO 8601 instant, rejecting impossible calendar values (e.g. Feb 30)
 // that `new Date` would silently roll over into the next month.
@@ -191,7 +197,7 @@ function parseIsoStartTime(raw: unknown): Date | null {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null;
   if (hours > 23 || minutes > 59 || seconds > 59) return null;
-  if (m[7] && (Number(m[7]) > 14 || Number(m[8]) > 59)) return null;
+  if (m[7] && (Number(m[7]) > 14 || Number(m[8]) > 59 || (Number(m[7]) === 14 && Number(m[8]) > 0))) return null;
   const parsed = new Date(raw);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
@@ -201,8 +207,7 @@ function parseIsoStartTime(raw: unknown): Date | null {
 function scheduledStartError(rawStart: unknown, recurrence: unknown): string | null {
   const start = parseIsoStartTime(rawStart);
   if (!start) return 'A valid start time is required';
-  const recurring = typeof recurrence === 'string' && recurrence !== '' && recurrence !== 'NONE';
-  if (!recurring && start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
+  if (!isRecurring(recurrence) && start.getTime() < Date.now() - SCHEDULE_CLOCK_SKEW_MS) return 'Start time must be in the future';
   return null;
 }
 
@@ -572,8 +577,10 @@ export async function updateMeeting(req: Request, res: Response) {
     const startChanged =
       startTime !== undefined && Math.floor((start?.getTime() ?? NaN) / 60000) !== Math.floor((meeting.startTime?.getTime() ?? NaN) / 60000);
     const rec = recurrence !== undefined ? recurrence : meeting.recurrence;
-    if (meeting.isScheduled && startChanged) {
-      const startError = scheduledStartError(startTime, rec);
+    // Ending a series turns it into a one-time meeting, so its start must be in the future too.
+    const recurrenceStopped = isRecurring(meeting.recurrence) && !isRecurring(rec);
+    if (meeting.isScheduled && (startChanged || recurrenceStopped)) {
+      const startError = scheduledStartError(startTime ?? meeting.startTime?.toISOString(), rec);
       if (startError) {
         return res.status(400).json({ error: startError });
       }

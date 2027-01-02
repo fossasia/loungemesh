@@ -289,7 +289,9 @@ async function handleSubmit() {
   const storedStart = props.meeting?.startTime;
   const startChanged = !storedStart || date.value !== originalDate || time.value !== originalTime;
   const startDateTime = startChanged ? parseLocalDateTime(date.value, time.value) : new Date(storedStart);
-  const checkStart = startChanged && !(isRecurring.value && startDateTime);
+  // Ending a series turns it into a one-time meeting, so its start must be in the future too.
+  const recurrenceStopped = !!props.meeting && (props.meeting.recurrence || 'NONE') !== 'NONE' && !isRecurring.value;
+  const checkStart = (startChanged || recurrenceStopped) && !(isRecurring.value && startDateTime);
   startError.value = checkStart ? scheduleStartError(startDateTime) || '' : '';
   if (startError.value || !startDateTime) return;
 

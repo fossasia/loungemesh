@@ -58,7 +58,9 @@ describe('ScheduleModal start time', () => {
 
     await wrapper.find('form').trigger('submit');
     await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1));
-    expect(JSON.parse(meetingCalls()[0][1].body).recurrence).toBe('WEEKLY');
+    const body = JSON.parse(meetingCalls()[0][1].body);
+    expect(body.recurrence).toBe('WEEKLY');
+    expect(new Date(body.startTime).getTime()).toBeLessThan(Date.now());
     wrapper.unmount();
   });
 
@@ -143,7 +145,17 @@ describe('ScheduleModal start time', () => {
       await wrapper.find('form').trigger('submit');
       await vi.waitFor(() => expect(meetingCalls()).toHaveLength(1));
       expect(meetingCalls()[0][1].method).toBe('PUT');
+      expect(JSON.parse(meetingCalls()[0][1].body).title).toBe('Planning');
       expect(wrapper.find('.startError').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('blocks turning a past recurring series into a one-time meeting', async () => {
+      const wrapper = await mountModal({ ...started, recurrence: 'WEEKLY' });
+      await wrapper.find('#meetRecurrence').setValue('NONE');
+      await wrapper.find('form').trigger('submit');
+      expect(wrapper.find('.startError').text()).toBe(PAST_ERROR);
+      expect(meetingCalls()).toHaveLength(0);
       wrapper.unmount();
     });
 
