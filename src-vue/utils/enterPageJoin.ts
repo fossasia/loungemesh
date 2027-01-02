@@ -20,5 +20,5 @@ export async function joinFromEnterPage(
   } catch {
     /* continue — session will retry */
   }
-  await router.push(`/session/${conference.conferenceName}`);
+  await router.push(`/session/${encodeURIComponent(conference.conferenceName)}`);
 }

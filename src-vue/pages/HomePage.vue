@@ -212,7 +212,7 @@ async function goSessionGuest(payload: { displayName: string; sessionName: strin
   }
   conference.setDisplayName(name);
   conference.setConferenceName(room);
-  router.push(`/session/${room}`);
+  router.push(`/session/${encodeURIComponent(room)}`);
 }
 
 // Handler for logged-in join
@@ -221,7 +221,7 @@ function goSessionAuth(room: string) {
   const name = formatSphereName(auth.user?.displayName || 'User');
   conference.setDisplayName(name);
   conference.setConferenceName(room.trim());
-  router.push(`/session/${room.trim()}`);
+  router.push(`/session/${encodeURIComponent(room.trim())}`);
 }
 
 // Handler for the signed-in "Join Meeting" card

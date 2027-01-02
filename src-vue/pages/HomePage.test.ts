@@ -79,6 +79,26 @@ describe('HomePage', () => {
     wrapper.unmount();
   });
 
+  it('encodes the session name so # and ? stay part of the room', async () => {
+    const auth = useAuthStore();
+    auth.loading = false;
+    auth.isAuthenticated = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ role: 'attendee', hostId: 'host-1', isInvited: false }),
+    } as Response);
+
+    const { wrapper, router } = await mountWithApp(HomePage, { route: '/' });
+    const push = vi.spyOn(router, 'push');
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('Alex');
+    await inputs[1].setValue('team#design?v2');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith('/session/team%23design%3Fv2');
+    wrapper.unmount();
+  });
+
   it('ignores stale guest lookup responses after a newer submission', async () => {
     const auth = useAuthStore();
     auth.loading = false;

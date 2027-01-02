@@ -1135,6 +1135,11 @@ describe('sessionFeaturesStore', () => {
 
     // resolveRoomName priority
     expect(features.resolveRoomName()).toBe('');
+    window.history.pushState({}, '', '/session/team%23design');
+    expect(features.resolveRoomName()).toBe('team#design');
+    window.history.pushState({}, '', '/session/%');
+    expect(features.resolveRoomName()).toBe('%');
+    window.history.pushState({}, '', '/');
     features.hostSettingsSessionId = 'settings-room';
     expect(features.resolveRoomName()).toBe('settings-room');
     features.currentRoomName = 'active-room';
@@ -1337,6 +1342,23 @@ describe('sessionFeaturesStore', () => {
     expect(features.isVerifiedHost).toBe(false);
     expect(features.isVerifiedModerator).toBe(false);
     expect(features.isHost).toBe(false);
+  });
+
+  it('encodes the room name in room state and config request URLs', async () => {
+    setActivePinia(createPinia());
+    const features = useSessionFeaturesStore();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await features.fetchRoomConfigAndRole('team#design?v2');
+    await features.updateRoomConfig('team#design?v2', { lobbyEnabled: false }, { sendCommand: vi.fn() });
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls).toContain('/api/meetings/state/team%23design%3Fv2/init');
+    expect(urls).toContain('/api/meetings/role/team%23design%3Fv2');
+    expect(urls).toContain('/api/meetings/config/team%23design%3Fv2');
+    expect(urls.some((url) => url.includes('#') || url.includes('?'))).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it('disables native LoungeMesh chat and polls for Eventyay instances by default', async () => {

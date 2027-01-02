@@ -25,6 +25,17 @@ describe('joinFromEnterPage', () => {
     expect(push).toHaveBeenCalledWith('/session/room-a');
   });
 
+  it('keeps # and ? in the room name when navigating', async () => {
+    const conference = useConferenceStore();
+    conference.setConferenceName('team#design?v2');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/session/:id', name: 's', component: { template: '<div />' } }],
+    });
+    await joinFromEnterPage(useLocalStore(), getMediaEngineInstance(), conference, router, vi.fn());
+    expect(router.currentRoute.value.params.id).toBe('team#design?v2');
+  });
+
   it('still navigates when track setup fails', async () => {
     const conference = useConferenceStore();
     conference.setConferenceName('room-b');
