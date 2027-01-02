@@ -219,10 +219,12 @@ onMounted(() => {
   initProximityWorker();
   void requestMedia();
   window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
 });
 
 onUnmounted(() => {
   window.removeEventListener('resize', onResize);
+  window.removeEventListener('orientationchange', onResize);
   worker?.terminate();
   stopSpeakingWatch?.();
 });

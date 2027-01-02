@@ -158,7 +158,7 @@ test.describe('End-to-End Live UI and Permissions Verification', () => {
     await modBtn.click();
     await expect(page.getByText('Host Controls & Settings')).toBeVisible();
     await expect(page.getByText('Room appearance')).toBeVisible();
-    await expect(page.getByText('Feature access')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Room features' })).toBeVisible();
 
     await page.screenshot({ path: 'test-results/02-host-controls-and-video.png' });
   });

@@ -146,12 +146,18 @@ watch(canvasRef, (el) => bindCanvas(el), { immediate: true });
   box-sizing: border-box;
   pointer-events: none;
 }
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .wbShell {
-    top: 56px !important;
-    right: 8px !important;
-    bottom: 112px !important;
-    left: 8px !important;
+    top: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    right: max(8px, env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important;
+    left: max(8px, env(safe-area-inset-left, 0px)) !important;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .wbShell {
+    top: calc(48px + env(safe-area-inset-top, 0px)) !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 .wbOverlay {

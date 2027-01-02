@@ -96,9 +96,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .centerOverlay {
   position: fixed;
-  top: 50%;
+  /* Sit below the header, clear of the centered local avatar and its hearing sphere. */
+  top: 88px;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   max-width: 90%;
   z-index: 1;
   pointer-events: none;

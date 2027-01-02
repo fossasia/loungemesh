@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
@@ -44,15 +45,40 @@ function getGoogleClient(req: Request): OAuth2Client {
   );
 }
 
+function isUniqueConstraintError(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+function normalizeEmail(email: unknown): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+async function findUserByEmail(rawEmail: string) {
+  const trimmed = rawEmail.trim();
+  const normalized = trimmed.toLowerCase();
+  const escaped = normalized.replace(/[\\%_]/g, '\\$&');
+  return (
+    (await prisma.user.findUnique({ where: { email: rawEmail } })) ??
+    (trimmed !== rawEmail
+      ? await prisma.user.findUnique({ where: { email: trimmed } })
+      : null) ??
+    (await prisma.user.findFirst({
+      where: { email: { equals: escaped, mode: 'insensitive' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    }))
+  );
+}
+
 export async function signup(req: Request, res: Response) {
   const { email, password, displayName } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
-  if (!email || !password || !displayName) {
+  if (!normalizedEmail || !password || !displayName) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
   try {
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }
@@ -60,7 +86,7 @@ export async function signup(req: Request, res: Response) {
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await prisma.user.create({
       data: {
-        email,
+        email: normalizedEmail,
         passwordHash,
         displayName,
       },
@@ -79,6 +105,9 @@ export async function signup(req: Request, res: Response) {
 
     return res.status(201).json(user);
   } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return res.status(400).json({ error: 'Email already registered' });
+    }
     console.error('Signup error:', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
@@ -86,13 +115,14 @@ export async function signup(req: Request, res: Response) {
 
 export async function login(req: Request, res: Response) {
   const { email, password } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
-  if (!email || !password) {
+  if (!normalizedEmail || !password) {
     return res.status(400).json({ error: 'Missing email or password' });
   }
 
   try {
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await findUserByEmail(email);
     if (!user || !user.passwordHash) {
       return res.status(400).json({ error: 'Invalid credentials' });
     }
@@ -217,39 +247,55 @@ export async function googleCallback(req: Request, res: Response) {
       picture?: string;
     };
 
-    if (!googleUser.email) {
+    const rawEmail = googleUser.email ?? '';
+    const email = normalizeEmail(rawEmail);
+    if (!email) {
       return res.redirect(`${baseUri}/?error=no_email`);
     }
 
-    const email = googleUser.email;
     const name = googleUser.name || 'Google User';
     const avatarUrl = googleUser.picture || null;
 
     // Encrypt the OAuth token payload using AES-256-GCM
     const encryptedToken = encryptToken(JSON.stringify(tokens));
 
-    // Upsert the user record
-    let user = await prisma.user.findUnique({ where: { email } });
+    // Resolve by googleId first so an already-linked identity never binds to a duplicate email row
+    const resolveGoogleUser = async () =>
+      (googleUser.id
+        ? await prisma.user.findUnique({ where: { googleId: googleUser.id } })
+        : null) ?? (await findUserByEmail(rawEmail));
+
+    const linkGoogleUser = (existing: { id: string; avatarUrl: string | null }) =>
+      prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          googleId: googleUser.id,
+          googleToken: encryptedToken,
+          avatarUrl: existing.avatarUrl || avatarUrl,
+        },
+      });
+
+    let user = await resolveGoogleUser();
 
     if (user) {
-      user = await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          googleId: googleUser.id,
-          googleToken: encryptedToken,
-          avatarUrl: user.avatarUrl || avatarUrl,
-        },
-      });
+      user = await linkGoogleUser(user);
     } else {
-      user = await prisma.user.create({
-        data: {
-          email,
-          displayName: name,
-          avatarUrl,
-          googleId: googleUser.id,
-          googleToken: encryptedToken,
-        },
-      });
+      try {
+        user = await prisma.user.create({
+          data: {
+            email,
+            displayName: name,
+            avatarUrl,
+            googleId: googleUser.id,
+            googleToken: encryptedToken,
+          },
+        });
+      } catch (createErr) {
+        if (!isUniqueConstraintError(createErr)) throw createErr;
+        const racedUser = await resolveGoogleUser();
+        if (!racedUser) throw createErr;
+        user = await linkGoogleUser(racedUser);
+      }
     }
 
     // Set HttpOnly session cookie

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
+import { MAX_MEETING_DURATION_MINUTES } from '@/utils/meetingLimit';
 
 export interface ScheduledMeeting {
   id: string;
@@ -9,11 +10,13 @@ export interface ScheduledMeeting {
   roomName: string;
   startTime: string | null;
   endTime: string | null;
+  enforceLimit?: boolean;
   recurrence: string | null;
   googleEventId?: string | null;
   guestEmails?: string[];
   hostId: string;
   configs?: {
+    lobbyForm?: 'name' | 'details' | string | null;
     userGrants?: string | null;
   } | null;
   description?: string | null;
@@ -35,7 +38,31 @@ const description = ref('');
 const date = ref('');
 const time = ref('');
 const duration = ref(30); // default 30 mins
+const enforceLimit = ref(false);
 const recurrence = ref('NONE');
+
+const baseDurationOptions = [
+  { value: 15, label: '15 Minutes' },
+  { value: 30, label: '30 Minutes' },
+  { value: 45, label: '45 Minutes' },
+  { value: 60, label: '1 Hour' },
+  { value: 90, label: '1.5 Hours' },
+  { value: 120, label: '2 Hours' },
+  { value: 180, label: '3 Hours' },
+  { value: 240, label: '4 Hours' },
+  { value: 300, label: '5 Hours' },
+  { value: 360, label: '6 Hours' },
+  { value: 420, label: '7 Hours' },
+  { value: 480, label: '8 Hours' },
+];
+
+const durationOptions = computed(() => {
+  const val = duration.value;
+  if (val > 0 && val <= MAX_MEETING_DURATION_MINUTES && !baseDurationOptions.some((o) => o.value === val)) {
+    return [...baseDurationOptions, { value: val, label: `${val} Minutes` }].sort((a, b) => a.value - b.value);
+  }
+  return baseDurationOptions;
+});
 const syncGoogleCal = ref(true);
 const errorMsg = ref('');
 const loading = ref(false);
@@ -95,7 +122,7 @@ function removeGuestEmail(index: number) {
 
 function handleEmailKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' || e.key === ',' || e.key === ' ' || e.key === 'Tab') {
-    e.preventDefault();
+    if (e.key !== 'Tab') e.preventDefault();
     addGuestEmail();
   }
 }
@@ -142,28 +169,21 @@ function removeModEmail(index: number) {
 
 function handleModEmailKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' || e.key === ',' || e.key === ' ' || e.key === 'Tab') {
-    e.preventDefault();
+    if (e.key !== 'Tab') e.preventDefault();
     addModEmail();
   }
 }
 
 onMounted(() => {
-  const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
-  if (savedDefaults) {
-    try {
-      const parsed = JSON.parse(savedDefaults);
-      lobbyForm.value = parsed.lobbyForm === 'details' ? 'details' : 'name';
-    } catch {
-      lobbyForm.value = 'name';
-    }
-  }
   if (props.meeting) {
     title.value = props.meeting.title;
     description.value = props.meeting.description || '';
     recurrence.value = props.meeting.recurrence || 'NONE';
+    enforceLimit.value = !!props.meeting.enforceLimit;
     syncGoogleCal.value = !!props.meeting.googleEventId;
     guestEmails.value = (props.meeting as any).guestEmails ? [...(props.meeting as any).guestEmails] : [];
     moderatorEmails.value = (props.meeting as any).moderatorEmails ? [...(props.meeting as any).moderatorEmails] : [];
+    lobbyForm.value = props.meeting.configs?.lobbyForm === 'details' ? 'details' : 'name';
 
     if (props.meeting.startTime) {
       const startDate = new Date(props.meeting.startTime);
@@ -186,6 +206,16 @@ onMounted(() => {
       }
     }
   } else {
+    const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
+    if (savedDefaults) {
+      try {
+        const parsed = JSON.parse(savedDefaults);
+        lobbyForm.value = parsed.lobbyForm === 'details' ? 'details' : 'name';
+      } catch {
+        lobbyForm.value = 'name';
+      }
+    }
+
     // Default: Set date to tomorrow
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -211,6 +241,11 @@ async function handleSubmit() {
     return;
   }
 
+  if (!Number.isFinite(duration.value) || duration.value <= 0 || duration.value > MAX_MEETING_DURATION_MINUTES) {
+    errorMsg.value = 'Meeting duration cannot exceed 8 hours.';
+    return;
+  }
+
   errorMsg.value = '';
   loading.value = true;
 
@@ -219,53 +254,19 @@ async function handleSubmit() {
     const endDateTime = new Date(startDateTime.getTime() + duration.value * 60 * 1000);
     const roomName = props.meeting?.roomName || `meet-${Math.random().toString(36).substring(2, 9)}`;
 
-    // Load meeting defaults from localStorage
-    let lobbyEnabled = true;
-    let stagePromotionEnabled = true;
-    let allowParticipantRecording = false;
-    let roomDefaults = {
-      notes: false,
-      whiteboard: false,
-      poll: false,
-      moderator: false,
-    };
-
-    const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
-    if (savedDefaults) {
-      try {
-        const parsed = JSON.parse(savedDefaults);
-        lobbyEnabled = parsed.lobbyEnabled ?? true;
-        stagePromotionEnabled = parsed.stagePromotionEnabled ?? true;
-        allowParticipantRecording = parsed.allowParticipantRecording ?? false;
-        if (parsed.roomDefaults) {
-          roomDefaults = {
-            notes: parsed.roomDefaults.notes ?? false,
-            whiteboard: parsed.roomDefaults.whiteboard ?? false,
-            poll: parsed.roomDefaults.poll ?? false,
-            moderator: false,
-          };
-        }
-      } catch (err) {
-        console.error('Failed to parse meeting defaults in ScheduleModal:', err);
-      }
-    }
-
-    const payload = {
+    const basePayload = {
       title: title.value.trim(),
       description: description.value.trim(),
       roomName,
       isScheduled: true,
       startTime: startDateTime.toISOString(),
       endTime: endDateTime.toISOString(),
+      enforceLimit: enforceLimit.value,
       recurrence: recurrence.value,
       syncGoogleCal: syncGoogleCal.value && auth.isGoogleLinked,
       guestEmails: guestEmails.value,
       moderatorEmails: moderatorEmails.value,
-      lobbyEnabled,
       lobbyForm: lobbyForm.value,
-      stagePromotionEnabled,
-      allowParticipantRecording,
-      roomDefaults,
     };
 
     if (props.meeting) {
@@ -273,7 +274,7 @@ async function handleSubmit() {
       const response = await fetch(`/api/meetings/${props.meeting.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(basePayload),
       });
 
       if (!response.ok) {
@@ -282,10 +283,48 @@ async function handleSubmit() {
       }
     } else {
       // Create
+      let lobbyEnabled = true;
+      let stagePromotionEnabled = true;
+      let allowParticipantRecording = false;
+      let roomDefaults = {
+        notes: false,
+        whiteboard: false,
+        poll: false,
+        moderator: false,
+      };
+
+      const savedDefaults = localStorage.getItem('loungemesh:meeting_defaults');
+      if (savedDefaults) {
+        try {
+          const parsed = JSON.parse(savedDefaults);
+          lobbyEnabled = parsed.lobbyEnabled ?? true;
+          stagePromotionEnabled = parsed.stagePromotionEnabled ?? true;
+          allowParticipantRecording = parsed.allowParticipantRecording ?? false;
+          if (parsed.roomDefaults) {
+            roomDefaults = {
+              notes: parsed.roomDefaults.notes ?? false,
+              whiteboard: parsed.roomDefaults.whiteboard ?? false,
+              poll: parsed.roomDefaults.poll ?? false,
+              moderator: false,
+            };
+          }
+        } catch (err) {
+          console.error('Failed to parse meeting defaults in ScheduleModal:', err);
+        }
+      }
+
+      const createPayload = {
+        ...basePayload,
+        lobbyEnabled,
+        stagePromotionEnabled,
+        allowParticipantRecording,
+        roomDefaults,
+      };
+
       const response = await fetch('/api/meetings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(createPayload),
       });
 
       if (!response.ok) {
@@ -380,13 +419,10 @@ async function handleSubmit() {
         <div class="row">
           <div class="inputGroup half">
             <label for="meetDuration">Duration</label>
-            <select id="meetDuration" v-model="duration">
-              <option :value="15">15 Minutes</option>
-              <option :value="30">30 Minutes</option>
-              <option :value="45">45 Minutes</option>
-              <option :value="60">1 Hour</option>
-              <option :value="90">1.5 Hours</option>
-              <option :value="120">2 Hours</option>
+            <select id="meetDuration" v-model.number="duration">
+              <option v-for="opt in durationOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
             </select>
           </div>
 
@@ -399,6 +435,20 @@ async function handleSubmit() {
               <option value="MONTHLY">Monthly</option>
             </select>
           </div>
+        </div>
+
+        <div class="checkboxGroup">
+          <label class="checkboxLabel">
+            <input
+              id="meetEnforceLimit"
+              type="checkbox"
+              v-model="enforceLimit"
+            />
+            <span class="labelText">Enforce limit</span>
+          </label>
+          <span class="linkPrompt">
+            Close the room at the scheduled end time (otherwise the 8-hour cap applies).
+          </span>
         </div>
 
         <div class="checkboxGroup">

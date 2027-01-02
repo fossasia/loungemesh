@@ -27,6 +27,9 @@ const SessionFeaturePanels = defineAsyncComponent(
   () => import('@/components/session/SessionFeaturePanels.vue'),
 );
 const LobbyOverlay = defineAsyncComponent(() => import('@/components/session/LobbyOverlay.vue'));
+const OrientationPrompt = defineAsyncComponent(
+  () => import('@/components/session/OrientationPrompt.vue'),
+);
 const WhiteboardOverlay = defineAsyncComponent(
   () => import('@/components/session/WhiteboardOverlay.vue'),
 );
@@ -38,6 +41,7 @@ import { useConferenceStore } from '@/stores/conferenceStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import { useReconnectStore } from '@/stores/reconnectStore';
 import { useMediaEngine } from '@/composables/useMediaEngine';
+import { formatRemainingTime, getMeetingLimitStatus } from '@/utils/meetingLimit';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import StatusScreen from '@/components/common/StatusScreen.vue';
 import { sessionIdentifier } from '@/utils/sessionIdentifier';
@@ -159,7 +163,7 @@ function runBestEffortSync(fn: () => void) {
   }
 }
 
-async function doLeave() {
+async function teardownSessionMedia() {
   showLeaveDialog.value = false;
   reconnectStore.setIntentionalLeave(true);
   try {
@@ -183,10 +187,93 @@ async function doLeave() {
   runBestEffortSync(() => leaveRoom());
   runBestEffortSync(() => conf.leaveConference());
   runBestEffortSync(() => disconnect());
+}
+
+async function exitSessionRoute() {
   if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
     window.parent.postMessage({ source: 'loungemesh', action: 'leave', event: 'hangup', type: 'hangup' }, '*');
   } else {
     await router.push('/');
+  }
+}
+
+async function doLeave() {
+  await teardownSessionMedia();
+  await exitSessionRoute();
+}
+
+const meetingEndedByLimit = ref(false);
+const meetingEndedMessage = ref('');
+const meetingLimitWarningMs = ref<number | null>(null);
+const limitWarningDismissed = ref(false);
+let limitTimer: ReturnType<typeof setTimeout> | undefined;
+
+const meetingLimitWarningText = computed(() =>
+  meetingLimitWarningMs.value === null
+    ? ''
+    : `This meeting will end in ${formatRemainingTime(meetingLimitWarningMs.value)}.`,
+);
+
+async function closeForTimeLimit() {
+  if (meetingEndedByLimit.value) return;
+  clearTimeout(limitTimer);
+  limitTimer = undefined;
+  meetingLimitWarningMs.value = null;
+  meetingEndedMessage.value = features.meetingEnforceLimit
+    ? 'This meeting reached its scheduled time limit and has ended for everyone.'
+    : 'This meeting reached the 8-hour time limit and has ended for everyone.';
+  meetingEndedByLimit.value = true;
+  reconnectStore.setIntentionalLeave(true);
+  reconnectStore.setRetryAction(undefined);
+  await teardownSessionMedia();
+}
+
+function evaluateMeetingLimit() {
+  clearTimeout(limitTimer);
+  limitTimer = undefined;
+  if (features.meetingDeadlineMs === null || meetingEndedByLimit.value) return;
+  const status = getMeetingLimitStatus(features.meetingDeadlineMs);
+  if (status.phase === 'ended') {
+    void closeForTimeLimit();
+    return;
+  }
+  meetingLimitWarningMs.value = status.phase === 'warning' ? status.remainingMs : null;
+  limitTimer = setTimeout(evaluateMeetingLimit, status.nextCheckMs);
+}
+
+watch(
+  () => features.meetingDeadlineMs,
+  (deadlineMs) => {
+    clearTimeout(limitTimer);
+    limitTimer = undefined;
+    limitWarningDismissed.value = false;
+    if (deadlineMs === null) {
+      meetingLimitWarningMs.value = null;
+      return;
+    }
+    evaluateMeetingLimit();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.id,
+  () => {
+    clearTimeout(limitTimer);
+    limitTimer = undefined;
+    meetingEndedByLimit.value = false;
+    meetingEndedMessage.value = '';
+    meetingLimitWarningMs.value = null;
+    limitWarningDismissed.value = false;
+  },
+);
+
+async function onVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    if (!meetingEndedByLimit.value) {
+      await features.refreshMeetingTiming(props.id);
+    }
+    evaluateMeetingLimit();
   }
 }
 
@@ -223,9 +310,16 @@ watch(
 );
 
 let handReminderInterval: any;
+let timingRefreshInterval: ReturnType<typeof setInterval> | undefined;
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  timingRefreshInterval = setInterval(() => {
+    if (!meetingEndedByLimit.value) {
+      void features.refreshMeetingTiming(props.id);
+    }
+  }, 5 * 60 * 1000);
   handReminderInterval = setInterval(() => {
     const hasRemoteHand = Object.values(conf.users).some(u => 
       u.properties?.handRaised === true || u.properties?.handRaised === 'true'
@@ -238,6 +332,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  clearTimeout(limitTimer);
+  limitTimer = undefined;
+  if (timingRefreshInterval) {
+    clearInterval(timingRefreshInterval);
+  }
   if (stageInviteInterval) {
     clearInterval(stageInviteInterval);
   }
@@ -249,6 +349,33 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sessionRoot" :data-session-id="props.id">
+  <StatusScreen
+    v-if="meetingEndedByLimit"
+    title="Meeting Ended"
+    :message="meetingEndedMessage"
+    icon="clock"
+    tone="warning"
+    data-testid="meeting-ended-screen"
+  >
+    <button
+      v-if="recording.hasRecording.value"
+      type="button"
+      class="btnLimitDownload"
+      data-testid="btn-limit-download-recording"
+      @click="recording.downloadRecording"
+    >
+      Download Recording
+    </button>
+    <button
+      type="button"
+      class="btnLimitHome"
+      data-testid="btn-limit-home"
+      @click="exitSessionRoute"
+    >
+      Return Home
+    </button>
+  </StatusScreen>
+  <template v-else>
   <ConnectionBanner />
   <ErrorHandler />
   <AppHeader />
@@ -261,6 +388,7 @@ onBeforeUnmount(() => {
     icon="user"
   />
   <LobbyOverlay />
+  <OrientationPrompt v-if="roomOpen" />
   <PanWrapper v-if="roomOpen">
     <Room :identifier="identifier">
       <RemoteUsers />
@@ -282,6 +410,25 @@ onBeforeUnmount(() => {
     mode="audience"
   />
   <p v-if="features.stageMessage" class="stageToast" role="status">{{ features.stageMessage }}</p>
+  <div
+    v-if="meetingLimitWarningText && !limitWarningDismissed"
+    class="meetingLimitBanner"
+    role="status"
+    aria-live="polite"
+    data-testid="meeting-limit-banner"
+  >
+    <AppIcon name="clock" :size="15" />
+    <span>{{ meetingLimitWarningText }}</span>
+    <button
+      type="button"
+      class="meetingLimitClose"
+      aria-label="Dismiss meeting end warning"
+      data-testid="meeting-limit-dismiss"
+      @click="limitWarningDismissed = true"
+    >
+      <AppIcon name="close" :size="14" />
+    </button>
+  </div>
 
   <!-- Top Moderation Changes Banner -->
   <div
@@ -329,6 +476,7 @@ onBeforeUnmount(() => {
       class="lobbyMenuBtn"
       :class="{ hasWaiters: features.lobbyWaiting.length > 0 }"
       :aria-expanded="showLobbyDropdown"
+      aria-label="Lobby queue"
       @click="showLobbyDropdown = !showLobbyDropdown"
       title="Lobby Queue"
     >
@@ -406,6 +554,7 @@ onBeforeUnmount(() => {
   <FooterBar v-if="roomOpen">
     <SessionTools />
     <IconButton
+      class="mobilePrimary"
       :label="features.isLocalCameraLocked ? 'Camera locked' : local.cameraOff ? 'Turn on camera' : 'Turn off camera'"
       :title="features.isLocalCameraLocked ? 'Camera locked by a moderator' : undefined"
       :warning="local.cameraOff || features.isLocalCameraLocked"
@@ -418,6 +567,7 @@ onBeforeUnmount(() => {
       </template>
     </IconButton>
     <IconButton
+      class="mobilePrimary"
       :label="features.isLocalMicLocked ? 'Mic locked' : local.mute ? 'Unmute' : 'Mute'"
       :title="features.isLocalMicLocked ? 'Microphone locked by a moderator' : undefined"
       :warning="local.mute || features.isLocalMicLocked"
@@ -449,7 +599,10 @@ onBeforeUnmount(() => {
       v-model:quality="selectedQuality"
       @toggle="recording.toggleRecording(selectedQuality)"
     />
-    <button type="button" class="btn-leave-call" title="Leave call" @click="requestLeave">Leave Call</button>
+    <button type="button" class="btn-leave-call mobilePrimary" aria-label="Leave call" title="Leave call" @click="requestLeave">
+      <AppIcon name="log-out" :size="21" class="leaveIcon" />
+      <span class="leaveLabel">Leave Call</span>
+    </button>
     <template #right>
       <IconButton
         v-if="features.isHost || features.isModerator"
@@ -485,10 +638,70 @@ onBeforeUnmount(() => {
     @export-recording="recording.downloadRecording"
     @toggle-recording="recording.toggleRecording(selectedQuality)"
   />
+  </template>
   </div>
 </template>
 
 <style scoped>
+.meetingLimitBanner {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10065;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.96);
+  color: #1c1917;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}
+
+.meetingLimitClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: #1c1917;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s ease;
+}
+
+.meetingLimitClose:hover {
+  opacity: 1;
+}
+
+.btnLimitDownload {
+  width: 100%;
+  background: var(--bg-tertiary, #2d3139);
+  color: var(--text-primary, #f4f4f5);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+  padding: 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+
+.btnLimitHome {
+  width: 100%;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border: none;
+  padding: 14px;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  border-radius: var(--radius-round);
+  cursor: pointer;
+}
 .stageToast {
   position: fixed;
   top: 64px;
@@ -513,9 +726,13 @@ onBeforeUnmount(() => {
     right: 8px;
     max-width: none;
   }
-  .lobbyMenuContainer {
+  .gmeetLobbyBanner {
     top: 8px;
-    right: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 16px;
+    padding: 8px;
+    gap: 8px;
   }
 }
 
@@ -550,9 +767,75 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
+.btn-leave-call {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.leaveIcon {
+  display: none;
+}
+
+@media (max-width: 1024px), (orientation: landscape) and (max-height: 500px) {
+  .btn-leave-call .leaveIcon {
+    display: block;
+  }
+  .btn-leave-call .leaveLabel {
+    display: none;
+  }
+}
+
 .lobbyMenuBtn.hasWaiters {
   border-color: rgba(79, 110, 247, 0.3);
   animation: lobbyPulse 2.5s infinite;
+}
+
+@media (max-width: 768px) {
+  .lobbyMenuContainer {
+    top: max(10px, env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+  .hostQuickBar {
+    gap: 6px;
+    align-items: center;
+  }
+  .quickActionBtn,
+  .lobbyMenuBtn {
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    gap: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+  }
+  .lobbyMenuBtn.hasWaiters {
+    width: auto;
+    padding: 0 9px;
+  }
+  .quickActionLabel,
+  .lobbyBtnLabel {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .lobbyMenuContainer {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+  .quickActionBtn,
+  .lobbyMenuBtn {
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 @keyframes lobbyPulse {

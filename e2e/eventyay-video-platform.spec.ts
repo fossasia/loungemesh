@@ -161,7 +161,7 @@ test.describe('Eventyay Video Platform Embedded LoungeMesh Suite', () => {
     await modBtn.click();
     await expect(iframeLocator.getByText('Host Controls & Settings')).toBeVisible();
     await expect(iframeLocator.getByText('Room appearance')).toBeVisible();
-    await expect(iframeLocator.getByText('Feature access')).toBeVisible();
+    await expect(iframeLocator.getByRole('heading', { name: 'Room features' })).toBeVisible();
 
     await page.screenshot({ path: 'test-results/02-eventyay-organizer-host-view.png' });
   });

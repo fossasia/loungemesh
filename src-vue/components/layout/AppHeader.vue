@@ -293,4 +293,35 @@ function handleProfileClick() {
     transform: scale(0.85);
   }
 }
+
+@media (max-width: 768px) {
+  .sessionBrand {
+    top: max(10px, env(safe-area-inset-top, 0px));
+    left: max(10px, env(safe-area-inset-left, 0px));
+    height: 32px;
+    gap: 6px;
+    padding: 0 10px 0 8px;
+  }
+  .brandWord {
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 480px) {
+  .sessionBrand .brandWord {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .sessionBrand {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    left: max(10px, env(safe-area-inset-left, 0px));
+    gap: 6px;
+    padding: 4px 10px 4px 8px;
+  }
+  .brandWord {
+    font-size: 12px;
+  }
+}
 </style>

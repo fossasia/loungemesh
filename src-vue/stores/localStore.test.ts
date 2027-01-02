@@ -879,6 +879,7 @@ describe('localStore', () => {
     const extreme = { x: -1000, y: 2800, width: 8000, height: 400 };
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
     store.setBackgroundBounds(extreme);
+    expect(store.backgroundFitMode()).toBe('cover');
     expect(store.scale).toBe(store.minAllowedScale());
     expect(extreme.width * store.scale).toBeGreaterThanOrEqual(390);
     expect(extreme.height * store.scale).toBeGreaterThanOrEqual(window.innerHeight);
@@ -887,8 +888,16 @@ describe('localStore', () => {
     expect(store.pos).toEqual(posOnFloor);
     store.setPanZoom({ pan: { x: store.pan.x, y: store.pan.y }, scale: store.scale });
     expect(store.scale).toBe(store.minAllowedScale());
-    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerWidth', { value: 844, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
     store.setBackgroundBounds(bounds);
+    expect(store.backgroundFitMode()).toBe('cover');
+    expect(store.scale).toBeCloseTo(Math.max(844 / bounds.width, 390 / bounds.height), 5);
+
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+    store.setBackgroundBounds(bounds);
+    expect(store.backgroundFitMode()).toBe('cover');
 
     // Manual pan/zoom clears fitted flag
     store.setPanZoom({ pan: { x: 0, y: 0 }, scale: 1 });

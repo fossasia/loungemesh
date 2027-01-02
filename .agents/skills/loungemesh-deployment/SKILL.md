@@ -11,29 +11,47 @@ This skill documents operations, container orchestration, and server lifecycle w
 
 ---
 
-## 1. Automation Script: `scripts/loungemesh.sh`
+## 1. Automation Scripts: `scripts/`
 
-All deployment workflows are consolidated into `scripts/loungemesh.sh`. Never write ad-hoc bash scripts for setup or deploys.
+`scripts/loungemesh.sh` is a thin CLI dispatcher that delegates each task to a small focused script in `scripts/`:
+- `scripts/lib.sh` — shared helpers (env merging, IP detection, deploy lock, health checks, rollback, WS verification)
+- `scripts/jitsi.sh` — Jitsi, Prosody, and Caddy config helpers
+- `scripts/dev.sh` — local `.env` setup & LAN IP auto-detection
+- `scripts/deploy.sh` — non-breaking deploy (lock, auto-IP, pre-deploy backup, cached build, selective `up`, healthchecks, auto-rollback)
+- `scripts/bootstrap.sh` — first-time Linux server setup (Docker, swap, Caddy, backup timer, optional deploy)
+- `scripts/fix-jvb.sh` — repair JVB advertised public IP
+- `scripts/backup.sh` — gzipped `pg_dump` with integrity check & retention (7 daily, 4 weekly, 5 pre-deploy)
+- `scripts/restore.sh` — safe DB restore (safety backup first)
+- `scripts/install-backup-timer.sh` — daily systemd backup timer (`03:15 UTC`)
+
+All workflows remain callable via `make <target>` (run `make` to list all shortcuts), `scripts/loungemesh.sh <command>`, or npm aliases. Never write ad-hoc bash scripts for setup or deploys.
 
 ### Core CLI Commands
 
 ```bash
-# 1. Local environment generation
-./scripts/loungemesh.sh dev            # npm run setup
+make                    # list all shortcuts (setup, up, deploy, backup, restore, rollback, status, timer, fix-jvb)
+make deploy             # ./scripts/loungemesh.sh deploy
+make deploy ARGS="--auto-ip"
+make backup TYPE=manual # ./scripts/loungemesh.sh backup --type=manual
+make restore FILE=./backups/pre-deploy/<file>.sql.gz
+make rollback           # inline in scripts/loungemesh.sh
+make status             # git SHA, health, latest backups, timer, WS check
+make timer              # daily systemd timer (03:15 UTC)
+make fix-jvb            # repair JVB advertised public IP
 
-# 2. Server redeploy after git pull
-./scripts/loungemesh.sh deploy         # npm run deploy
-./scripts/loungemesh.sh deploy --auto-ip
-
-# 3. First-time server bootstrap
+# First-time server bootstrap (also installs daily backup timer)
 ./scripts/loungemesh.sh bootstrap \
   --app-host=loungemesh.example.com \
   --email=admin@example.com \
   --deploy
-
-# 4. Bridge IP repair
-./scripts/loungemesh.sh fix-jvb        # npm run fix:jvb
 ```
+
+### Non-Breaking Deploy Safety
+- **Deploy Lock**: `.deploy-lock` prevents concurrent deploys.
+- **Selective Recreation**: Builds `loungemesh` and `server` with Docker layer cache (`--no-cache` optional) and runs `docker compose up -d --remove-orphans` without blanket `--force-recreate`, keeping `postgres`, `redis`, and Jitsi running unless Jitsi config/IP/URL changed.
+- **Pre-Deploy Backups & Retention**: Local compressed `pg_dump` archives under `./backups/` (`BACKUP_DIR` configurable) with `gzip -t` integrity checks: keeps **7 daily, 4 weekly, 5 pre-deploy**.
+- **Healthchecks & Auto-Rollback**: `docker-compose.yml` defines healthchecks for `postgres`, `redis`, `server` (`/api/health?deep=1`), and `loungemesh`. Current images are tagged `:prev` before building; on failed `up` or healthcheck, `loungemesh` and `server` automatically roll back to `:prev` and `.deploy-prev-sha`. The DB is never auto-restored — the exact `restore` command is printed.
+- **CI Environments**: `.github/workflows/ci.yml` deploys `main`/`master` to `production` (`DEPLOY_HOST`) and `dev` to `staging` (`STAGING_HOST`), plus manual `workflow_dispatch`.
 
 ---
 

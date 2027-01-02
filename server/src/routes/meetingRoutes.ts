@@ -25,6 +25,8 @@ import {
   inviteMeetingAttendees,
   getRoleSnapshot,
   getRoomInitialState,
+  getRoomTiming,
+  ensureRoomTiming,
 } from '../controllers/meetingController.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireCapability } from '../integration/access.js';
@@ -78,6 +80,8 @@ router.post('/state/:roomName/invite', noCache, requireCapability('moderate'), i
 
 // Bundled Room Initial State (Ultra-fast single-roundtrip load)
 router.get('/state/:roomName/init', noCache, getRoomInitialState);
+router.get('/state/:roomName/timing', noCache, getRoomTiming);
+router.post('/state/:roomName/timing', noCache, ensureRoomTiming);
 
 export default router;
 

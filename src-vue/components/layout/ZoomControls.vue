@@ -45,6 +45,10 @@ function zoomOut() {
   zoomBy(1 / ZOOM_FACTOR);
 }
 
+function fitView() {
+  local.fitOrCenterViewport();
+}
+
 const radiusPercent = computed(() => audioRadiusToPercent(local.audioRadius));
 
 function toggleSpherePopover() {
@@ -94,6 +98,9 @@ onBeforeUnmount(() => {
     </IconButton>
     <IconButton label="Zoom out" ghost @click.stop="zoomOut">
       <template #icon><AppIcon name="minus" /></template>
+    </IconButton>
+    <IconButton label="Fit view" ghost @click.stop="fitView">
+      <template #icon><AppIcon name="scan" :size="18" /></template>
     </IconButton>
     <IconButton
       label="Hearing sphere"
@@ -150,6 +157,18 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   align-items: center;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+.zoomCtl :deep(.ibtn.active),
+.zoomCtl :deep(.ibtn[aria-expanded='true']) {
+  background: rgba(59, 130, 246, 0.16);
+  color: #1d4ed8;
 }
 .spherePopover {
   position: absolute;
@@ -213,5 +232,22 @@ onBeforeUnmount(() => {
 }
 .resetBtn:hover {
   background: #f1f5f9;
+}
+
+@media (max-width: 768px) {
+  .zoomCtl {
+    gap: 2px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .zoomCtl {
+    flex-direction: row;
+    gap: 2px;
+  }
+  .spherePopover {
+    left: 0;
+    bottom: calc(100% + 8px);
+  }
 }
 </style>

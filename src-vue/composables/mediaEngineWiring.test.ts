@@ -945,6 +945,13 @@ describe('wireStoreSync', () => {
     
     jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
     expect(syncSpy).not.toHaveBeenCalled();
+
+    // Establishes live start on conferenceJoined when fallback finished before joining
+    features.isFetchingConfig = false;
+    features.needsLiveStartInit = true;
+    const ensureSpy = vi.spyOn(features, 'ensureMeetingTiming').mockResolvedValue();
+    jitsi.conference._fire(ev.conference.CONFERENCE_JOINED);
+    expect(ensureSpy).toHaveBeenCalled();
   });
 
   it('runs periodic heartbeat hello and stale user pruning', async () => {
