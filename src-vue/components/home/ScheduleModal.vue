@@ -1,13 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/authStore';
 import NotesEditor from '@/components/session/NotesEditor.vue';
-import {
-  localDateInputValue,
-  localTimeZoneName,
-  parseLocalDateTime,
-  scheduleStartError,
-} from '@/utils/scheduleTime';
+import { localDateInputValue, scheduleStartError } from '@/utils/scheduleTime';
 import { MAX_MEETING_DURATION_MINUTES } from '@/utils/meetingLimit';
 
 export interface ScheduledMeeting {
@@ -81,27 +76,12 @@ const isRecurring = computed(() => recurrence.value !== 'NONE');
 // A recurring series may start in the past (later dates are still ahead), so warn instead of blocking.
 const pastStartWarning = computed(() => {
   if (!isRecurring.value) return '';
-  const start = parseLocalDateTime(date.value, time.value);
-  return start && scheduleStartError(start)
+  return date.value && time.value && scheduleStartError(new Date(`${date.value}T${time.value}`))
     ? 'This start time has passed. The meeting will still be saved and repeat from this date.'
     : '';
 });
-const todayInputValue = ref(localDateInputValue(new Date()));
-let midnightTimer: ReturnType<typeof setTimeout> | undefined;
-
-// Keep the picker's minimum on today's date after local midnight or a suspended tab.
-function refreshToday() {
-  const now = new Date();
-  todayInputValue.value = localDateInputValue(now);
-  clearTimeout(midnightTimer);
-  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  midnightTimer = setTimeout(refreshToday, nextMidnight.getTime() - now.getTime());
-}
-
-function onVisibilityChange() {
-  if (document.visibilityState === 'visible') refreshToday();
-}
-const timeZoneName = localTimeZoneName();
+const todayInputValue = localDateInputValue(new Date());
+const timeZoneName = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let originalDate = '';
 let originalTime = '';
 
@@ -208,14 +188,7 @@ function handleModEmailKeydown(e: KeyboardEvent) {
   }
 }
 
-onBeforeUnmount(() => {
-  clearTimeout(midnightTimer);
-  document.removeEventListener('visibilitychange', onVisibilityChange);
-});
-
 onMounted(() => {
-  refreshToday();
-  document.addEventListener('visibilitychange', onVisibilityChange);
   if (props.meeting) {
     title.value = props.meeting.title;
     description.value = props.meeting.description || '';
@@ -284,16 +257,14 @@ async function handleSubmit() {
     return;
   }
 
-  // Only check a changed start, so started or recurring meetings stay editable.
-  // Reuse the stored instant when unchanged: reparsing local fields is ambiguous in a repeated DST hour.
+  // Only check a changed start (or a series turned one-time), so started or recurring meetings stay editable.
+  // Keep the stored instant when unchanged so the API sees the same start.
   const storedStart = props.meeting?.startTime;
   const startChanged = !storedStart || date.value !== originalDate || time.value !== originalTime;
-  const startDateTime = startChanged ? parseLocalDateTime(date.value, time.value) : new Date(storedStart);
-  // Ending a series turns it into a one-time meeting, so its start must be in the future too.
-  const recurrenceStopped = !!props.meeting && (props.meeting.recurrence || 'NONE') !== 'NONE' && !isRecurring.value;
-  const checkStart = (startChanged || recurrenceStopped) && !(isRecurring.value && startDateTime);
-  startError.value = checkStart ? scheduleStartError(startDateTime) || '' : '';
-  if (startError.value || !startDateTime) return;
+  const startDateTime = startChanged ? new Date(`${date.value}T${time.value}`) : new Date(storedStart);
+  const recurrenceStopped = (props.meeting?.recurrence || 'NONE') !== 'NONE' && !isRecurring.value;
+  startError.value = (startChanged || recurrenceStopped) && !isRecurring.value ? scheduleStartError(startDateTime) || '' : '';
+  if (startError.value) return;
 
   if (!Number.isFinite(duration.value) || duration.value <= 0 || duration.value > MAX_MEETING_DURATION_MINUTES) {
     errorMsg.value = 'Meeting duration cannot exceed 8 hours.';

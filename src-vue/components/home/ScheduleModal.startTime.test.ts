@@ -92,43 +92,6 @@ describe('ScheduleModal start time', () => {
     wrapper.unmount();
   });
 
-  describe('date picker minimum', () => {
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    });
-
-    it('moves to the next day after local midnight', async () => {
-      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-      vi.setSystemTime(new Date(2099, 4, 10, 23, 59, 30));
-      const wrapper = await mountModal();
-      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-10');
-
-      await vi.advanceTimersByTimeAsync(31_000);
-      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-11');
-      wrapper.unmount();
-    });
-
-    it('refreshes when a suspended tab becomes visible again', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date(2099, 4, 10, 12, 0));
-      const wrapper = await mountModal();
-      const visibility = vi.spyOn(document, 'visibilityState', 'get');
-      vi.setSystemTime(new Date(2099, 4, 12, 9, 0));
-
-      visibility.mockReturnValue('hidden');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await wrapper.vm.$nextTick();
-      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-10');
-
-      visibility.mockReturnValue('visible');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await wrapper.vm.$nextTick();
-      expect(wrapper.find('#meetDate').attributes('min')).toBe('2099-05-12');
-      wrapper.unmount();
-    });
-  });
-
   describe('editing a meeting that already started', () => {
     const started: ScheduledMeeting = {
       id: 'm1',
