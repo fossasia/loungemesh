@@ -120,6 +120,16 @@ export const MOCK_JITSI_SCRIPT = `
 
   MockConference.prototype.join = function() {
     var self = this;
+    window.__e2eAddRemoteAudio = function(pid, stream) {
+      var track = new MockTrack('audio');
+      track.isLocal = function() { return false; };
+      track.getParticipantId = function() { return pid; };
+      track.getId = function() { return stream.getAudioTracks()[0].id; };
+      track.getOriginalStream = function() { return stream; };
+      track.attach = function(el) { el.srcObject = stream; };
+      track.detach = function(el) { el.srcObject = null; };
+      self.emit('conference.trackAdded', track);
+    };
     var bus = readBus(this._room);
     bus.peers[self._peerId] = { ts: Date.now() };
     writeBus(self._room, bus);
@@ -211,6 +221,37 @@ export const MOCK_JITSI_SCRIPT = `
   };
 })();
 `;
+
+/** Observe the adapter's real playback GainNode for a synthetic remote stream. */
+export async function addRemoteAudio(page: Page, peerId: string) {
+  return page.evaluateHandle((id) => {
+    const context = new AudioContext();
+    const { stream } = context.createMediaStreamDestination();
+    const connect = AudioNode.prototype.connect;
+    let playback: GainNode | undefined;
+    // Only observe connections made during this synchronous TRACK_ADDED event.
+    AudioNode.prototype.connect = new Proxy(connect, {
+      apply(target, source, args) {
+        const result = Reflect.apply(target, source, args);
+        if (source instanceof MediaStreamAudioSourceNode && source.mediaStream.id === stream.id &&
+            args[0] instanceof GainNode) {
+          playback = args[0];
+        }
+        return result;
+      },
+    });
+    try {
+      const mock = window as Window & {
+        __e2eAddRemoteAudio?: (peer: string, audio: MediaStream) => void;
+      };
+      mock.__e2eAddRemoteAudio!(id, stream);
+    } finally {
+      AudioNode.prototype.connect = connect;
+    }
+    if (!playback) throw new Error('Remote track has no playback gain for ' + id);
+    return playback;
+  }, peerId);
+}
 
 /** Fixed Jitsi participant id per browser context (enables multi-tab E2E command relay). */
 export async function setE2EPeerId(page: Page, peerId: string) {
