@@ -22,7 +22,7 @@ vi.mock('../../server/src/config/redis.js', () => ({
 
 const { prisma } = await import('../../server/src/config/db.js');
 const { redisClient } = await import('../../server/src/config/redis.js');
-const { createMeeting, getUpcomingMeetings } = await import('../../server/src/controllers/meetingController.js');
+const { createMeeting, getUpcomingMeetings, updateMeeting } = await import('../../server/src/controllers/meetingController.js');
 const { googleCallback, login, signup } = await import('../../server/src/controllers/authController.js');
 
 let pgAvailable = false;
@@ -332,5 +332,177 @@ describe('upcomingMeetings & auth email normalization', () => {
     expect(res.body).toEqual({ error: 'Email already registered' });
     expect(queriedUnique).toEqual([' Alice@Example.com ']);
     expect(createCalled).toBe(false);
+  });
+
+  it('createMeeting rejects a scheduled startTime in the past with 400', async () => {
+    let createCalled = false;
+    stubProp(prisma, 'meeting', {
+      findUnique: async () => null,
+      create: async () => {
+        createCalled = true;
+        return {};
+      },
+    });
+
+    const pastStart = new Date(Date.now() - 60 * 60 * 1000);
+    const pastEnd = new Date(pastStart.getTime() + 30 * 60 * 1000);
+    const res = makeRes();
+
+    await createMeeting(
+      {
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Past Sync',
+          roomName: 'past-sync',
+          isScheduled: true,
+          startTime: pastStart.toISOString(),
+          endTime: pastEnd.toISOString(),
+        },
+      } as any,
+      res as any,
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual({ error: 'Please choose a date and time in the future.' });
+    expect(createCalled).toBe(false);
+  });
+
+  it('updateMeeting keeps unchanged past startTime working and rejects changing startTime to the past', async () => {
+    const existingStart = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const existingEnd = new Date(existingStart.getTime() + 30 * 60 * 1000);
+    let updateCalls = 0;
+
+    stubProp(prisma, 'meeting', {
+      findUnique: async () => ({
+        id: 'm-past',
+        title: 'Ongoing',
+        roomName: 'ongoing-room',
+        hostId: 'host-1',
+        isScheduled: true,
+        startTime: existingStart,
+        endTime: existingEnd,
+        enforceLimit: false,
+        recurrence: 'NONE',
+        description: null,
+        guestEmails: [],
+        moderatorEmails: [],
+        googleEventId: null,
+        configs: null,
+      }),
+      update: async ({ data }: any) => {
+        updateCalls += 1;
+        return { id: 'm-past', roomName: 'ongoing-room', ...data, configs: null };
+      },
+    });
+    stubProp(redisClient, 'set', async () => 'OK');
+
+    const okRes = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-past' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Renamed Ongoing',
+          startTime: existingStart.toISOString(),
+          endTime: existingEnd.toISOString(),
+        },
+      } as any,
+      okRes as any,
+    );
+    expect(okRes.statusCode).toBe(200);
+    expect(updateCalls).toBe(1);
+
+    const movedPastStart = new Date(Date.now() - 60 * 60 * 1000);
+    const movedPastEnd = new Date(movedPastStart.getTime() + 30 * 60 * 1000);
+    const badRes = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-past' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Moved Earlier',
+          startTime: movedPastStart.toISOString(),
+          endTime: movedPastEnd.toISOString(),
+        },
+      } as any,
+      badRes as any,
+    );
+    expect(badRes.statusCode).toBe(400);
+    expect(badRes.body).toEqual({ error: 'Please choose a date and time in the future.' });
+    expect(updateCalls).toBe(1);
+  });
+
+  it('updateMeeting allows recurring meetings whose base startTime is in the past', async () => {
+    const existingStart = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const existingEnd = new Date(existingStart.getTime() + 30 * 60 * 1000);
+    const movedPastStart = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const movedPastEnd = new Date(movedPastStart.getTime() + 30 * 60 * 1000);
+    let updateCalls = 0;
+
+    stubProp(prisma, 'meeting', {
+      findUnique: async () => ({
+        id: 'm-rec',
+        title: 'Weekly Standup',
+        roomName: 'weekly-standup',
+        hostId: 'host-1',
+        isScheduled: true,
+        startTime: existingStart,
+        endTime: existingEnd,
+        enforceLimit: false,
+        recurrence: 'WEEKLY',
+        description: null,
+        guestEmails: [],
+        moderatorEmails: [],
+        googleEventId: null,
+        configs: null,
+      }),
+      update: async ({ data }: any) => {
+        updateCalls += 1;
+        return { id: 'm-rec', roomName: 'weekly-standup', ...data, configs: null };
+      },
+    });
+    stubProp(redisClient, 'set', async () => 'OK');
+
+    const res = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-rec' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Weekly Standup',
+          startTime: existingStart.toISOString(),
+          endTime: existingEnd.toISOString(),
+          recurrence: 'WEEKLY',
+        },
+      } as any,
+      res as any,
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(updateCalls).toBe(1);
+
+    const changedRes = makeRes();
+    await updateMeeting(
+      {
+        params: { id: 'm-rec' },
+        user: { id: 'host-1', email: 'host@example.com' },
+        headers: {},
+        body: {
+          title: 'Weekly Standup',
+          startTime: movedPastStart.toISOString(),
+          endTime: movedPastEnd.toISOString(),
+          recurrence: 'WEEKLY',
+        },
+      } as any,
+      changedRes as any,
+    );
+
+    expect(changedRes.statusCode).toBe(400);
+    expect(changedRes.body?.error).toContain('future');
+    expect(updateCalls).toBe(1);
   });
 });
