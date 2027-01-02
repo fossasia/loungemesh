@@ -10,6 +10,12 @@ describe('sessionNameError', () => {
     expect(sessionNameError('team/sync')).toBe("Session name can't contain /");
   });
 
+  it('rejects dot-segment names', () => {
+    expect(sessionNameError('.')).toBe("Session name can't be . or ..");
+    expect(sessionNameError('..')).toBe("Session name can't be . or ..");
+    expect(sessionNameError('...')).toBeNull();
+  });
+
   it('accepts a plain name', () => {
     expect(sessionNameError('my-room')).toBeNull();
   });
