@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import { getMediaEngineInstance } from '@/services/mediaEngineSingleton';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import {
   buildSessionShareUrl,
   canNativeShareLink,
+  COPY_TIMEOUT_MS,
   copyMeetingShareLink,
   inviteAttendeesToSession,
   nativeShareMeetingLink,
@@ -25,6 +26,10 @@ const inviteSubmitting = ref(false);
 const inviteError = ref('');
 const inviteSuccess = ref('');
 const shareLinkCopied = ref(false);
+const copyFailed = ref(false);
+const shareInput = ref<HTMLInputElement | null>(null);
+let copyAttempt = 0;
+let copyTimer: number | undefined;
 
 const shareMeetingUrl = computed(() => buildSessionShareUrl(props.roomName));
 const canShareNative = computed(() => canNativeShareLink());
@@ -85,12 +90,41 @@ function onShareInputFocus(event: FocusEvent) {
   (event.target as HTMLInputElement).select();
 }
 
+function resetCopyFeedback() {
+  copyAttempt++;
+  window.clearTimeout(copyTimer);
+  shareLinkCopied.value = false;
+  copyFailed.value = false;
+}
+
+watch([activePane, shareMeetingUrl], resetCopyFeedback);
+onBeforeUnmount(resetCopyFeedback);
+
+function showManualCopy() {
+  copyFailed.value = true;
+  shareInput.value?.focus();
+  shareInput.value?.select();
+}
+
 async function onCopyShareLink() {
-  if (await copyMeetingShareLink(shareMeetingUrl.value)) {
+  resetCopyFeedback();
+  const attempt = copyAttempt;
+  const isCurrent = () => attempt === copyAttempt;
+  const pendingCopy = copyMeetingShareLink(shareMeetingUrl.value, isCurrent);
+  copyTimer = window.setTimeout(() => {
+    copyAttempt++;
+    showManualCopy();
+  }, COPY_TIMEOUT_MS);
+  const copied = await pendingCopy;
+  if (!isCurrent()) return;
+  window.clearTimeout(copyTimer);
+  if (copied) {
     shareLinkCopied.value = true;
-    window.setTimeout(() => {
+    copyTimer = window.setTimeout(() => {
       shareLinkCopied.value = false;
     }, 2000);
+  } else {
+    showManualCopy();
   }
 }
 
@@ -178,7 +212,9 @@ async function onNativeShareLink() {
       <div class="shareLinkRow">
         <input
           id="session-share-link"
-          type="url"
+          ref="shareInput"
+          type="text"
+          inputmode="url"
           name="shareUrl"
           readonly
           :value="shareMeetingUrl"
@@ -205,6 +241,9 @@ async function onNativeShareLink() {
           <span>Share…</span>
         </button>
       </div>
+      <p v-if="copyFailed" class="inviteErrorMsg visible" role="alert">
+        Couldn't copy the meeting link. Copy it manually from the field above.
+      </p>
     </div>
 
     <div class="lobbyFooterActions">

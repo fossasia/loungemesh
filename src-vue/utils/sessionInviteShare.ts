@@ -42,13 +42,36 @@ export function buildSessionShareUrl(roomName: string, origin = window.location.
     : `${cleanOrigin}/session`;
 }
 
-export async function copyMeetingShareLink(url: string): Promise<boolean> {
+// Keep native writes ordered even across room changes and component remounts.
+// A UI timeout cannot cancel a write already submitted to the browser.
+let clipboardQueue = Promise.resolve(false);
+export const COPY_TIMEOUT_MS = 5000;
+let nativeWriteDeadline = Infinity;
+
+export function copyMeetingShareLink(
+  url: string,
+  isCurrent: () => boolean = () => true,
+): Promise<boolean> {
+  // Don't queue more work behind an expired browser permission prompt.
+  const startedAt = performance.now();
+  if (startedAt >= nativeWriteDeadline) return Promise.resolve(false);
+  const deadline = startedAt + COPY_TIMEOUT_MS;
+  const run = () => isCurrent() && writeMeetingLink(url, isCurrent, deadline);
+  clipboardQueue = clipboardQueue.then(run, run);
+  return clipboardQueue;
+}
+
+async function writeMeetingLink(url: string, isCurrent: () => boolean, deadline: number): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
+    nativeWriteDeadline = deadline;
     try {
       await navigator.clipboard.writeText(url);
       return true;
     } catch {
-      // Fall back to execCommand copy below.
+      // A stale fallback would disturb the current manual selection.
+      if (!isCurrent()) return false;
+    } finally {
+      nativeWriteDeadline = Infinity;
     }
   }
 
@@ -58,10 +81,12 @@ export async function copyMeetingShareLink(url: string): Promise<boolean> {
   textarea.style.position = 'fixed';
   textarea.style.opacity = '0';
   document.body.appendChild(textarea);
-  textarea.select();
   let copied = false;
   try {
+    textarea.select();
     copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+  } catch {
+    return false;
   } finally {
     textarea.remove();
   }

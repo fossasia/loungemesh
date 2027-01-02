@@ -7,6 +7,9 @@ import { useLocalStore } from '@/stores/localStore';
 import { useSessionFeaturesStore } from '@/stores/sessionFeaturesStore';
 import LobbyInviteShare from './LobbyInviteShare.vue';
 
+// The test router starts at /, but these cases only exercise the lobby panel.
+vi.mock('@/pages/HomePage.vue', () => ({ default: {} }));
+
 describe('LobbyInviteShare', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -18,7 +21,7 @@ describe('LobbyInviteShare', () => {
     vi.restoreAllMocks();
   });
 
-  it('toggles invite and share panes, validates and sends invites, and handles copy and native share', async () => {
+  it('validates and sends invites before closing the Add pane', async () => {
     vi.useFakeTimers();
     const features = useSessionFeaturesStore();
     const local = useLocalStore();
@@ -39,17 +42,6 @@ describe('LobbyInviteShare', () => {
         }),
     );
     vi.stubGlobal('fetch', fetchMock);
-
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    });
-    const shareMock = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: shareMock,
-    });
 
     const { wrapper } = await mountWithApp(LobbyInviteShare, {
       props: { roomName: 'design-sync' },
@@ -102,12 +94,23 @@ describe('LobbyInviteShare', () => {
     expect(wrapper.find('.inviteSuccessMsg').text()).toContain('alice@example.com');
     expect(wrapper.text()).toContain('Invited (1)');
 
-    // Toggle Add closed, then open Share pane
+    // Toggle Add closed
     await addBtn.trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="lobby-invite-form"]').exists()).toBe(false);
 
-    const shareBtn = wrapper.find('[data-testid="lobby-share-btn"]');
+    wrapper.unmount();
+  });
+
+  it('handles clipboard retries and late results after reopening Share', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'design-sync' } });
+    const shareBtn = wrapper.get('[data-testid="lobby-share-btn"]');
     await shareBtn.trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="lobby-share-card"]').exists()).toBe(true);
@@ -125,7 +128,10 @@ describe('LobbyInviteShare', () => {
     await flushPromises();
     expect(copyBtn.text()).toContain('Copy link');
 
-    // Copy failing branch
+    // A failed retry must clear the previous success before its timer expires.
+    await copyBtn.trigger('click');
+    await flushPromises();
+    expect(copyBtn.text()).toContain('Copied!');
     writeText.mockRejectedValueOnce(new Error('denied'));
     Object.defineProperty(document, 'execCommand', {
       configurable: true,
@@ -134,8 +140,42 @@ describe('LobbyInviteShare', () => {
     await copyBtn.trigger('click');
     await flushPromises();
     expect(copyBtn.text()).toContain('Copy link');
+    expect(wrapper.get('[role="alert"]').text()).toContain('manually');
+    const input = shareInput.element as HTMLInputElement;
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
 
-    // Native share button (shared + cancelled)
+    vi.advanceTimersByTime(1000);
+    await copyBtn.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    await flushPromises();
+    expect(copyBtn.text()).toContain('Copied!');
+
+    let finish!: () => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await copyBtn.trigger('click');
+    await shareBtn.trigger('click');
+    await shareBtn.trigger('click');
+    finish();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="lobby-copy-link-btn"]').text()).toContain('Copy link');
+
+    wrapper.unmount();
+  });
+
+  it('handles native sharing and cancellation', async () => {
+    const features = useSessionFeaturesStore();
+    const shareMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: shareMock,
+    });
+
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'design-sync' } });
+    const shareBtn = wrapper.get('[data-testid="lobby-share-btn"]');
+    await shareBtn.trigger('click');
     const nativeBtn = wrapper.find('[data-testid="lobby-native-share-btn"]');
     expect(nativeBtn.exists()).toBe(true);
     await nativeBtn.trigger('click');
@@ -155,6 +195,75 @@ describe('LobbyInviteShare', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="lobby-share-card"]').exists()).toBe(false);
 
+    wrapper.unmount();
+  });
+
+  it('orders room copies and skips superseded links waiting for the clipboard', async () => {
+    let finish!: () => void;
+    const writeText = vi.fn().mockResolvedValue(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'first' } });
+    await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
+    const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
+    await copy.trigger('click');
+    await wrapper.setProps({ roomName: 'second' });
+    await copy.trigger('click');
+    await wrapper.setProps({ roomName: 'third' });
+    await copy.trigger('click');
+    const callsBeforeCompletion = writeText.mock.calls.length;
+    finish();
+    await flushPromises();
+    expect(callsBeforeCompletion).toBe(1);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('/session/third'));
+    expect(copy.text()).toContain('Copied!');
+    wrapper.unmount();
+  });
+
+  it('counts queue time toward the copy timeout and skips fallback after a late rejection', async () => {
+    vi.useFakeTimers();
+    let finishFirst!: () => void;
+    let deny!: (reason: Error) => void;
+    const writeText = vi.fn().mockResolvedValue(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => { deny = reject; }));
+    const execCommand = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+    const { wrapper } = await mountWithApp(LobbyInviteShare, { props: { roomName: 'room' } });
+    await wrapper.get('[data-testid="lobby-share-btn"]').trigger('click');
+    const copy = wrapper.get('[data-testid="lobby-copy-link-btn"]');
+    await copy.trigger('click');
+    await vi.advanceTimersByTimeAsync(1000);
+    await copy.trigger('click');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    finishFirst();
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const timedOut = wrapper.find('[role="alert"]').exists();
+    await wrapper.setProps({ roomName: 'next-room' });
+    await copy.trigger('click');
+    await flushPromises();
+    const immediateRetryHint = wrapper.find('[role="alert"]').exists();
+    deny(new Error('denied'));
+    await flushPromises();
+    expect(timedOut).toBe(true);
+    expect(immediateRetryHint).toBe(true);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(wrapper.get('[role="alert"]').text()).toContain('manually');
+    const input = wrapper.get('#session-share-link').element as HTMLInputElement;
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(input.value);
+    expect(input.value).toContain('/session/next-room');
+    await copy.trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(3);
+    expect(copy.text()).toContain('Copied!');
     wrapper.unmount();
   });
 
